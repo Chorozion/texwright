@@ -51,9 +51,10 @@ export interface MathPicture {
   height: number;
 }
 
-export function mathPicture(tex: string, o: { size: number; color: string; macros: Record<string, string> }): MathPicture | undefined {
+/** `rows` are the numbers of single rows, set at the right end of a line `width` wide. */
+export function mathPicture(tex: string, o: { size: number; color: string; macros: Record<string, string>; rows?: { tags: (string | null)[]; width: number } }): MathPicture | undefined {
   try {
-    const { box, ok } = typesetMath(tex, { display: true, fontSize: o.size, macros: { ...o.macros }, diagnostics: new Diagnostics() });
+    const { box, ok } = typesetMath(tex, { display: true, fontSize: o.size, macros: { ...o.macros }, diagnostics: new Diagnostics(), ...(o.rows ? { tags: o.rows.tags, lineWidth: o.rows.width } : {}) });
     if (!ok || !(box.width > 0) || box.width > 5000 || box.height + box.depth > 5000) return undefined;
     const pad = Math.max(1, o.size * 0.1);
     const width = box.width + 2 * pad;

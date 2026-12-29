@@ -48,6 +48,7 @@ class Drawer {
   constructor(
     private readonly writer: PdfDocumentWriter,
     private readonly scene: DeckScene,
+    private readonly refused: (b: ImageBox, reason: string) => void,
   ) {
     this.faces = facesOf(scene.brand);
     this.measurer = new Measurer(this.faces, scene.macros);
@@ -254,8 +255,9 @@ class Drawer {
           page.restore();
         }
       } else page.image(this.writer.addImage(b.bytes), x, this.up(y + h), w, h);
-    } catch {
-      // Not a picture this writer can show (GIF, a progressive JPEG): its place and what it shows.
+    } catch (e) {
+      // Not a picture this writer can show (GIF, a damaged file): its place and what it shows.
+      this.refused(b, (e as Error).message.split("\n")[0]!);
       this.placeholder(b);
     }
     if (cropped) page.restore();
@@ -268,8 +270,8 @@ class Drawer {
   }
 }
 
-/** Every slide on its own page of `writer`. */
-export function drawDeck(writer: PdfDocumentWriter, scene: DeckScene): void {
-  const d = new Drawer(writer, scene);
+/** Every slide on its own page of `writer`. `refused` hears of pictures the writer cannot show. */
+export function drawDeck(writer: PdfDocumentWriter, scene: DeckScene, refused: (b: ImageBox, reason: string) => void = () => {}): void {
+  const d = new Drawer(writer, scene, refused);
   for (const s of scene.slides) d.slide(s);
 }

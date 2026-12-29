@@ -282,7 +282,7 @@ export class Flow {
     for (const c of this.measurer.cells({ columns: natural.map(() => 1e5), padding: pad, rows: box.rows.slice(0, WIDTH_ROWS) })) {
       if ((c.cell.colspan ?? 1) > 1 || c.col >= n) continue;
       natural[c.col] = Math.max(natural[c.col]!, c.text.widest);
-      word[c.col] = Math.max(word[c.col]!, c.text.widest > size * 4 ? this.measurer.text(c.cell.paras, 1, "body").widest : c.text.widest);
+      word[c.col] = Math.max(word[c.col]!, c.text.widest > size * 4 ? this.measurer.longest(c.cell.paras, "body") : c.text.widest);
     }
     const want = natural.map(slack);
     const least = word.map(slack);
@@ -432,8 +432,11 @@ export class Flow {
     for (const i of items) {
       if (i.k === "text") for (const p of i.paras) h += Math.max(1, Math.floor((count(p.runs) * this.min * 0.2) / width)) * line;
       else if (i.k === "code") h += i.lines.length * line;
-      else if (i.k === "table") h += (i.head.length + i.body.length) * line;
-      else if (i.k === "panel") h += this.atLeast(i.items, width);
+      else if (i.k === "table") {
+        const rows = [...i.head, ...i.body];
+        const letters = rows.reduce((a, r) => a + r.reduce((b, c) => b + count(c.runs), 0), 0);
+        h += Math.max(rows.length, Math.floor((letters * this.min * 0.2) / width)) * line;
+      } else if (i.k === "panel") h += this.atLeast(i.items, width);
       else if (i.k === "columns") h += Math.max(0, ...i.columns.map((c) => this.atLeast(c.items, width)));
     }
     return h;
@@ -479,6 +482,28 @@ export class Flow {
   }
 
   // ---------------------------------------------------------------- cutting into pages
+
+  /** A table in columns whose words are wider than its columns even at the smallest size, though the slide could hold it. */
+  cramped(items: readonly Item[], width: number): boolean {
+    if (!items.some((i) => i.k === "columns")) return false;
+    const scale = this.scales().pop()!;
+    const tooWide = (t: Item, w: number) => t.k === "table" && this.table(t, 0, w, scale).contentWidth! > w + 0.5;
+    return items.some((i) => {
+      if (i.k !== "columns") return false;
+      const widths = this.columnWidths(i, width);
+      return i.columns.some((c, k) => c.items.some((t) => tooWide(t, widths[k]!) && !tooWide(t, width)));
+    });
+  }
+
+  /** Columns put under each other. */
+  uncolumned(items: readonly Item[]): Item[] {
+    return items.flatMap((i): Item[] => {
+      if (i.k !== "columns") return [i];
+      const out = i.columns.flatMap((c): Item[] => [...(c.title ? [{ k: "text" as const, paras: [{ ...c.title, kind: "heading" as const, before: 0.8, keep: true }], indent: 0, anchors: [] as string[] }] : []), ...c.items]);
+      if (out[0]) out[0] = { ...out[0], anchors: [...i.anchors, ...out[0].anchors] };
+      return this.uncolumned(out);
+    });
+  }
 
   /** Panels and columns too tall for a slide become plain content, so that they can be cut. */
   private opened(items: readonly Item[], width: number, height: number, scale: Scale, depth = 0): Item[] {
@@ -531,7 +556,7 @@ export class Flow {
         const text = (k: number) => item.lines[k]!.map((r) => r.text).join("");
         // Inside a block it is better to cut where little is nested, not before a closing bracket,
         // and not right after a block's first line.
-        const awkward = (k: number) => 5 + Math.min(3, /^ */.exec(text(k))![0].length * 0.4) + (/^\s*[)}\]]/.test(text(k)) ? 2 : 0) + (k > 1 && blank(k - 2) ? 3 : 0);
+        const awkward = (k: number) => 9 + Math.min(3, /^ */.exec(text(k))![0].length * 0.4) + (/^\s*[)}\]]/.test(text(k)) ? 2 : 0) + (k > 1 && blank(k - 2) ? 3 : 0);
         item.lines.forEach((runs, k) => {
           const h = this.measurer.para(this.codeLine(runs, size), width - step - 2 * CODE_PAD[1], "mono").height;
           const cost = k === 0 ? start : n > 4 && (k === 1 || k === n - 1) ? Infinity : blank(k - 1) ? 0 : blank(k) ? 1 : awkward(k);
@@ -547,12 +572,13 @@ export class Flow {
         const notes = item.head.flatMap((r) => r.flatMap((c) => notesOf(c.runs)));
         if (!item.body.length) out.push({ item, index: -1, height: caption, gap, lead, cost: start, notes, first: true });
         let covered = 0;
+        const n = item.body.length;
         item.body.forEach((row, k) => {
           // Rows a cell spans stay together, unless the span is taller than a slide could show.
           const free = covered <= 0;
           const span = Math.max(1, ...row.map((c) => c.rowspan));
           const tall = sum(box.rows.slice(head + k, head + k + span).map((r) => r.height)) > (height - lead) * 0.9;
-          out.push({ item, index: k, height: box.rows[head + k]!.height + (k ? 0 : caption), gap: k ? 0 : gap, lead, cost: k === 0 ? start : free ? 0.02 : Infinity, notes: [...(k ? [] : notes), ...row.flatMap((c) => notesOf(c.runs))], first: k === 0 });
+          out.push({ item, index: k, height: box.rows[head + k]!.height + (k ? 0 : caption), gap: k ? 0 : gap, lead, cost: k === 0 ? start : !free ? Infinity : n > 3 && (k === 1 || k === n - 1) ? 4 : 0.02, notes: [...(k ? [] : notes), ...row.flatMap((c) => notesOf(c.runs))], first: k === 0 });
           covered = Math.max(covered - 1, tall ? 0 : span - 1);
         });
         return;
@@ -647,12 +673,46 @@ export class Flow {
     return out;
   }
 
-  /** The items cut into pages of `height`. At most `limit` pages come back; `more` says some were left out. */
-  pages(items: readonly Item[], width: number, height: number, scale: Scale, limit: number): { pages: Item[][]; more: boolean } {
+  /** The items cut into pages of `height`: how many, page k, and everything from page k on. */
+  private cutUp(items: readonly Item[], width: number, height: number, scale: Scale): { count: number; page: (k: number) => Item[]; rest: (k: number) => Item[] } {
     const chunks = this.chunks(this.opened(items, width, height, scale), width, height, scale);
     const cuts = this.cuts(chunks, height);
-    const pages = cuts.slice(0, limit).map((a, k) => this.rebuilt(chunks.slice(a, cuts[k + 1] ?? chunks.length)));
-    return { pages, more: cuts.length > limit };
+    return {
+      count: cuts.length,
+      page: (k) => (k < cuts.length ? this.rebuilt(chunks.slice(cuts[k], cuts[k + 1] ?? chunks.length)) : []),
+      rest: (k) => (k < cuts.length ? this.rebuilt(chunks.slice(cuts[k])) : []),
+    };
+  }
+
+  /** The items on as many pages as they need, at most `limit`; `more` says some were left out. */
+  pages(items: readonly Item[], width: number, height: number, scale: Scale, limit: number): { pages: Item[][]; more: boolean } {
+    const only = items.length === 1 ? items[0]! : undefined;
+    if (only?.k === "columns") return this.columnPages(only, width, height, scale, limit);
+    const cut = this.cutUp(items, width, height, scale);
+    return { pages: Array.from({ length: Math.min(limit, cut.count) }, (_, k) => cut.page(k)), more: cut.count > limit };
+  }
+
+  /**
+   * Columns stay side by side for as long as two of them have something left; what the last one
+   * has over goes on across the whole width. So a picture stays beside the start of its text.
+   */
+  private columnPages(item: ColumnsItem, width: number, height: number, scale: Scale, limit: number): { pages: Item[][]; more: boolean } {
+    const widths = this.columnWidths(item, width);
+    const lead = Math.max(0, ...item.columns.map((c, k) => (c.title ? this.textBox([this.para(c.title, scale)], 0, 0, widths[k]!, {}).h + 8 : 0)));
+    const cuts = item.columns.map((c, k) => this.cutUp(c.items, widths[k]!, height - lead, scale));
+    const pages: Item[][] = [];
+    for (let k = 0; pages.length < limit; k++) {
+      const open = cuts.map((_, c) => c).filter((c) => cuts[c]!.count > k);
+      if (!open.length) return { pages, more: false };
+      if (k > 0 && open.length === 1) {
+        const last = item.columns[open[0]!]!;
+        const title: Item[] = last.title ? [{ k: "text", paras: [{ ...last.title, kind: "heading", keep: true, anchors: [] }], indent: 0, anchors: [] }] : [];
+        const rest = this.pages([...title, ...cuts[open[0]!]!.rest(k)], width, height, scale, limit - pages.length);
+        return { pages: [...pages, ...rest.pages], more: rest.more };
+      }
+      pages.push([{ ...item, anchors: k ? [] : item.anchors, columns: item.columns.map((c, n) => ({ ...c, items: cuts[n]!.page(k) })) }]);
+    }
+    return { pages, more: cuts.some((c) => c.count > pages.length) };
   }
 }
 

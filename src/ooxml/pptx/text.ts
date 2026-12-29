@@ -150,10 +150,10 @@ function inlineEquation(r: Run, p: SlidePara, box: BoxLook, env: SlideEnv): stri
 }
 
 /** OMML for a formula. Its errors were reported when the slide was measured, so they are kept to one report. */
-export function equation(tex: string, display: boolean, env: Pick<SlideEnv, "macros" | "diagnostics">, pos: SlidePara["pos"]): string | undefined {
+export function equation(tex: string, display: boolean, env: Pick<SlideEnv, "macros" | "diagnostics">, pos: SlidePara["pos"], tags?: (string | null)[]): string | undefined {
   try {
     const found = new Diagnostics();
-    const xml = omml(tex, { display, macros: { ...env.macros }, diagnostics: found, ...(pos ? { pos } : {}) });
+    const xml = omml(tex, { display, macros: { ...env.macros }, diagnostics: found, ...(pos ? { pos } : {}), ...(tags ? { tags } : {}) });
     if (!env.diagnostics.items.some((d) => d.code === "MATH001")) for (const d of found.errors) env.diagnostics.add("MATH001", d.message, pos, d.hint ? { hint: d.hint } : undefined);
     return xml;
   } catch {
