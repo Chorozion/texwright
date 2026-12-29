@@ -385,12 +385,13 @@ export abstract class InlineWriter {
 
   private image(i: Extract<Inline, { t: "Image" }>, f: Fmt): string {
     const alt = this.images.alt(i);
-    const pic = this.images.load(i, f.bounds);
-    if (!pic) return `<w:r>${this.props({ ...f, style: "PlaceholderText" })}${runText(`[image: ${/^data:/i.test(i.src) ? alt || "data" : i.src}${alt && !/^data:/i.test(i.src) ? ` (${alt})` : ""}]`)}</w:r>`;
     const spec = chartOf(i);
+    const frame = spec && this.images.load(i, f.bounds, true);
+    const chart = frame && this.images.chart(i, spec, frame, this.drawings + 1, this.rels, alt);
+    const pic = chart ? undefined : this.images.load(i, f.bounds);
+    if (!chart && !pic) return `<w:r>${this.props({ ...f, style: "PlaceholderText" })}${runText(`[image: ${/^data:/i.test(i.src) ? alt || "data" : i.src}${alt && !/^data:/i.test(i.src) ? ` (${alt})` : ""}]`)}</w:r>`;
     const id = ++this.drawings;
-    const drawing = (spec && this.images.chart(i, spec, pic, id, this.rels, alt)) ?? this.images.drawing(pic, id, this.rels, alt, i.title);
-    return `<w:r><w:rPr><w:noProof/></w:rPr>${drawing}</w:r>`;
+    return `<w:r><w:rPr><w:noProof/></w:rPr>${chart ?? this.images.drawing(pic!, id, this.rels, alt, i.title)}</w:r>`;
   }
 
   /** The brand's logo, for a header. */

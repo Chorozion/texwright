@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { inflateSync } from "node:zlib";
-import { CHART_ATTR, type ChartSpec } from "../src/chart.js";
 import { type ConvertOptions, convert } from "../src/index.js";
 import { ZipReader } from "../src/ooxml/unzip.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
@@ -217,21 +216,7 @@ describe("Word output", () => {
   });
 
   it("makes a chart with its numbers of what carries them, in the brand's colours", async () => {
-    const baseDir = folder({ "c.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="9" height="9"/></svg>' });
-    const specs: ChartSpec[] = [
-      { kind: "column", title: "Sales", categories: ["Jan", "Feb"], series: [{ name: "Units", values: [5, 12] }, { name: "Trend", values: [6, 11], as: "line" }], yLabel: "Units" },
-      { kind: "pie", categories: ["A", "B"], series: [{ name: "Share", values: [3, 1] }] },
-    ];
-    const json = JSON.parse((await convert({ source: `![One](c.svg){.tw-diagram}\n\n![Two](c.svg){.tw-diagram}\n`, to: "json", baseDir })).data as string);
-    let k = 0;
-    const carry = (n: unknown): void => {
-      if (!n || typeof n !== "object") return;
-      const image = n as { t?: string; attr?: { attrs?: Record<string, string> } };
-      if (image.t === "Image") image.attr!.attrs = { ...image.attr!.attrs, [CHART_ATTR]: JSON.stringify(specs[k++]) };
-      Object.values(n).forEach(carry);
-    };
-    carry(json);
-    const w = await word(JSON.stringify(json), { from: "json", baseDir, brand: "slate" });
+    const w = await word('---\nbrand: slate\n---\n\n```chart\ntype: column\ntitle: Sales\n\n| Month | Units | Returns |\n|---|---|---|\n| Jan | 5 | 1 |\n| Feb | 12 | 2 |\n```\n\n```mermaid\npie\n  "A" : 3\n  "B" : 1\n```\n');
     assert.equal([...walk(w.doc)].filter((n) => n.name === "c:chart").length, 2);
     assert.ok(![...w.files.keys()].some((f) => f.startsWith("word/media/")), "no picture beside the charts");
     for (const n of [1, 2]) {
