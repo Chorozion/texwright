@@ -220,7 +220,8 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
   liftHeaderIncludes(doc, diagnostics);
 
   guardDepth(() => convertRawLatex(doc, ctx), diagnostics, ctx.file);
-  renderDocumentDiagrams(doc, diagnostics, ctx.file);
+  // Read only when there is a chart to color; problems with the brand are reported once.
+  renderDocumentDiagrams(doc, diagnostics, ctx.file, () => brandOf(doc, ctx, opts)?.colors.chart);
   renderDocumentTikz(doc, diagnostics, ctx.file, (path) => ctx.readFile(path));
   const numbering = numberDocument(doc, diagnostics);
 
@@ -376,15 +377,27 @@ interface Look {
 }
 const looks = new WeakMap<object, Look>();
 
+const brands = new WeakMap<Document, Brand>();
+
+/** The brand a document asks for, read once per run; undefined when it asks for none. */
+function brandOf(doc: Document, ctx: ParseContext, opts: Omit<ConvertOptions, "to" | "output">): Brand | undefined {
+  let brand = brands.get(doc);
+  if (!brand) {
+    const images = { baseDir: ctx.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: false, embed: false };
+    brand = documentBrand(opts.brand, doc.meta, images, ctx.diagnostics, frontMatterLocator(ctx.diagnostics, ctx.file), opts.brandPaths);
+    brands.set(doc, brand);
+  }
+  return brand === DEFAULT_BRAND ? undefined : brand;
+}
+
 /** The document's brand and page layout, read once per run; `branded` only when a brand was asked for. */
 function lookOf(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to" | "output">): Look {
   const known = looks.get(p);
   if (known) return known;
   const { doc, diagnostics } = p;
   const locate = frontMatterLocator(diagnostics, p.ctx.file);
-  const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: false, embed: false };
-  const brand = documentBrand(opts.brand, doc.meta, images, diagnostics, locate, opts.brandPaths);
-  const branded = brand === DEFAULT_BRAND ? undefined : brand;
+  const branded = brandOf(doc, p.ctx, opts);
+  const brand = branded ?? DEFAULT_BRAND;
   const layout = documentLayout(layoutOptions(opts), doc.meta, diagnostics, locate);
   const look: Look = { brand, branded, layout: branded ? withBrandLayout(layout, branded.document) : layout };
   looks.set(p, look);

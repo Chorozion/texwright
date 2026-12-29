@@ -1,5 +1,6 @@
 /** What every diagram type shares: errors with positions, the theme, the result. */
 
+import type { ChartSpec } from "../chart.js";
 import type { Theme } from "./theme.js";
 
 export interface DiagramError {
@@ -23,6 +24,8 @@ export interface Rendered {
   svg: string;
   width: number;
   height: number;
+  /** The numbers, when the diagram is a chart (pie, xychart). */
+  chart?: ChartSpec;
 }
 
 /** The lines of a diagram's source with comments removed, each with its line number. */
