@@ -176,6 +176,19 @@ describe("slides: content", () => {
     assert.equal(scene.slides[0]!.layout, "chart");
   });
 
+  it("charts are drawn for their place, and stand beside a list", () => {
+    const chart = "```chart\ntype: column\nx: [A, B]\ndata: [3, 5]\n```\n";
+    const { slides, codes } = build(`## Alone\n\n${chart}\n## Listed\n\n${chart}\n- one\n- two\n`);
+    const [alone, listed] = slides.map((s) => s.boxes.find((b): b is ImageBox => b.kind === "image")!);
+    assert.equal(slides[0]!.layout, "chart");
+    assert.equal(slides[1]!.layout, "image-text");
+    assert.ok(alone!.w > 800, "fills the slide");
+    // Labels are 12 units high in the picture.
+    for (const b of [alone!, listed!]) assert.ok((12 * b.w) / b.natural![0] >= 12, `labels of ${((12 * b.w) / b.natural![0]).toFixed(1)} pt`);
+    assert.deepEqual(alone!.chart?.series[0]?.values, [3, 5]);
+    assert.deepEqual(codes, []);
+  });
+
   it("a list of contents alone on a slide is titled", () => {
     const { slides } = build("---\ntitle: T\n---\n\n[[toc]]\n\n# A\n\n## B\n\nx\n\n# C\n\n## D\n\ny\n");
     assert.equal(slides[1]!.title, "Agenda");
@@ -370,6 +383,14 @@ describe("slides: hostile input stays bounded", () => {
     timed(`## T\n\n${"lorem ipsum ".repeat(20_000)}\n`, 20_000);
     timed(`## T\n\n${"x".repeat(100_000)}\n`, 20_000);
     timed(`## T\n\n${"- a\n".repeat(20_000)}`, 20_000);
+  });
+
+  it("in one endless table cell and one endless table", () => {
+    const t = performance.now();
+    const cell = build(`## T\n\n| a | b |\n|---|---|\n| ${"text ".repeat(20000)} | d |\n`);
+    assert.ok(cell.codes.includes("SLD001"));
+    assert.ok(build(`## T\n\n| a | b |\n|---|---|\n${"| c | d |\n".repeat(20000)}`).slides.length <= 1000);
+    assert.ok(performance.now() - t < 30000);
   });
 
   it("in nesting", () => {

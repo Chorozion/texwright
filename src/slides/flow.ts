@@ -12,6 +12,8 @@
  */
 
 import type { Brand } from "../brand.js";
+import type { ChartSpec } from "../chart.js";
+import { drawChart } from "../charts/index.js";
 import { inkWidth } from "../lint.js";
 import type { CellSpec, CodeItem, ColumnsItem, Item, Palette, PanelItem, ParaSpec, PictureItem, Span, TableItem, TextItem } from "./content.js";
 import { type Line, Measurer, WRAP_SAFETY } from "./measure.js";
@@ -43,6 +45,10 @@ const COLUMN_GAP = 32;
 /** Pictures drawn by texwright may be enlarged this far past their natural size, photographs less. */
 const DIAGRAM_ZOOM = 1.8;
 const PHOTO_ZOOM = 1.5;
+/** Points a chart's pixel becomes, across a slide and in part of one: its labels are 12 pixels high. */
+const CHART_ZOOM: [number, number] = [1.3, 1.1];
+/** Charts with more marks than this keep the picture they came with. */
+const CHART_MARKS = 4000;
 /** Rows looked at for a table's column widths. */
 const WIDTH_ROWS = 400;
 /** An indent step, in ems. */
@@ -75,6 +81,8 @@ interface Chunk {
   index: number;
   /** The text line taken of a paragraph that is cut. */
   line?: Line;
+  /** A blank code line: nothing at the foot of a page. */
+  blank?: boolean;
   /** It holds the start of its item's part (a paragraph's first line). */
   first: boolean;
 }
@@ -82,6 +90,9 @@ interface Chunk {
 export class Flow {
   readonly body: number;
   readonly min: number;
+  private readonly chartPalette: readonly string[];
+  /** Charts drawn for a size, since fitting asks for the same one several times. */
+  private readonly charts = new WeakMap<ChartSpec, Map<string, { bytes: Uint8Array; natural: [number, number] }>>();
 
   constructor(
     readonly measurer: Measurer,
@@ -89,7 +100,10 @@ export class Flow {
     private readonly colors: Palette,
     /** Height a footnote takes at the foot of a slide, by number. */
     private readonly noteHeight: (n: number) => number,
+    /** How charts are drawn: a diagram theme, when one is called for. */
+    private readonly chartTheme?: string,
   ) {
+    this.chartPalette = brand.colors.chart;
     this.body = brand.slides.bodySize;
     this.min = Math.min(brand.slides.minSize, this.body);
   }
@@ -217,8 +231,52 @@ export class Flow {
     }
   }
 
+  /** A chart's picture laid out for the place it gets, in points. */
+  private chartFor(spec: ChartSpec, w: number, h: number): { bytes: Uint8Array; natural: [number, number] } {
+    const zoom = CHART_ZOOM[w > 560 ? 0 : 1];
+    const width = Math.round(w / zoom);
+    const height = Math.round(h / zoom);
+    let made = this.charts.get(spec);
+    if (!made) this.charts.set(spec, (made = new Map()));
+    const key = `${width}x${height}`;
+    let c = made.get(key);
+    if (!c) {
+      const d = drawChart(spec, { palette: this.chartPalette, ...(this.chartTheme ? { theme: this.chartTheme } : {}), width, height });
+      made.set(key, (c = { bytes: new TextEncoder().encode(d.svg), natural: [d.width, d.height] }));
+    }
+    return c;
+  }
+
+  /** A chart alone in its item is drawn again from its numbers, so it fills its place and its labels stay readable. */
+  private chart(item: PictureItem, x: number, w: number, region: number, scale: Scale): Sized {
+    const p = item.pictures[0]!;
+    const spec = p.chart!;
+    const wide = p.width ? Math.min(w, "share" in p.width ? p.width.share * w : p.width.points) : w;
+    const spot = item.caption ?? p.caption;
+    const caption = spot ? this.textBox([this.para(spot, scale)], x, 0, w, { role: "caption", ...(p.pos ? { pos: p.pos } : {}) }) : undefined;
+    const extra = caption ? caption.h + 6 : 0;
+    const height = Math.max(120, Math.min(wide * 0.62, region - extra));
+    const least = Math.min(height, Math.max(120, region * 0.4));
+    return {
+      height: height + extra,
+      least: least + extra,
+      wide: false,
+      make: (y, total) => {
+        const room = Math.max(40, total - extra);
+        const c = this.chartFor(spec, wide, room);
+        const fit = Math.min(wide / c.natural[0], room / c.natural[1]);
+        const cw = c.natural[0] * fit;
+        const ch = c.natural[1] * fit;
+        const image: ImageBox = { kind: "image", id: "", role: "media", x: x + (w - cw) / 2, y, w: cw, h: ch, bytes: c.bytes, mime: "image/svg+xml", natural: c.natural, alt: p.alt, chart: spec, ...(p.pos ? { pos: p.pos } : {}) };
+        return caption ? [image, { ...caption, y: y + ch + 6 }] : [image];
+      },
+    };
+  }
+
   /** Pictures side by side at one height, each with its caption under it. */
   private pictures(item: PictureItem, x: number, w: number, region: number, scale: Scale): Sized {
+    const spec = item.pictures.length === 1 ? item.pictures[0]!.chart : undefined;
+    if (spec && spec.categories.length * spec.series.length <= CHART_MARKS && spec.series.every((s) => s.values.length <= CHART_MARKS)) return this.chart(item, x, w, region, scale);
     const gap = 20;
     const list = item.pictures;
     const aspect = list.map((p) => p.natural[0] / p.natural[1]);
@@ -554,13 +612,13 @@ export class Flow {
         const n = item.lines.length;
         const blank = (k: number) => item.lines[k]!.every((r) => !r.text.trim());
         const text = (k: number) => item.lines[k]!.map((r) => r.text).join("");
-        // Inside a block it is better to cut where little is nested, not before a closing bracket,
+        // A cut at a blank line is worth a slide more. Inside a block it is better where little is nested, not before a closing bracket,
         // and not right after a block's first line.
-        const awkward = (k: number) => 9 + Math.min(3, /^ */.exec(text(k))![0].length * 0.4) + (/^\s*[)}\]]/.test(text(k)) ? 2 : 0) + (k > 1 && blank(k - 2) ? 3 : 0);
+        const awkward = (k: number) => 14 + Math.min(3, /^ */.exec(text(k))![0].length * 0.4) + (/^\s*[)}\]]/.test(text(k)) ? 2 : 0) + (k > 1 && blank(k - 2) ? 3 : 0);
         item.lines.forEach((runs, k) => {
           const h = this.measurer.para(this.codeLine(runs, size), width - step - 2 * CODE_PAD[1], "mono").height;
           const cost = k === 0 ? start : n > 4 && (k === 1 || k === n - 1) ? Infinity : blank(k - 1) ? 0 : blank(k) ? 1 : awkward(k);
-          out.push({ item, index: k, height: h + (k ? 0 : caption), gap: k ? 0 : gap, lead: 2 * CODE_PAD[0], cost, notes: [], first: k === 0 });
+          out.push({ item, index: k, height: h + (k ? 0 : caption), gap: k ? 0 : gap, lead: 2 * CODE_PAD[0], cost, notes: [], first: k === 0, ...(blank(k) ? { blank: true } : {}) });
         });
         return;
       }
@@ -599,12 +657,14 @@ export class Flow {
       if (best[i] === Infinity) continue;
       let h = 0;
       let notes = 0;
+      let foot = 0;
       for (let j = i; j < n; j++) {
         const c = chunks[j]!;
         const opens = j === i || chunks[j - 1]!.item !== c.item;
         h += (j === i ? 0 : c.gap) + (opens ? c.lead : 0) + c.height;
         if (c.notes.length) notes += sum(c.notes.map((k) => this.noteHeight(k))) + (notes ? 0 : 10);
-        const over = h + notes - height;
+        foot = c.blank ? foot + c.height : 0;
+        const over = h - foot + notes - height;
         const at = j + 1;
         const cost = at === n ? 0 : chunks[at]!.cost;
         if (cost === Infinity) continue;

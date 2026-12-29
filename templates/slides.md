@@ -38,11 +38,13 @@ Tell the story behind the second point.
 
 ## Results in a chart
 
-```mermaid
-xychart-beta
-  x-axis [Jan, Feb, Mar, Apr]
-  y-axis "Orders a day"
-  bar [140, 146, 158, 171]
+```chart
+type: column
+yLabel: Orders a day
+labels: true
+x: [Jan, Feb, Mar, Apr]
+series:
+  Orders: [140, 146, 158, 171]
 ```
 
 # Second part
