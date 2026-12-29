@@ -201,6 +201,11 @@ function readParas(r: Reader, body: El, lists: (El | undefined)[], slideNumber: 
   });
 }
 
+/** The color a fill has on a slide, through its color map. */
+export function themeColor(pkg: OfficePackage, slide: string, fill: El | undefined): string {
+  return new Reader(pkg, slide).color(fill) ?? "";
+}
+
 /** Everything a slide shows, from the back to the front: the layout's own shapes, then the slide's. */
 export function slideShapes(pkg: OfficePackage, part: string, number: number): { shapes: Shown[]; background: string; width: number; height: number } {
   const r = new Reader(pkg, part);

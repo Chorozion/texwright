@@ -15,14 +15,15 @@ import { type Brand, documentBrand } from "../src/brand.js";
 import { Diagnostics } from "../src/diagnostics.js";
 import { brandFromTemplate } from "../src/ooxml/template.js";
 import { SLIDE_LAYOUTS, type DeckScene, type SlideBox, type SlidePara, type TextBox } from "../src/slides/types.js";
+import { chartColors } from "../src/charts/colors.js";
 import { omml } from "../src/math/omml.js";
 import { writePptx } from "../src/ooxml/pptx/index.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
 import { type El, OfficePackage, unzip } from "./pptx-read.js";
-import { type DeckOptions, PNG, brandOf, context, item, numbered, para, richDeck, run, text } from "./pptx-scene.js";
+import { type DeckOptions, CHARTS, PNG, brandOf, context, item, numbered, para, richDeck, run, text } from "./pptx-scene.js";
 import { distinct, validatePptx } from "./pptx-validate.js";
 import { build } from "./slides-kit.js";
-import { type Shown, type ShownPara, drawSlide, slideShapes } from "./pptx-view.js";
+import { type Shown, type ShownPara, drawSlide, slideShapes, themeColor } from "./pptx-view.js";
 
 const DARK: DeckOptions = { brand: { colors: { background: "#10161d", surface: "#1c2630", text: "#e8edf2", muted: "#9aa7b4", rule: "#3a4653", primary: "#1f6feb", link: "#6cb6ff", accent: "#ffb454" } } };
 const DECKS: Record<string, DeckOptions> = { "16:9": {}, "4:3": { size: "4:3" }, dark: DARK, "no logo": { logo: false }, "a company's brand": { full: brandFile(resolve("examples/brand/brands"), "larkfield.yaml") } };
@@ -290,6 +291,25 @@ test("the brand comes back out of a deck written with it", () => {
   for (const k of ["size", "titleSize", "bodySize", "footer"] as const) assert.equal(back.slides[k], brand.slides[k], k);
   assert.deepEqual(Buffer.from(back.logo!.bytes), Buffer.from(brand.logo!.bytes));
   assert.equal(back.logo!.width, brand.logo!.width);
+});
+
+test("chart series have the colors of the drawn chart, tied to the theme", () => {
+  const { pkg, scene } = deck("a company's brand");
+  const kinds = Object.values(CHARTS);
+  const parts = pkg.slides().flatMap((s) => pkg.rels(s).filter((r) => r.type === "chart").map((r) => [s, r.target] as const));
+  assert.equal(parts.length, kinds.length);
+  parts.forEach(([s, part], n) => {
+    const spec = kinds[n]!;
+    const root = pkg.xml(part);
+    const round = spec.kind === "pie" || spec.kind === "doughnut";
+    const marks = round ? root.all("c:dPt") : root.all("c:ser");
+    const got = marks.map((e) => e.at("c:spPr/a:solidFill") ?? e.at("c:marker/c:spPr/a:solidFill") ?? e.at("c:spPr/a:ln/a:solidFill"));
+    const want = chartColors(spec, scene.brand.colors.chart);
+    assert.equal(got.length, want.length);
+    want.forEach((c, i) => assert.ok(near(themeColor(pkg, s, got[i]), c), `${spec.kind} ${i}: ${themeColor(pkg, s, got[i])}, not ${c}`));
+  });
+  const named = write({ ...small([]), slides: small([{ kind: "image", id: "media", role: "media", x: 0, y: 0, w: 400, h: 300, bytes: PNG, mime: "image/png", alt: "", chart: { kind: "column", categories: ["a"], series: [{ name: "s", values: [1], color: "rebeccapurple" }] } }]).slides });
+  assert.equal(named.pkg.xml("ppt/charts/chart1.xml").all("a:srgbClr")[0]?.attrs.val, "663399");
 });
 
 test("every slide has a name, and untitled ones say it in their main shape", () => {
