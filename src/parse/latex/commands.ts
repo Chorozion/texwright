@@ -871,11 +871,16 @@ on("microtypesetup", (p, _sink, tok) => {
   x.microtype = typeof x.microtype === "string" && x.microtype ? `${x.microtype},${arg}` : arg;
 });
 
-on("numberwithin", (p, _sink, tok) => {
+on("numberwithin counterwithin", (p, _sink, tok) => {
+  p.consumeStar();
   p.readOptRaw();
   const what = p.readArgRaw(tok);
   const within = p.readArgRaw(tok);
-  if (what?.text.trim() === "equation" && /^(section|chapter)$/.test(within?.text.trim() ?? "")) p.meta.numberWithin = 1;
+  const counter = what?.text.trim() ?? "";
+  if (/^(equation|figure|table)$/.test(counter) && /^(section|chapter)$/.test(within?.text.trim() ?? "")) {
+    p.meta.numberWithin = 1;
+    p.meta.numberWithinFor = [...new Set([...(p.meta.numberWithinFor ?? []), counter])];
+  }
 });
 
 // ------------------------------------------------------------ bibliography

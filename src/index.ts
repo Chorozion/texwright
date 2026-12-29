@@ -307,6 +307,10 @@ function applyMetaOverrides(doc: Document, meta: ConvertOptions["meta"], diagnos
         if (value === 0 || value === 1) m.numberWithin = value;
         else bad(key, "must be 0 or 1");
         break;
+      case "numberWithinFor":
+        if (Array.isArray(value) && value.every((v) => typeof v === "string")) m.numberWithinFor = value.slice(0, 50) as string[];
+        else bad(key, "must be a list of counter names");
+        break;
       case "citationStyle":
         if (value === "numeric" || value === "author-year") m.citationStyle = value;
         else bad(key, 'must be "numeric" or "author-year"');

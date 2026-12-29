@@ -1055,7 +1055,7 @@ describe("document schema", () => {
     assert.deepEqual(issues(wrap([], { numberWithin: 2, tocDepth: "2", nope: 1 })), [
       "meta.numberWithin: must be one of 0, 1; got 2",
       'meta.tocDepth: expected a whole number, got the string "2"',
-      "meta.nope: unknown property; allowed: title, subtitle, author, affiliation, date, abstract, keywords, lang, bibliography, citationStyle, macros, toc, tocDepth, numberSections, numberWithin, extra",
+      "meta.nope: unknown property; allowed: title, subtitle, author, affiliation, date, abstract, keywords, lang, bibliography, citationStyle, macros, toc, tocDepth, numberSections, numberWithin, numberWithinFor, extra",
     ]);
     assert.deepEqual(issues({ texwright: 2, meta: {}, blocks: [] }), ["texwright: must be 1, got 2"]);
     assert.deepEqual(issues({ texwright: 1 }), ["meta: required property is missing", "blocks: required property is missing"]);

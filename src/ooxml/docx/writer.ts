@@ -8,7 +8,7 @@
 
 import { type Block, type Inline, type TableCell, hasQedHere, plainText, walkBlocks } from "../../ast.js";
 import { ommlDisplay } from "../../math/omml.js";
-import { allInlines } from "../../transform/numbering.js";
+import { allInlines, numbersWithin } from "../../transform/numbering.js";
 import { displaySource, liftMacros } from "../../transform/math.js";
 import { languageName, tokenize } from "../../util/highlight.js";
 import type { ImagePolicy } from "../../write/assets.js";
@@ -497,7 +497,7 @@ export class DocxWriter extends InlineWriter {
     let out = "";
     if (caption) {
       const c: Fmt = { ...f, style: "CaptionLabel" };
-      const num = number ? this.numbered("listing", number, !!this.ctx.doc.meta.numberWithin, id, label, c) : "";
+      const num = number ? this.numbered("listing", number, numbersWithin(this.ctx.doc, "listing"), id, label, c) : "";
       out = this.para(this.run(number ? "Listing " : "Listing", c) + num + this.run(":", c) + this.run(` ${caption}`, f), { style: "Caption", keepNext: true, align: "left" }, env, { left: env.left });
     } else if (id) this.waiting += this.place(id, label);
     return out + this.codePara(b.text, b.lang, this.styles.code(b.lang), env);
@@ -549,7 +549,7 @@ export class DocxWriter extends InlineWriter {
     const f = this.fmt({ ...env, italic: undefined });
     if (b.caption?.length) {
       const c: Fmt = { ...f, style: "CaptionLabel" };
-      const num = b.number ? this.run("Table ", c) + this.numbered("table", b.number, !!this.ctx.doc.meta.numberWithin, b.id, b.label, c) + this.run(":", c) + this.run(" ", f) : "";
+      const num = b.number ? this.run("Table ", c) + this.numbered("table", b.number, numbersWithin(this.ctx.doc, "table"), b.id, b.label, c) + this.run(":", c) + this.run(" ", f) : "";
       if (!b.number && b.id) this.waiting += this.place(b.id, b.label);
       out += this.para(num + this.inlines(b.caption, f), { style: "Caption", keepNext: true, after: tw(this.size * 0.4) }, { ...env, align: undefined }, { left: env.left, right: env.right });
     } else if (b.id) this.waiting += this.place(b.id, b.label, b.number);
@@ -693,7 +693,7 @@ export class DocxWriter extends InlineWriter {
     const caption = b.caption?.length
       ? () => {
           const c: Fmt = { ...f, style: "CaptionLabel" };
-          const num = b.number ? this.run("Figure ", c) + this.numbered("figure", b.number, !!this.ctx.doc.meta.numberWithin, b.id, b.label, c, parent !== undefined) + this.run(":", c) + this.run(" ", f) : "";
+          const num = b.number ? this.run("Figure ", c) + this.numbered("figure", b.number, numbersWithin(this.ctx.doc, "figure"), b.id, b.label, c, parent !== undefined) + this.run(":", c) + this.run(" ", f) : "";
           if (!b.number && b.id) this.waiting += this.place(b.id, b.label);
           return this.para(num + this.inlines(b.caption!, f), { style: "Caption" }, { ...env, align: undefined }, { left: env.left, right: env.right });
         }
@@ -744,7 +744,7 @@ export class DocxWriter extends InlineWriter {
     const { ink } = this.styles;
     const f = this.fmt({ ...env, italic: undefined });
     const c: Fmt = { ...f, style: "CaptionLabel" };
-    const num = b.number ? this.run(" ", c) + this.numbered("algorithm", b.number, !!this.ctx.doc.meta.numberWithin, b.id, b.label, c) : "";
+    const num = b.number ? this.run(" ", c) + this.numbered("algorithm", b.number, numbersWithin(this.ctx.doc, "algorithm"), b.id, b.label, c) : "";
     if (!b.number && b.id) this.waiting += this.place(b.id, b.label);
     const head = this.para(this.run("Algorithm", c) + num + this.run(" ", f) + this.inlines(b.caption ?? [], f), { style: "Caption", keepNext: true, align: "left", border: side("top", ink.text, 1, 3) + side("bottom", ink.text, 0.5, 3), after: tw(this.size * 0.4) }, { ...env, align: undefined }, { left: env.left, right: env.right });
     const body = this.blocks(b.content, { ...env, align: undefined, italic: undefined, style: "Algorithm", inner: true });
@@ -819,7 +819,7 @@ export class DocxWriter extends InlineWriter {
     const f = this.fmt(inner, { baseItalic: italic });
     // The head's style is upright itself; its note is upright by hand.
     const h: Fmt = { ...f, style: "TheoremHead", italic: false, baseItalic: false };
-    const within = b.withinSection || !!this.ctx.doc.meta.numberWithin;
+    const within = b.withinSection || numbersWithin(this.ctx.doc, `thm:${b.counter ?? b.kind}`);
     const num = b.number ? this.run(" ", h) + this.numbered(`thm:${b.counter ?? b.kind}`, b.number, within, b.id, b.label, h) : "";
     if (!b.number && b.id) this.waiting += this.place(b.id, b.label);
     const note: Fmt = { ...f, italic: false };
@@ -849,7 +849,7 @@ export class DocxWriter extends InlineWriter {
     const { macros, diagnostics } = this.ctx;
     const { tex, tags } = displaySource(b, liftMacros(b.tex, macros, diagnostics, b.pos));
     const d = ommlDisplay(tex, { display: true, macros, diagnostics, pos: b.pos, tags, run: this.mathRun });
-    const within = !!this.ctx.doc.meta.numberWithin;
+    const within = numbersWithin(this.ctx.doc, "equation");
     const f = this.fmt({ ...env, italic: undefined });
     /** The number of the block (row -1) or of a row, in parentheses; a \tag is text. */
     const tag = (shown: string, row: number): string => {

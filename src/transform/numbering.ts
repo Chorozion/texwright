@@ -85,12 +85,18 @@ function letters(n: number, upper = true): string {
   return s;
 }
 
+/** Whether a counter's numbers carry the section's, as in 2.3. */
+export function numbersWithin(doc: Document, counter: string): boolean {
+  return !!doc.meta.numberWithin && (!doc.meta.numberWithinFor || doc.meta.numberWithinFor.includes(counter));
+}
+
 export function numberDocument(doc: Document, diagnostics: Diagnostics): Numbering {
   const names = { ...DEFAULT_NAMES, ...namesFromMeta(doc) };
   const labels = new Map<string, LabelInfo>();
   const ids = new Set<string>();
   const numberSections = doc.meta.numberSections ?? false;
-  const within = doc.meta.numberWithin ?? 0;
+  /** Whether a counter starts again in each section. */
+  const within = (key: string): boolean => numbersWithin(doc, key);
 
   // Smallest heading level among numbered headings: a document whose top headings are ## numbers them 1, 2, 3.
   let topLevel = 6;
@@ -104,7 +110,7 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
   /** Counters numbered within sections on their own (\newtheorem{x}{X}[section]). */
   const withinSectionKeys = new Set<string>();
 
-  const next = (key: string, withinSection = !!within): string => {
+  const next = (key: string, withinSection = within(key)): string => {
     if (withinSection) withinSectionKeys.add(key);
     const n = (counters.get(key) ?? 0) + 1;
     counters.set(key, n);
@@ -167,7 +173,7 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
           }
           if (b.level === topLevel) {
             topSection = number ?? "";
-            for (const key of counters.keys()) if (within || withinSectionKeys.has(key)) counters.set(key, 0);
+            for (const key of counters.keys()) if (withinSectionKeys.has(key)) counters.set(key, 0);
           }
           b.id = uniqueId(b.id ?? (b.label ? slugify(b.label) : slugify(plainText(b.content))));
           register(b.label, {
@@ -216,7 +222,8 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
           const display = b.name ?? b.kind.charAt(0).toUpperCase() + b.kind.slice(1);
           b.name = display;
           if (b.numbered) {
-            number = next(`thm:${b.counter ?? b.kind}`, b.withinSection || !!within);
+            const key = `thm:${b.counter ?? b.kind}`;
+            number = next(key, b.withinSection || within(key));
             b.number = number;
           }
           b.id = uniqueId(b.id ?? (b.label ? slugify(b.label) : `${slugify(b.kind)}-${number ?? ids.size}`));

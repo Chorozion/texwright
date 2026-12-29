@@ -113,7 +113,9 @@ describe("Word output", () => {
 
   it("numbers captions by SEQ, within sections too, and refers to them", async () => {
     const body = "\\section{A}\\begin{table}\\caption{T}\\label{tab:t}\\begin{tabular}{l}x\\end{tabular}\\end{table}\\begin{equation}\\label{eq:e}a=b\\end{equation}\\section{B}\\begin{equation}\\label{eq:f}c=d\\end{equation} Table \\ref{tab:t}, \\eqref{eq:f}, \\autoref{eq:e}.";
-    const w = await word(latex(body, "\\usepackage{amsmath}\\numberwithin{equation}{section}"));
+    const only = await word(latex(body, "\\usepackage{amsmath}\\numberwithin{equation}{section}"));
+    assert.match(only.text, /Table 1, \(2\.1\), Equation \(1\.1\)\./, "numberwithin{equation} leaves tables alone");
+    const w = await word(latex(body, "\\usepackage{amsmath}\\numberwithin{equation}{section}\\counterwithin{table}{section}"));
     const f = fields(w);
     assert.ok(f.includes("SEQ Equation \\* ARABIC \\s 1") && f.includes("STYLEREF 1 \\s"), f.join("; "));
     assert.match(w.text, /Table 1\.1, \(2\.1\), Equation \(1\.1\)\./);

@@ -288,6 +288,7 @@ const META: JsonSchema = {
     tocDepth: { type: "integer", minimum: 1, maximum: 6 },
     numberSections: bool(),
     numberWithin: { type: "integer", enum: [0, 1], description: "Section depth prefixed to equation and figure numbers: 0 gives 3, 1 gives 2.3" },
+    numberWithinFor: { type: "array", items: { type: "string" }, description: "Counters numberWithin applies to: equation, figure, table; all when absent" },
     extra: { type: "object", additionalProperties: true, description: "Anything else from front matter, kept for templates and agents" },
   },
   additionalProperties: false,
