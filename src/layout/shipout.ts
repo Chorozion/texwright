@@ -103,8 +103,8 @@ export function makeWalker(writer: PdfDocumentWriter): { use(page: PdfPage, opts
   let X = (x: number) => x;
   let Y = (y: number) => y;
   const walker = new Walker({
-    glyphs(run, x, baseline) {
-      page!.glyphs(run.font, run.size, X(x), Y(baseline), run.gids, run.advances, run.text, run.color, run.yOffsets, undefined, run.hscale);
+    glyphs(run, x, baseline, space) {
+      page!.glyphs(run.font, run.size, X(x), Y(baseline), run.gids, run.advances, run.text, run.color, run.yOffsets, undefined, run.hscale, space);
     },
     rule(x, top, width, height, color) {
       page!.rect(X(x), Y(top + height), width, height, color ?? [0, 0, 0]);

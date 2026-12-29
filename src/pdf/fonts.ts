@@ -25,6 +25,8 @@ export class FontEntry {
   private readonly hexCodes: (string | undefined)[];
   private readonly scale: number;
   private readonly cids: Uint16Array | undefined;
+  /** The space glyph (see spaceGlyph), undefined until looked up. */
+  private space: number | undefined;
 
   constructor(
     readonly font: Font,
@@ -54,6 +56,25 @@ export class FontEntry {
         warnings.push(`font ${font.postscriptName} has CFF2 outlines, which older PDF readers cannot show`);
       }
     }
+  }
+
+  /**
+   * The glyph that carries interword spaces in the text layer: the font's
+   * U+0020, when it draws nothing. -1 when the font has none.
+   */
+  spaceGlyph(): number {
+    if (this.space === undefined) {
+      this.space = -1;
+      const g = this.font.glyphForCodePoint(0x20);
+      if (g > 0 && g < this.font.glyphCount && g <= 0xffff && (!this.cids || this.code(g) !== 0)) {
+        try {
+          if (this.font.outline(g).length === 0) this.space = g;
+        } catch {
+          // A glyph that cannot be read is not used.
+        }
+      }
+    }
+    return this.space;
   }
 
   /** The code (CID) a glyph id is drawn with. */

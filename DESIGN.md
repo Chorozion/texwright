@@ -132,6 +132,8 @@ Fonts: text is set in Latin Modern (OpenType, CFF outlines, GUST Font License), 
 
 Hyphenation: justified paragraphs in English documents (the default language) hyphenate with TeX's US English patterns from `hyphenation/en-us.json`; other languages are not hyphenated.
 
+Text layer: every word is placed by its own `Td`, so the writer adds the spaces that copy-paste, search and text extractors need, as pdfTeX's `\pdfinterwordspaceon` does. Interword glue is marked (`Glue.space`); where it separates two runs on a line, and wherever text resumes at least 0.3 em to the right of earlier text on the same baseline (table cells, tab stops), the font's blank space glyph is shown in the gap, stretched over it with `Tc` and mapped to U+0020 by the ToUnicode CMap. A second `Td` then puts the word at exactly the offset it had, so nothing drawn moves. No space is added between CJK characters, across baselines, or inside a formula (TeX's widest math space is 5/18 em). After a run shown in more than one piece, `0 TL` (the leading, which this writer never uses) makes pdf.js 1.x, the reader inside pdf-parse, start a new text item instead of reading part of the word as a gap.
+
 ## Security defaults
 
 Documents are untrusted, since agents generate them. Nothing is fetched from the network: in PDF output a remote image is reported and left out, and in HTML output a remote image URL is kept only with `--allow-net` (the reader's browser fetches it, not texwright). Raw HTML is sanitized (no scripts, no event handlers, no iframes). Local files, including images referenced from inside SVG figures, are readable only under the input's directory unless `--allow-path` adds more.

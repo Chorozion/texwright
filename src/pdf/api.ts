@@ -26,8 +26,11 @@ export interface PdfPage {
   /**
    * Draw shaped glyphs with their baseline origin at (x, y). advances are in points; yOffsets (points, up) optional.
    * hscale (default 1) widens or narrows the outlines (font expansion); the advances already include it.
+   * wordSpace says a space between words comes before the run: the text layer gets a space character
+   * there (an invisible glyph filling the gap), so extracted text keeps its words apart. A wide gap
+   * after earlier text on the same baseline (table cells, tab stops) gets one without asking.
    */
-  glyphs(font: Font, size: number, x: number, y: number, gids: number[], advances: number[], text: string[], color?: Color, yOffsets?: number[], alpha?: number, hscale?: number): void;
+  glyphs(font: Font, size: number, x: number, y: number, gids: number[], advances: number[], text: string[], color?: Color, yOffsets?: number[], alpha?: number, hscale?: number, wordSpace?: boolean): void;
   /** Filled or stroked path; a paint is a colour or a gradient, with an opacity 0..1. */
   path(d: PathCommand[], style: PathStyle): void;
   rect(x: number, y: number, width: number, height: number, fill: Color): void;

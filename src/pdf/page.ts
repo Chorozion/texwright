@@ -85,6 +85,44 @@ interface GState {
 
 const ALLOWED_SCHEMES = new Set(["http", "https", "mailto"]);
 
+/**
+ * A gap at least this many ems wide after text on the same baseline gets a
+ * space in the text layer even without interword glue (table cells, tab
+ * stops, quads), so neighbouring cells do not run together. TeX's widest
+ * math space is 5/18 em, so a formula gets none.
+ */
+const GAP_EM = 0.3;
+
+function firstChar(text: readonly string[] | undefined): string {
+  if (text) for (const t of text) if (typeof t === "string" && t) return t;
+  return "";
+}
+
+/** The last character of a run's text (a ligature's last letter). */
+function lastChar(text: readonly string[] | undefined): string {
+  if (text) for (let i = text.length - 1; i >= 0; i--) if (typeof text[i] === "string" && text[i]) return Array.from(text[i]).pop()!;
+  return "";
+}
+
+/** Text that is or ends in white space (a space glyph drawn as such). */
+function isSpace(t: string): boolean {
+  return /\s$/u.test(t);
+}
+
+/** CJK and other full-width characters, which are not separated by spaces. */
+function isWide(t: string): boolean {
+  const c = t.codePointAt(0) ?? 0;
+  return (
+    (c >= 0x1100 && c <= 0x11ff) ||
+    (c >= 0x2e80 && c <= 0xa4cf) ||
+    (c >= 0xac00 && c <= 0xd7af) ||
+    (c >= 0xf900 && c <= 0xfaff) ||
+    (c >= 0xfe30 && c <= 0xfe4f) ||
+    (c >= 0xff00 && c <= 0xffef) ||
+    (c >= 0x20000 && c <= 0x3ffff)
+  );
+}
+
 function finite(v: unknown, what: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) throw new PdfError(`${what} must be a finite number, got ${String(v)}`);
   return v;
@@ -189,6 +227,16 @@ export class PageImpl implements PdfPage {
   private ty = 0;
   /** Glyphs were shown since the last Td: the pen is no longer at the line start. */
   private shown = false;
+  /** What was shown since the last Td is one string, without adjustments. */
+  private single = false;
+  /**
+   * Where text last ended on each baseline (rounded y, in the current user
+   * space) and the last character drawn there, for the spaces of the text
+   * layer. Forgotten whenever the transformation may change.
+   */
+  private lineEnds = new Map<number, { x: number; last: string }>();
+  /** lineEnds as each open save() left it. */
+  private endsStack: Map<number, { x: number; last: string }>[] = [];
 
   constructor(
     private readonly host: PageHost,
@@ -263,7 +311,7 @@ export class PageImpl implements PdfPage {
 
   // ------------------------------------------------------------- PdfPage
 
-  glyphs(font: Font, size: number, x: number, y: number, gids: number[], advances: number[], text: string[], color?: Color, yOffsets?: number[], alpha?: number, hscale?: number): void {
+  glyphs(font: Font, size: number, x: number, y: number, gids: number[], advances: number[], text: string[], color?: Color, yOffsets?: number[], alpha?: number, hscale?: number, wordSpace?: boolean): void {
     this.host.checkOpen();
     if (!Array.isArray(gids) || !Array.isArray(advances)) throw new PdfError("glyphs(): gids and advances must be arrays");
     const n = gids.length;
@@ -292,28 +340,87 @@ export class PageImpl implements PdfPage {
     }
     this.fonts.add(entry);
 
+    // A space character for the text layer: an invisible glyph filling the
+    // gap since the text before it on this baseline, so the run starts where
+    // it always did.
+    const baseline = round2(y);
+    const before = this.lineEnds.get(baseline);
+    const spaceGid = before ? entry.spaceGlyph() : -1;
+    let lead = -1;
+    if (before && spaceGid >= 0) {
+      const gap = x - before.x;
+      const first = firstChar(text);
+      // Text that already ends or starts with a white-space character needs none.
+      if (!isSpace(before.last) && !isSpace(first)) {
+        if (wordSpace) {
+          if (gap > -0.01) lead = Math.max(0, gap);
+        } else if (gap >= GAP_EM * Math.abs(sizeW) && !(isWide(before.last) && isWide(first))) {
+          lead = gap;
+        }
+      }
+    }
+    let end = x;
+    for (let i = 0; i < n; i++) end += advances[i];
+    const last = lastChar(text);
+    this.lineEnds.set(baseline, { x: end, last: last || (before?.last ?? "") });
+
     const ops = this.ops;
     this.beginText();
     this.setFill(fill);
     this.setAlpha(ca, this.gs.CA);
     const gs = this.gs;
+    // A new font or scale also makes pdf.js 1.x start a new text item (see below).
+    let restarted = false;
     if (gs.font !== entry || gs.size !== sizeW) {
       ops.push(`/${entry.resName} ${num(sizeW)} Tf`);
       gs.font = entry;
       gs.size = sizeW;
+      restarted = true;
     }
     // Expanded glyphs (microtype): Tz scales the outlines and the widths from /W.
     if (gs.hscale !== tz) {
       ops.push(`${num(tz)} Tz`);
       gs.hscale = tz;
+      restarted = true;
     }
     // Td is relative to the start of the current line; the tracked position
     // is the rounded value the reader will see, so rounding never accumulates.
-    const dx = round4(x - this.tx);
-    const dy = round4(y - this.ty);
     // A run that starts where the last one started still needs "0 0 Td": showing
     // glyphs moved the pen on, and only Td brings it back (\not= overlays this way).
-    if (dx !== 0 || dy !== 0 || this.shown) {
+    const dx = round4(x - this.tx);
+    const dy = round4(y - this.ty);
+    if (lead >= 0) {
+      // The space glyph spans the gap, then a second Td puts the run where
+      // the single Td would have: the two moves add up to the same rounded
+      // offset, so nothing drawn moves. Character spacing stretches the glyph
+      // over the gap (an advance is (w * size / 1000 + Tc) * Tz / 100), so
+      // extractors that measure the text shown since the last Td see one
+      // space, not a space and a gap.
+      // Those extractors (pdf.js 1.x, inside pdf-parse) measure only the last
+      // string shown, so after a kerned word (a TJ with adjustments) they
+      // would read part of the word as another gap. Setting the leading
+      // (which only T*, ' and " use, and this writer never does) changes
+      // nothing drawn and makes them start afresh.
+      if (this.shown && !this.single && !restarted) ops.push("0 TL");
+      const toGap = round4(dx - lead);
+      const across = round4(dx - toGap);
+      ops.push(`${num(toGap)} ${num(dy)} Td`);
+      const r = yOffsets ? round4(yOffsets[0]) : 0;
+      if (r !== gs.rise) {
+        ops.push(`${num(r)} Ts`);
+        gs.rise = r;
+      }
+      entry.use(spaceGid, " ");
+      const tc = round4((across * 100) / tz - (entry.width(spaceGid) * sizeW) / 1000);
+      const sp = `<${entry.hex(spaceGid)}> Tj`;
+      ops.push(tc === 0 ? sp : `${num(tc)} Tc ${sp} 0 Tc`);
+      ops.push(`${num(across)} 0 Td`);
+      this.tx += dx;
+      this.ty += dy;
+      this.shown = false;
+    } else if (dx !== 0 || dy !== 0 || this.shown) {
+      // The same for the next piece of a word (runs split at hyphenation points or a change of font).
+      if (dy === 0 && this.shown && !this.single && !restarted) ops.push("0 TL");
       ops.push(`${num(dx)} ${num(dy)} Td`);
       this.tx += dx;
       this.ty += dy;
@@ -344,6 +451,7 @@ export class PageImpl implements PdfPage {
       flushHex();
       if (seg) {
         ops.push(hasNumbers ? `[${seg}] TJ` : `${seg} Tj`);
+        this.single = !this.shown && !hasNumbers;
         this.shown = true;
       }
       seg = "";
@@ -468,10 +576,12 @@ export class PageImpl implements PdfPage {
    */
   private capture(draw: () => void): string {
     this.endText();
-    const saved = { ops: this.ops, gs: this.gs, stack: this.stack, tx: this.tx, ty: this.ty, shown: this.shown };
+    const saved = { ops: this.ops, gs: this.gs, stack: this.stack, tx: this.tx, ty: this.ty, shown: this.shown, lineEnds: this.lineEnds, endsStack: this.endsStack };
     this.ops = [];
     this.gs = { ...UNKNOWN };
     this.stack = [];
+    this.lineEnds = new Map();
+    this.endsStack = [];
     try {
       draw();
       return this.content();
@@ -483,6 +593,8 @@ export class PageImpl implements PdfPage {
       this.tx = saved.tx;
       this.ty = saved.ty;
       this.shown = saved.shown;
+      this.lineEnds = saved.lineEnds;
+      this.endsStack = saved.endsStack;
     }
   }
 
@@ -499,6 +611,8 @@ export class PageImpl implements PdfPage {
     this.endText();
     this.ops.push("q");
     this.stack.push({ ...this.gs });
+    this.endsStack.push(this.lineEnds);
+    this.lineEnds = new Map(this.lineEnds);
   }
 
   restore(): void {
@@ -511,6 +625,8 @@ export class PageImpl implements PdfPage {
     this.endText();
     this.ops.push("Q");
     this.gs = prev;
+    // Back to the space (and the line ends) of the matching save.
+    this.lineEnds = this.endsStack.pop() ?? new Map();
   }
 
   transform(m: [number, number, number, number, number, number]): void {
@@ -520,6 +636,7 @@ export class PageImpl implements PdfPage {
     this.endText();
     this.ops.push(`${values.map(num).join(" ")} cm`);
     this.gs.ctm = multiply(values, this.gs.ctm);
+    this.lineEnds.clear();
   }
 
   clip(d: PathCommand[], evenOdd?: boolean): void {

@@ -29,6 +29,12 @@ export interface Glue {
   shrinkOrder: GlueOrder;
   /** Leaders fill the glue's space with a repeated box or rule (dot leaders in a table of contents). */
   leader?: Box | Rule;
+  /**
+   * A space between words (from a space character in the text). The PDF
+   * text layer puts a space character here, so copied and extracted text
+   * keeps its words apart; nothing visible changes.
+   */
+  space?: boolean;
 }
 
 export interface Kern {

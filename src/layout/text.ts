@@ -124,7 +124,7 @@ export function interwordGlue(font: Font, size: number, spaceFactor = 1000, fren
     stretch = (stretch * spaceFactor) / 1000;
     shrink = (shrink * 1000) / spaceFactor;
   }
-  return { t: "glue", width, stretch, stretchOrder: 0, shrink, shrinkOrder: 0 };
+  return { t: "glue", width, stretch, stretchOrder: 0, shrink, shrinkOrder: 0, space: true };
 }
 
 /** A discretionary break that shows a hyphen when taken; undefined when the font has no hyphen. */
@@ -376,7 +376,7 @@ export function shapeText(text: string, style: TextStyle, state: ShapeState = { 
       else if (fixed.em === -2) w = charWidth(lastFont, 0x30, size, 0.5);
       else if (fixed.em === -3) w = charWidth(lastFont, 0x2e, size, 0.25);
       if (!fixed.breakable) out.push({ t: "penalty", penalty: INF_PENALTY });
-      out.push({ t: "glue", width: w, stretch: 0, stretchOrder: 0, shrink: 0, shrinkOrder: 0 });
+      out.push({ t: "glue", width: w, stretch: 0, stretchOrder: 0, shrink: 0, shrinkOrder: 0, space: true });
       continue;
     }
     if (cp === 0x200b) {

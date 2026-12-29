@@ -19,7 +19,8 @@ import type { Color, Drawing, Glue, Glyphs, HBox, Image, Mark, VBox } from "./ty
 export type LinkTarget = { url: string } | { dest: string };
 
 export interface WalkVisitor {
-  glyphs?(run: Glyphs, x: number, baseline: number): void;
+  /** `space`: a space between words (interword glue) separates this run from earlier text on the same line. */
+  glyphs?(run: Glyphs, x: number, baseline: number, space: boolean): void;
   /** A filled rectangle, top-left corner (x, top), extending right and down. */
   rule?(x: number, top: number, width: number, height: number, color: Color | undefined): void;
   image?(node: Image, x: number, baseline: number): void;
@@ -36,6 +37,10 @@ export interface WalkVisitor {
 interface LineCtx {
   top: number;
   bottom: number;
+  /** Glyphs were drawn on this line already. */
+  text?: boolean;
+  /** Interword glue came after the last glyphs drawn on this line. */
+  space?: boolean;
 }
 
 interface Segment {
@@ -131,7 +136,10 @@ export class Walker {
       switch (c.t) {
         case "glyphs":
           if (c.gids.length) {
-            this.v.glyphs?.(c, h, baseline);
+            const ctx = this.ctx;
+            this.v.glyphs?.(c, h, baseline, !!(ctx.text && ctx.space));
+            ctx.text = true;
+            ctx.space = false;
             this.material(h, h + c.width);
           }
           h += c.width;
@@ -168,6 +176,7 @@ export class Walker {
         case "glue": {
           const size = glueSize(c, box.glueSet);
           if (c.leader && size > 0) this.hleaders(c, box, left, h, size, baseline);
+          else if (c.space) this.ctx.space = true;
           h += size;
           break;
         }

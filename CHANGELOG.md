@@ -5,6 +5,7 @@
 - Keep the PDF verification dependency compatible with Node 20; all PDF readback tests still run on both supported CI runtimes.
 - Resolve the existing ancestors of new output paths before checking workspace containment. MCP document creation now works under directory aliases such as macOS temporary folders, while symlink escapes and dangling links remain blocked.
 - Use canonical paths in repair summaries so directory aliases do not turn local filenames into long relative paths.
+- Text copied or extracted from a PDF keeps its spaces. Words were placed one by one with nothing between them, so copy-paste, search, pdf-parse and invoice scanners read "Carrier:LoneStar". Each interword space, and each wide gap between table cells on a line, now carries the font's blank space glyph mapped to U+0020, stretched over the gap. Every word stays exactly where it was: the rendered pages of the docs, examples, LaTeX stress files and an Ethereal invoice are pixel-identical to before. No spaces appear between CJK characters, inside formulas or before a line-end hyphen.
 
 ## 0.3.4
 
