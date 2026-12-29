@@ -135,12 +135,12 @@ function serverVersion(): string {
 
 // ------------------------------------------------------------------ tool arguments
 
-const TO: JsonSchema = { type: "string", enum: ["pdf", "html", "docx", "pptx", "json"], default: "pdf", description: "docx is Word, pptx is PowerPoint; both with native, editable content" };
+const TO: JsonSchema = { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"], default: "pdf", description: "docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it" };
 
 const INPUT_PROPERTIES: Record<string, JsonSchema> = {
   source: { type: "string", description: "Document text. Give this or `path`." },
-  path: { type: "string", description: "Path of a .md, .tex or .json file inside the workspace. Give this or `source`." },
-  format: { type: "string", enum: ["markdown", "latex", "json"], description: "Input format; inferred from the path extension, default markdown" },
+  path: { type: "string", description: "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`." },
+  format: { type: "string", enum: ["markdown", "latex", "json", "docx"], description: "Input format (docx only with `path`); inferred from the path extension, default markdown" },
   base_dir: { type: "string", description: "Folder inside the workspace that images, \\input files and bibliographies resolve against when using `source`" },
   files: { type: "object", additionalProperties: { type: "string" }, description: 'In-memory files for `source` input, e.g. {"refs.bib": "@article{...}"}' },
   bibliography: { type: "array", items: { type: "string" }, description: "Bibliography files (.bib or CSL-JSON), relative to the document" },
@@ -166,7 +166,7 @@ const RENDER_PROPERTIES: Record<string, JsonSchema> = {
 interface InputArgs {
   source?: string;
   path?: string;
-  format?: "markdown" | "latex" | "json";
+  format?: "markdown" | "latex" | "json" | "docx";
   base_dir?: string;
   files?: Record<string, string>;
   bibliography?: string[];
@@ -236,7 +236,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       name: "render_document",
       title: "Render a document",
       description:
-        "Convert Markdown, LaTeX or a texwright JSON document to PDF, HTML, Word (docx), PowerPoint (pptx) or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
+        "Convert Markdown, LaTeX, a Word file (.docx) or a texwright JSON document to PDF, HTML, Word (docx), PowerPoint (pptx), Markdown (md) or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       inputSchema: { type: "object", properties: RENDER_PROPERTIES },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(raw) {

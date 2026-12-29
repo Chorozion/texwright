@@ -40,7 +40,7 @@ async function run(req: IsolatedRequest): Promise<IsolatedResult> {
     return { ok: res.ok, diagnostics: res.diagnostics, pageCount: res.pageCount, pages: res.pages, placement: res.placement };
   }
   const res = await convert(req.options as ConvertOptions);
-  return { ok: res.ok, diagnostics: res.diagnostics, output: res.output, stats: res.stats, ...(res.placement ? { placement: res.placement } : {}) };
+  return { ok: res.ok, diagnostics: res.diagnostics, output: res.output, stats: res.stats, ...(res.placement ? { placement: res.placement } : {}), ...(res.media ? { media: res.media.map((m) => m.path) } : {}) };
 }
 
 /** Live heap and external buffers (caches, font data), in bytes. */

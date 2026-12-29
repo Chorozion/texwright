@@ -26,6 +26,8 @@ export interface IsolatedResult {
   diagnostics: Diagnostic[];
   output?: string;
   stats?: { pages?: number; passes?: number; ms: number };
+  /** For op "convert" to Markdown: the pictures written beside it, relative to it. */
+  media?: string[];
   /** For op "outline". */
   outline?: Outline;
   /** For op "fix": the fixes written, and safe fixes that could not be placed. */

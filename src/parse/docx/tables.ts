@@ -290,6 +290,8 @@ function equation(rows: Cell[][], own: boolean): { block: Extract<Block, { t: "M
     .map((l) => {
       const cells = Array.from({ length: cols }, (_, k) => l.math[k + 1] ?? "");
       while (cells.length > 1 && !cells[cells.length - 1]) cells.pop();
+      // The writer puts the space before a relation there by hand; TeX sets it after every other "&".
+      for (let k = 1; k < cells.length; k += 2) cells[k] = cells[k]!.replace(/^\\ /, "");
       return `${cells.join(" & ")}${l.tag && !l.counted ? ` \\tag{${l.tag}}` : l.counted ? (label(l.names) === undefined ? "" : ` \\label{${label(l.names)}}`) : " \\nonumber"}`;
     })
     .join(" \\\\\n");

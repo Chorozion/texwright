@@ -21,6 +21,7 @@ import {
   check,
   convert,
   defaultOutput,
+  detectFormat,
   diagnosticJsonSchema,
   documentJsonSchema,
   fixDocument,
@@ -66,9 +67,11 @@ Usage
 
 Input and output
   -o, --output <file>        output path; "-" writes to stdout; the extension picks the format
-  -t, --to <pdf|html|docx|pptx|json>   output format (default pdf, or from --output)
-  -f, --from <markdown|latex|json>   input format (default from the extension)
+  -t, --to <pdf|html|docx|pptx|json|md>   output format (default pdf, or from --output)
+  -f, --from <markdown|latex|json|docx>   input format (default from the extension)
   "-" as input reads stdin
+  A Word file (.docx) is read too: texwright report.docx -t md writes report.md to edit, with its
+  pictures in report-media/; texwright report.md -t docx makes a Word file of it again
 
 Document
       --title <text>  --author <name> (repeatable)  --date <text|today>
@@ -383,14 +386,14 @@ async function main(argv: string[]): Promise<number> {
   if (values.diagnostics && !["json", "pretty", "compact"].includes(values.diagnostics)) fail("--diagnostics takes pretty, json or compact");
 
   const from = values.from;
-  if (from && !["markdown", "latex", "json", "md", "tex"].includes(from)) fail(`unknown input format "${from}"`);
+  if (from && !["markdown", "latex", "json", "docx", "md", "tex"].includes(from)) fail(`unknown input format "${from}"`);
   const fromNorm = (from === "md" ? "markdown" : from === "tex" ? "latex" : from) as InputFormat | undefined;
 
-  let to = values.to as OutputFormat | undefined;
-  if (to && !["pdf", "html", "json", "docx", "pptx"].includes(to)) fail(`unknown output format "${to}"`);
+  let to = (values.to === "markdown" ? "md" : values.to) as OutputFormat | undefined;
+  if (to && !["pdf", "html", "json", "docx", "pptx", "md"].includes(to)) fail(`unknown output format "${to}"`);
   if (!to && values.output && values.output !== "-") {
     const ext = extname(values.output).toLowerCase();
-    to = ext === ".html" || ext === ".htm" ? "html" : ext === ".json" ? "json" : ext === ".docx" ? "docx" : ext === ".pptx" ? "pptx" : "pdf";
+    to = ext === ".html" || ext === ".htm" ? "html" : ext === ".json" ? "json" : ext === ".docx" ? "docx" : ext === ".pptx" ? "pptx" : ext === ".md" || ext === ".markdown" ? "md" : "pdf";
   }
   to ??= "pdf";
 
@@ -437,7 +440,8 @@ async function main(argv: string[]): Promise<number> {
     strict: values.strict,
   };
   if (input === "-") {
-    opts.source = readStdin();
+    if (fromNorm === "docx") opts.bytes = readFileSync(0);
+    else opts.source = readStdin();
     opts.input = undefined;
   } else {
     opts.input = input;
@@ -484,6 +488,10 @@ async function main(argv: string[]): Promise<number> {
     }
     emit({ ok: res.ok, errors, warnings, diagnostics: res.diagnostics }, diagMode, !!values.quiet, false);
     return res.ok ? 0 : 1;
+  }
+
+  if ((isRepair || (isCheck && values.fix)) && (fromNorm ?? detectFormat(input)) === "docx") {
+    fail("fixes are edits to a text; turn the Word file into Markdown first: texwright file.docx -t md");
   }
 
   if (isCheck && values.fix) {
@@ -554,6 +562,7 @@ async function main(argv: string[]): Promise<number> {
     return iso.ok ? 0 : 1;
   }
   const res = await convert(opts);
+  if (toStdout && res.media?.length) process.stderr.write(`texwright: ${res.media.length} picture${res.media.length === 1 ? "" : "s"} left out; -o <file> writes them beside the text\n`);
   if (toStdout && res.data !== undefined) {
     process.stdout.write(typeof res.data === "string" ? res.data : Buffer.from(res.data));
   }

@@ -8,17 +8,19 @@
  * document. Exceptions are reserved for programming errors.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, resolve } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { type Document, type Inline, type Meta, type Pos, emptyDocument, plainText, walkBlocks } from "./ast.js";
 import { type Diagnostic, Diagnostics, type Fix } from "./diagnostics.js";
 import { applyFixes } from "./fixes.js";
 import { type Outline, buildOutline } from "./outline.js";
 import { type ParseContext, fileContext, memoryContext } from "./parse/context.js";
+import { parseDocx } from "./parse/docx/index.js";
 import { parseJsonDocument } from "./parse/json.js";
 import { parseLatex } from "./parse/latex.js";
 import { parseMarkdown } from "./parse/markdown.js";
 import { processCitations } from "./transform/citations.js";
+import { liftImageAlt } from "./transform/imagealt.js";
 import { type Numbering, allInlines, numberDocument } from "./transform/numbering.js";
 import { liftMacros } from "./transform/math.js";
 import { convertRawLatex } from "./transform/rawlatex.js";
@@ -26,12 +28,15 @@ import { renderDocumentDiagrams } from "./transform/diagrams.js";
 import { renderDocumentTikz } from "./transform/tikz.js";
 import { isInside, listThemes, themeCss, withoutFontData } from "./write/assets.js";
 import { type CitationOutput, type HtmlOptions, type WriteContext, writeHtml } from "./write/html.js";
+import { writeMarkdown } from "./write/markdown.js";
+import { type MediaFile, movePaths, takePictures } from "./write/pictures.js";
 import { type LayoutOptions, documentLayout, frontMatterLocator, withBrandLayout } from "./layoutopts.js";
 import { type PdfInput, type PdfLayoutOptions, typesetPdf } from "./typeset/index.js";
 import type { AnchorInfo } from "./layout/pagebuilder.js";
 import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
 import { lintDocument } from "./lint.js";
+import { realPath } from "./util/paths.js";
 import { noteRead } from "./util/reads.js";
 import { type Brand, DEFAULT_BRAND, documentBrand, listBrands } from "./brand.js";
 import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck } from "./slides/index.js";
@@ -47,15 +52,20 @@ export { type Outline, type OutlineItem, formatOutline } from "./outline.js";
 export { documentJsonSchema, diagnosticJsonSchema } from "./schema.js";
 export { listBrands, listThemes };
 export type { Brand } from "./brand.js";
+export { type DocxShell, readShell } from "./parse/docx/index.js";
+export { writeMarkdown } from "./write/markdown.js";
+export type { MediaFile } from "./write/pictures.js";
 
-export type InputFormat = "markdown" | "latex" | "json";
-export type OutputFormat = "pdf" | "html" | "json" | "docx" | "pptx";
+export type InputFormat = "markdown" | "latex" | "json" | "docx";
+export type OutputFormat = "pdf" | "html" | "json" | "docx" | "pptx" | "md";
 
 export interface ConvertOptions {
   /** Input file path. Use `source` instead to pass text. */
   input?: string;
   /** Input text. Relative paths (images, \input, bibliography) resolve against `baseDir`. */
   source?: string;
+  /** Input bytes, for a Word file that is not on disk (`from: "docx"`). */
+  bytes?: Uint8Array;
   /** In-memory files for `source` input (path -> text), e.g. a .bib file. */
   files?: Record<string, string>;
   baseDir?: string;
@@ -117,8 +127,10 @@ export interface ConvertResult {
   placement?: Placement[];
   /** Path written, when `output` was given. */
   output?: string;
-  /** The output itself when no path was given: string for html/json, bytes for pdf. */
+  /** The output itself when no path was given: string for html/json/md, bytes for pdf. */
   data?: string | Uint8Array;
+  /** Markdown output: the pictures that go beside the text. Written with it when `output` was given, else held here. */
+  media?: MediaFile[];
   /** The transformed document (numbers filled in). */
   document: Document;
   stats: { pages?: number; passes?: number; ms: number };
@@ -128,6 +140,7 @@ export function detectFormat(path: string | undefined): InputFormat {
   const ext = extname(path ?? "").toLowerCase();
   if ([".tex", ".latex", ".ltx", ".sty"].includes(ext)) return "latex";
   if (ext === ".json") return "json";
+  if ([".docx", ".docm", ".dotx", ".dotm"].includes(ext)) return "docx";
   return "markdown";
 }
 
@@ -157,7 +170,16 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
   let text: string;
   let ctx: ParseContext;
   const fileName = opts.input && opts.input !== "-" ? opts.input : undefined;
-  if (opts.source !== undefined) {
+  const from = opts.from ?? (opts.bytes ? "docx" : detectFormat(fileName));
+  let bytes: Uint8Array | undefined;
+  if (from === "docx" && (fileName || opts.bytes)) {
+    // Not text: nothing in it is decoded, fixed or quoted in a message.
+    text = "";
+    ctx = fileContext(fileName, diagnostics);
+    ctx.baseDir = resolve(opts.baseDir ?? ctx.baseDir);
+    bytes = opts.bytes ?? readWordFile(fileName!, diagnostics);
+    if (!bytes) return nothing(ctx);
+  } else if (opts.source !== undefined) {
     text = opts.source;
     ctx = opts.files ? memoryContext(opts.files, fileName, diagnostics) : fileContext(undefined, diagnostics);
     ctx.baseDir = resolve(opts.baseDir ?? (fileName ? dirname(fileName) : process.cwd()));
@@ -178,8 +200,7 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
       text = readFileSync(fileName, "utf8");
     } catch {
       diagnostics.add("IO001", `Cannot read input file: ${fileName}`, { file: fileName });
-      const doc = emptyDocument();
-      return { doc, ctx, numbering: { labels: new Map(), ids: new Set() }, citations: { rendered: new WeakMap(), bibliography: [] }, diagnostics, baseDir: ctx.baseDir };
+      return nothing(ctx);
     }
   } else {
     throw new Error("convert(): give `input` (a path) or `source` (text)");
@@ -205,21 +226,23 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
   // Text given directly has no name; it is kept under "" so that front matter problems still get their line.
   diagnostics.registerSource(ctx.file ?? "", text);
 
-  const from = opts.from ?? detectFormat(fileName);
   const source = text;
   const doc = guardDepth(
-    () => (from === "latex" ? parseLatex(source, ctx) : from === "json" ? parseJsonDocument(source, ctx) : parseMarkdown(source, ctx)),
+    () => (from === "docx" ? (bytes ? parseDocx(bytes, ctx) : notText(diagnostics)) : from === "latex" ? parseLatex(source, ctx) : from === "json" ? parseJsonDocument(source, ctx) : parseMarkdown(source, ctx)),
     diagnostics,
     ctx.file,
   );
 
   applyMetaOverrides(doc, opts.meta, diagnostics);
-  if (plainText(doc.meta.date).trim().toLowerCase() === "today") doc.meta.date = textToInlines(todayText());
+  if (opts.to !== "md" && plainText(doc.meta.date).trim().toLowerCase() === "today") doc.meta.date = textToInlines(todayText());
   if (from === "latex") doc.meta.numberSections ??= true;
   doc.meta.macros = normalizeMacros(doc.meta.macros);
   liftHeaderIncludes(doc, diagnostics);
+  liftImageAlt(doc);
 
-  guardDepth(() => convertRawLatex(doc, ctx), diagnostics, ctx.file);
+  // As Markdown a document stays what its author wrote: diagrams as text, references and citations by name.
+  if (opts.to !== "md" || from === "latex") guardDepth(() => convertRawLatex(doc, ctx), diagnostics, ctx.file);
+  if (opts.to === "md") return { ...nothing(ctx), doc };
   // Read only when there is a chart to color; problems with the brand are reported once.
   renderDocumentDiagrams(doc, diagnostics, ctx.file, () => brandOf(doc, ctx, opts)?.colors.chart);
   renderDocumentTikz(doc, diagnostics, ctx.file, (path) => ctx.readFile(path));
@@ -230,6 +253,32 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
   const citations = processCitations(doc, sources, diagnostics);
   lintDocument(doc, diagnostics);
   return { doc, ctx, numbering, citations, diagnostics, baseDir: ctx.baseDir };
+}
+
+/** What prepare() gives when there is no document, or nothing to do with it. */
+function nothing(ctx: ParseContext): Prepared {
+  return { doc: emptyDocument(), ctx, numbering: { labels: new Map(), ids: new Set() }, citations: { rendered: new WeakMap(), bibliography: [] }, diagnostics: ctx.diagnostics, baseDir: ctx.baseDir };
+}
+
+const MAX_WORD_FILE = 256 * 1024 * 1024;
+
+function readWordFile(path: string, diagnostics: Diagnostics): Uint8Array | undefined {
+  try {
+    noteRead(path);
+    if (statSync(path).size > MAX_WORD_FILE) {
+      diagnostics.add("DOCX001", "The Word file can't be read: it is larger than 256 MB", { file: path });
+      return undefined;
+    }
+    return readFileSync(path);
+  } catch {
+    diagnostics.add("IO001", `Cannot read input file: ${path}`, { file: path });
+    return undefined;
+  }
+}
+
+function notText(diagnostics: Diagnostics): Document {
+  diagnostics.add("DOCX001", "A Word file is not text; give its path (`input`) or its content (`bytes`)");
+  return emptyDocument();
 }
 
 /**
@@ -471,6 +520,11 @@ function badness(ds: readonly Diagnostic[]): [number, number] {
  */
 export function fixDocument(opts: Omit<ConvertOptions, "to" | "output">): FixReport {
   if (!opts.input) throw new Error("fixDocument needs an input file (fixes are written back to it)");
+  // Fixes are edits to text. A Word file is only read.
+  if ((opts.from ?? detectFormat(opts.input)) === "docx") {
+    const { ok, diagnostics } = check(opts);
+    return { ok, applied: [], skipped: [], reverted: [], diagnostics };
+  }
   const input = resolve(opts.input);
   const roots = [dirname(input), ...(opts.allowPaths ?? []).map((p) => resolve(p))];
   const applied: Fix[] = [];
@@ -546,13 +600,22 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   let data: string | Uint8Array | undefined;
   let placement: Placement[] | undefined;
 
-  if (opts.to !== "pdf" && opts.to !== "docx") {
+  let media: MediaFile[] = [];
+
+  if (opts.to !== "pdf" && opts.to !== "docx" && opts.to !== "md") {
     allInlines(doc, (i) => {
       if (i.t === "Ref" && i.style === "page") diagnostics.add("REF004", `Page reference to "${i.label}" has a number only in PDF output`, i.pos);
     });
   }
   if (opts.to === "json") {
     data = `${JSON.stringify(doc, null, 2)}\n`;
+  } else if (opts.to === "md") {
+    const word = !!opts.bytes || (opts.from ?? detectFormat(opts.input)) === "docx";
+    if (opts.output) movePaths(doc, p.baseDir, dirname(resolve(opts.output)));
+    media = takePictures(doc, opts.output ? `${basename(opts.output).replace(/\.[^.]+$/, "")}-media` : "media");
+    // sx! The source and the result may be one file: x.md to x.md would replace what the person wrote.
+    if (opts.output && opts.input && sameFile(opts.output, opts.input)) diagnostics.add("IO001", "The output would replace the input; give another name with -o", { file: opts.input });
+    else data = writeMarkdown(doc, { quotes: word ? "plain" : "exact", lost: (what) => diagnostics.add("OPT001", `Markdown can't hold ${what}; it was left out`) });
   } else {
     const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
     const { layout, brand, branded } = lookOf(p, opts);
@@ -589,13 +652,33 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   let output: string | undefined;
   if (data !== undefined && opts.output) {
     writeFileSync(opts.output, data);
+    for (const f of media) {
+      const folder = dirname(resolve(opts.output));
+      const path = join(folder, f.path);
+      // sx! The media folder may be there already, as a link to somewhere else.
+      if (!isInside(path, [folder])) {
+        diagnostics.add("IO002", `Not writing ${f.path}: its folder leads out of the output's folder`);
+        break;
+      }
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, f.data);
+    }
     output = resolve(opts.output);
     data = undefined;
   }
   stats.ms = Date.now() - started;
   const ok = !diagnostics.hasErrors(opts.strict) && (output !== undefined || data !== undefined);
-  return { ok, diagnostics: diagnostics.sorted(), output, data, document: doc, stats, ...(placement ? { placement } : {}) };
+  return { ok, diagnostics: diagnostics.sorted(), output, data, document: doc, stats, ...(placement ? { placement } : {}), ...(media.length ? { media } : {}) };
 }
+
+const sameFile = (a: string, b: string): boolean => {
+  try {
+    const [x, y] = [realPath(a), realPath(b)];
+    return x === y || (process.platform === "win32" && x.toLowerCase() === y.toLowerCase());
+  } catch {
+    return false;
+  }
+};
 
 /** Slides for PDF and previews: asked for by the caller, or by the document. */
 function wantsDeck(opts: { slides?: boolean }, doc: Document): boolean {

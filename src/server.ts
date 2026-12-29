@@ -65,6 +65,7 @@ export const MIME: Record<OutputFormat, string> = {
   json: "application/json",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  md: "text/markdown; charset=utf-8",
 };
 
 const MAX_FILES = 200;
@@ -94,8 +95,8 @@ const FILES: JsonSchema = {
 };
 
 const INPUT: Record<string, JsonSchema> = {
-  source: { type: "string", description: "The document" },
-  format: { type: "string", enum: ["markdown", "latex", "json"], description: "Default markdown" },
+  source: { type: "string", description: "The document; a Word file in base64, with format docx" },
+  format: { type: "string", enum: ["markdown", "latex", "json", "docx"], description: "Default markdown" },
   files: FILES,
   brand: { type: "string", description: "A brand file among `files` (acme for acme.yaml), or a bundled brand" },
   slides: { type: "boolean", description: "Lay the document out as slides (pptx always does)" },
@@ -127,7 +128,7 @@ const ROUTES: Record<string, { summary: string; schema: JsonSchema }> = {
 
 interface Input {
   source: string;
-  format?: "markdown" | "latex" | "json";
+  format?: "markdown" | "latex" | "json" | "docx";
   files?: Record<string, string | { base64: string }>;
   brand?: string;
   slides?: boolean;
@@ -336,11 +337,11 @@ export function createHttpServer(options: ServeOptions = {}): Server {
     await gate.run(async () => {
       const dir = mkdtempSync(join(home, "r-"));
       try {
-        const ext = input.format === "latex" ? "tex" : input.format === "json" ? "json" : "md";
+        const ext = input.format === "latex" ? "tex" : input.format === "json" || input.format === "docx" ? input.format : "md";
         const name = `document.${ext}`;
         writeFiles(dir, input.files, name);
         const file = join(dir, name);
-        writeFileSync(file, input.source);
+        writeFileSync(file, input.format === "docx" ? Buffer.from(input.source, "base64") : input.source);
         const meta: NonNullable<ConvertOptions["meta"]> = {};
         if (input.bibliography) meta.bibliography = input.bibliography;
         if (input.citation_style) meta.citationStyle = input.citation_style;
@@ -354,6 +355,7 @@ export function createHttpServer(options: ServeOptions = {}): Server {
         const send = (value: Record<string, unknown>) => reply(res, 200, value, headers);
         const file64 = (path: string) => ({ name: `document.${to}`, mime: MIME[to], base64: readFileSync(path).toString("base64") });
 
+        if (op === "repair" && input.format === "docx") throw new HttpError(400, "bad_request", "Fixes are edits to a text; render the Word file to md first");
         if (op === "repair") {
           const output = join(dir, `output.${to}`);
           const r = await repairDocument((q) => runIsolated(q, timeoutMs), opts, to, output);
@@ -379,7 +381,9 @@ export function createHttpServer(options: ServeOptions = {}): Server {
           res.end(bytes);
           return;
         }
-        send({ ...common, stats: r.stats, placement: r.placement, ...(made ? { file: file64(made) } : {}) });
+        send({ ...common, stats: r.stats, placement: r.placement, ...(made ? { file: file64(made) } : {}),
+          // The pictures of a document turned into Markdown, by the names its text has for them.
+          ...(r.media?.length ? { files: Object.fromEntries(r.media.map((m) => [m, { base64: readFileSync(join(dir, m)).toString("base64") }])) } : {}) });
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

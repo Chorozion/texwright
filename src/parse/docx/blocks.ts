@@ -104,6 +104,16 @@ export class BlockBuilder {
     return any;
   }
 
+  /** Alt text that only repeats the caption is the caption: Markdown has one text for both. */
+  private sameAlt(f: Of<"Figure">): Of<"Figure"> {
+    const bare = (s: string) => s.replace(/\\[A-Za-z]+|[^\p{L}\p{N}]/gu, "");
+    const words = bare(plainText(f.caption));
+    if (words)
+      for (const b of f.content)
+        if (b.t === "Plain") for (const i of b.content) if (i.t === "Image" && bare(plainText(i.alt)) === words) i.alt = f.caption!;
+    return f;
+  }
+
   private charts(x: ParaItem): Of<"CodeBlock">[] {
     return x.pieces.flatMap((p) => (p.k === "blocks" ? p.blocks.filter((b): b is Of<"CodeBlock"> => b.t === "CodeBlock") : []));
   }
@@ -523,7 +533,7 @@ export class BlockBuilder {
     const f: Of<"Figure"> = { t: "Figure", content: [...images, ...charts], ...(cap?.content.length ? { caption: cap.content } : {}), numbered: !!cap?.numbered };
     if (cap && !cap.numbered) f.attr = { classes: ["unnumbered"] };
     if (cap) this.bind(cap.item.bookmarks, f);
-    return { out: [f], next };
+    return { out: [this.sameAlt(f)], next };
   }
 
   // ------------------------------------------------------------ code
@@ -782,11 +792,11 @@ export class BlockBuilder {
         const g: Of<"Figure"> = { t: "Figure", content: this.build(body, env), ...(s?.content.length ? { caption: s.content } : {}), numbered: !!s?.numbered };
         this.bind(s?.names ?? (body[0]?.t === "para" ? body[0].anchors : []), g);
         if (g.label !== undefined && f.label !== undefined) this.partOf.set(g.label, f.label);
-        f.content.push(g);
+        f.content.push(this.sameAlt(g));
       }
     }
     f.content = f.content.map((b) => (b.t === "Para" && b.content.every((i) => i.t === "Image") ? { t: "Plain", content: b.content } : b));
-    return f;
+    return this.sameAlt(f);
   }
 
   private subcaption(x: ParaItem | undefined): { content: Inline[]; numbered: boolean; names: string[] } | undefined {
