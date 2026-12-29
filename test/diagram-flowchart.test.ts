@@ -13,6 +13,39 @@ const parse = (src: string) => {
 };
 
 describe("flowchart parsing", () => {
+  it("reads statements separated by semicolons, with or without spaces", () => {
+    for (const src of ["graph TD;A-->B;B-->C;", "graph TD; A-->B; B-->C", "graph TD\nA-->B;B-->C"]) {
+      const { fc, errors } = parse(src);
+      assert.deepEqual([errors, [...fc.nodes.keys()], fc.edges.length], [[], ["A", "B", "C"], 2], src);
+    }
+    const kept = parse("graph TD\nA-->|a #amp; b;c|B[x;y]\nstyle A fill:#fff;stroke:#000");
+    assert.deepEqual([kept.errors, kept.fc.nodes.size, kept.fc.edges.length], [[], 2, 1]);
+  });
+
+  it("reads links with no spaces around them", () => {
+    const cases: [string, string, string, string?][] = [
+      ["A-->B", "solid", "arrow"],
+      ["A[Start]-->B{Ok?}", "solid", "arrow"],
+      ["A((x))-.->B", "dotted", "arrow"],
+      ["A==>B", "thick", "arrow"],
+      ["A--->B", "solid", "arrow"],
+      ["A---B", "solid", "none"],
+      ["A-->|Yes|B", "solid", "arrow", "Yes"],
+      ["A--yes-->B", "solid", "arrow", "yes"],
+      ["A--xray-->B", "solid", "arrow", "xray"],
+      ["A --x B", "solid", "cross"],
+    ];
+    for (const [text, line, end, label] of cases) {
+      const { fc, errors } = parse(`flowchart TD\n  ${text}`);
+      assert.deepEqual(errors, [], text);
+      assert.equal(fc.edges.length, 1, text);
+      const e = fc.edges[0]!;
+      assert.deepEqual([e.from, e.to, e.line, e.end, e.label || undefined], ["A", "B", line, end, label], text);
+    }
+    const chain = parse("graph LR\n  A-->B-->C&D<-->E");
+    assert.deepEqual([chain.errors, chain.fc.edges.length], [[], 5]);
+  });
+
   it("reads directions, shapes, labels and every link kind", () => {
     const { fc, errors } = parse(`flowchart LR
   a[Box] --> b(Round) --- c([Stadium])

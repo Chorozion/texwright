@@ -114,19 +114,22 @@ const NAMED_SHAPES: Record<string, ShapeKind> = {
 
 const HEADS: Record<string, EndKind> = { ">": "arrow", "<": "arrow", x: "cross", o: "circle" };
 
-/** Splits a line into statements at `;` outside quotes and brackets. */
+/** Splits a line into statements at `;` outside quotes, brackets and |labels|. An entity such as #amp; isn't an end, nor is a `;` between two style properties. */
 function statements(line: string): { text: string; col: number }[] {
   const out: { text: string; col: number }[] = [];
   let depth = 0;
   let q = false;
+  let bar = false;
   let start = 0;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === '"') q = !q;
     else if (q) continue;
+    else if (c === "|") bar = !bar && line.indexOf("|", i + 1) > 0;
+    else if (bar) continue;
     else if ("[({".includes(c)) depth++;
     else if ("])}".includes(c)) depth = Math.max(0, depth - 1);
-    else if (c === ";" && depth === 0 && (i + 1 >= line.length || /\s/.test(line[i + 1]))) {
+    else if (c === ";" && depth === 0 && (i + 1 >= line.length || /\s/.test(line[i + 1]) || !(/[#&]\w+$/.test(line.slice(Math.max(start, i - 12), i)) || /^\s*[a-z-]+\s*:(?!:)/i.test(line.slice(i + 1, i + 40))))) {
       out.push({ text: line.slice(start, i), col: start });
       start = i + 1;
     }
@@ -405,7 +408,8 @@ export function parseFlowchart(src: string, errors: DiagramError[]): Flowchart {
     const link = (): Omit<FEdge, "index" | "from" | "to" | "style"> | undefined => {
       ws();
       const rest = text.slice(i);
-      const full = /^([<xo]?)(-{2,}|={2,}|-\.+-|~{3,})([>xo]?)(?![\p{L}\p{N}_])/u.exec(rest) ?? /^([<xo]?)(-{2,}|={2,}|-\.+-|~{3,})([>]?)/.exec(rest);
+      // `x` and `o` are heads only when no name follows them (A--xray), `>` always is one: A-->B needs no spaces.
+      const full = /^([<xo]?)(-{2,}|={2,}|-\.+-|~{3,})(>|[xo](?![\p{L}\p{N}_]))?/u.exec(rest);
       const kindOf = (body: string): LineStyle => (body.startsWith("~") ? "invisible" : body.startsWith("=") ? "thick" : body.includes(".") ? "dotted" : "solid");
       const lengthOf = (body: string, headed: boolean): number => {
         if (body.startsWith("~")) return 1;
