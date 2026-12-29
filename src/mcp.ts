@@ -8,6 +8,7 @@
  *   repair_document  path -> applies every safe fix to a fixed point, renders if clean, short report
  *   outline_document source or path -> headings, figures, tables, equations, citations, with lines
  *   new_document     kind -> a complete starter document (paper, report, cv, ...), optionally written to a file
+ *   import_brand     a company's PowerPoint or Word template -> a brand file and its logo
  *   preview_page     source or path, pages -> PNG images of those PDF pages, and the page each heading,
  *                    figure and table landed on
  *   get_schema       JSON Schema of the document tree, for agents that emit JSON
@@ -33,10 +34,10 @@
  * the one version that had them, and refused otherwise.
  */
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { type ConvertOptions, defaultOutput, documentJsonSchema, formatCompact, formatOutline, listThemes } from "./index.js";
+import { type ConvertOptions, type OutputFormat, defaultOutput, documentJsonSchema, formatCompact, formatOutline, listThemes } from "./index.js";
 import { type IsolatedResult, runIsolated, warmUpIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
 import { type JsonSchema, validate } from "./util/validate.js";
@@ -48,6 +49,8 @@ export interface McpOptions {
   /** Per-request time limit in milliseconds. Default 120 s. */
   timeoutMs?: number;
   allowNet?: boolean;
+  /** For a server whose callers can't open its files (src/server.ts): makes a rendered file downloadable and returns its address. */
+  publish?: (file: string) => string;
 }
 
 /** Protocol versions this server speaks, newest first. */
@@ -132,6 +135,8 @@ function serverVersion(): string {
 
 // ------------------------------------------------------------------ tool arguments
 
+const TO: JsonSchema = { type: "string", enum: ["pdf", "html", "docx", "pptx", "json"], default: "pdf", description: "docx is Word, pptx is PowerPoint; both with native, editable content" };
+
 const INPUT_PROPERTIES: Record<string, JsonSchema> = {
   source: { type: "string", description: "Document text. Give this or `path`." },
   path: { type: "string", description: "Path of a .md, .tex or .json file inside the workspace. Give this or `source`." },
@@ -140,13 +145,15 @@ const INPUT_PROPERTIES: Record<string, JsonSchema> = {
   files: { type: "object", additionalProperties: { type: "string" }, description: 'In-memory files for `source` input, e.g. {"refs.bib": "@article{...}"}' },
   bibliography: { type: "array", items: { type: "string" }, description: "Bibliography files (.bib or CSL-JSON), relative to the document" },
   citation_style: { type: "string", enum: ["numeric", "author-year"] },
+  brand: { type: "string", description: "Company look for every output: the name of a brand file (acme for acme.yaml or brands/acme.yaml), its path, or a bundled brand (slate, forest)" },
+  slides: { type: "boolean", description: "Lay the document out as slides (pptx always does); ## headings start slides, ::: notes holds speaker notes" },
   strict: { type: "boolean", description: "Treat warnings as errors" },
   compact: { type: "boolean", description: "Return diagnostics as one line each (file:line:col severity code message | hint | fix) to save tokens" },
 };
 
 const RENDER_PROPERTIES: Record<string, JsonSchema> = {
   ...INPUT_PROPERTIES,
-  to: { type: "string", enum: ["pdf", "html", "json"], default: "pdf" },
+  to: TO,
   output_path: { type: "string", description: "Where to write the result, inside the workspace; default next to `path`, or a fresh temporary folder for `source`" },
   theme: { type: "string", enum: ["article", "modern", "compact"] },
   toc: { type: "boolean" },
@@ -164,12 +171,14 @@ interface InputArgs {
   files?: Record<string, string>;
   bibliography?: string[];
   citation_style?: "numeric" | "author-year";
+  brand?: string;
+  slides?: boolean;
   strict?: boolean;
   compact?: boolean;
 }
 
 interface RenderArgs extends InputArgs {
-  to?: "pdf" | "html" | "json";
+  to?: OutputFormat;
   output_path?: string;
   theme?: "article" | "modern" | "compact";
   toc?: boolean;
@@ -182,7 +191,7 @@ interface RenderArgs extends InputArgs {
 // ------------------------------------------------------------------ the server
 
 export function createMcpServer(options: McpOptions = {}): McpServer {
-  const root = resolve(options.root ?? process.cwd());
+  const root = workspace(options.root);
   const timeoutMs = options.timeoutMs ?? 120_000;
   const serverInfo = { name: "texwright", version: serverVersion() };
 
@@ -207,14 +216,19 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       baseDir,
       files: args.files,
       meta,
+      brand: args.brand,
+      brandPaths: [root],
+      slides: args.slides,
       strict: args.strict,
       allowNet: options.allowNet,
     };
   };
 
   /** A tool result; with `compact`, the diagnostics become one text line each. */
-  const respond = (res: IsolatedResult, compact?: boolean): ToolResult =>
-    json(compact ? { ...res, diagnostics: formatCompact(res.diagnostics) } : res, !res.ok);
+  const respond = (res: IsolatedResult, compact?: boolean): ToolResult => {
+    const url = res.output && options.publish ? options.publish(res.output) : undefined;
+    return json({ ...res, ...(url ? { url } : {}), ...(compact ? { diagnostics: formatCompact(res.diagnostics) } : {}) }, !res.ok);
+  };
   const failure = (e: unknown): ToolResult => (e instanceof PathError ? pathFailure(e.message) : json({ ok: false, error: (e as Error).message }, true));
 
   const tools: Tool[] = [
@@ -222,7 +236,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       name: "render_document",
       title: "Render a document",
       description:
-        "Convert Markdown, LaTeX or a texwright JSON document to PDF, HTML or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
+        "Convert Markdown, LaTeX or a texwright JSON document to PDF, HTML, Word (docx), PowerPoint (pptx) or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       inputSchema: { type: "object", properties: RENDER_PROPERTIES },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(raw) {
@@ -241,7 +255,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
             ? inRoot(args.output_path, "output_path")
             : opts.input
               ? defaultOutput(opts.input, to)
-              : join(mkdtempSync(join(tmpdir(), "texwright-mcp-")), `document.${to}`);
+              : join(options.publish ? root : mkdtempSync(join(tmpdir(), "texwright-mcp-")), `document.${to}`);
           return respond(await runIsolated({ op: "convert", options: opts }, timeoutMs), args.compact);
         } catch (e) {
           return failure(e);
@@ -331,7 +345,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         properties: {
           path: INPUT_PROPERTIES.path!,
           bibliography: INPUT_PROPERTIES.bibliography!,
-          to: { type: "string", enum: ["pdf", "html", "json"], default: "pdf" },
+          to: TO,
           output_path: { type: "string", description: "Where to write the result, inside the workspace; default next to `path`" },
           compact: { type: "boolean", description: "Short text lines instead of JSON (default true)" },
           budget: { type: "integer", minimum: 200, description: "Most characters of the compact report (default 4000); the rest is counted, not listed" },
@@ -341,15 +355,16 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(raw) {
         try {
-          const args = raw as InputArgs & { to?: "pdf" | "html" | "json"; output_path?: string; budget?: number };
+          const args = raw as InputArgs & { to?: OutputFormat; output_path?: string; budget?: number };
           if (!args.path) throw new PathError("Give `path`: fixes are written back to the file.");
           const to = args.to ?? "pdf";
           const opts = baseOptions({ path: args.path, bibliography: args.bibliography });
           const output = args.output_path ? inRoot(args.output_path, "output_path") : defaultOutput(opts.input, to);
           const { repairDocument, formatRepair } = await import("./repair.js");
           const report = await repairDocument((req) => runIsolated(req, timeoutMs), opts, to, output);
-          if (args.compact === false) return json(report, !report.ok);
-          return { content: [{ type: "text", text: formatRepair(report, args.path, args.budget ?? 4000) }], isError: !report.ok };
+          const url = report.output && options.publish ? options.publish(report.output) : undefined;
+          if (args.compact === false) return json({ ...report, ...(url ? { url } : {}) }, !report.ok);
+          return { content: [{ type: "text", text: `${formatRepair(report, args.path, args.budget ?? 4000)}${url ? `\ndownload ${url}` : ""}` }], isError: !report.ok };
         } catch (e) {
           return failure(e);
         }
@@ -395,6 +410,40 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         const short = (raw as { short?: boolean }).short;
         const text = readFileSync(join(packageRoot(), short ? "CHEATSHEET.md" : "AGENTS.md"), "utf8");
         return { content: [{ type: "text", text: short ? text : `${text}\n\nThemes: ${listThemes().join(", ")}` }] };
+      },
+    },
+    {
+      name: "import_brand",
+      title: "Make a brand from an Office template",
+      description:
+        "Turn a company's PowerPoint or Word template (.pptx, .potx, .docx, .dotx) into a brand file: colors, typefaces, sizes, footer and logo. Writes the brand (and the logo beside it) in the workspace and returns it with notes on what to check. Then use it with `brand` in a document's front matter or as a render argument.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          template: { type: "string", description: "The template, inside the workspace" },
+          path: { type: "string", description: "Where to write the brand, e.g. brands/acme.yaml; existing files are not overwritten" },
+        },
+        required: ["template", "path"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      async run(raw) {
+        const args = raw as { template: string; path: string };
+        try {
+          const source = inRoot(args.template, "template");
+          const target = inRoot(args.path, "path");
+          if (!/\.ya?ml$/i.test(target)) throw new PathError("`path` must end in .yaml");
+          const { brandFromTemplate } = await import("./ooxml/template.js");
+          const made = brandFromTemplate(readFileSync(source), args.template);
+          const files: [string, string | Uint8Array][] = [[target, made.yaml], ...made.files.map((f): [string, Uint8Array] => [inRoot(join(dirname(args.path), f.name), "path"), f.bytes])];
+          const clash = files.find(([f]) => existsSync(f));
+          if (clash) return json({ ok: false, error: `${clash[0]} already exists; choose another path` }, true);
+          mkdirSync(dirname(target), { recursive: true });
+          for (const [f, bytes] of files) writeFileSync(f, bytes);
+          return json({ ok: true, written: files.map(([f]) => f), brand: made.yaml, notes: made.notes });
+        } catch (e) {
+          if (e instanceof PathError) return failure(e);
+          return json({ ok: false, error: `Can't read ${args.template}: ${(e as Error).message}` }, true);
+        }
       },
     },
     {
@@ -542,6 +591,17 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       return reply === undefined ? undefined : JSON.stringify(reply);
     },
   };
+}
+
+/**
+ * The workspace folder. `~/...` is the user's own folder: agent packages name one that way when the
+ * app that starts them can't say which folder it is working in, so it is made on first use.
+ */
+function workspace(root: string | undefined): string {
+  if (!root?.startsWith("~/")) return resolve(root ?? process.cwd());
+  const dir = join(homedir(), root.slice(2));
+  mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 /** Run the server on stdin/stdout until the client disconnects. */

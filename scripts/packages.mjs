@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+/**
+ * Builds the packages that put texwright into agents, from one skill (packages/skill) and the
+ * built engine. Nothing is published or installed: everything lands in .mybuild/release/packages.
+ *
+ *   texwright-<version>.mcpb          Claude desktop extension (local MCP server, asks for a folder)
+ *   claude-marketplace/texwright/     Claude Code plugin: the skill and the MCP server
+ *   openai-marketplace/plugins/texwright/   ChatGPT and Codex plugin: the same
+ *   texwright-skill.zip               the skill alone
+ *
+ *   node scripts/packages.mjs [--out <dir>]
+ *
+ * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
+ */
+
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const { values } = parseArgs({ options: { out: { type: "string", default: join(root, ".mybuild", "release", "packages") } } });
+const out = resolve(values.out);
+if (!relative(root, out) || !/packages$/.test(out)) throw new Error("--out must be a folder named packages: it is emptied first");
+const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const { ZipWriter } = await import(pathToFileURL(join(root, "dist/src/ooxml/zip.js")).href);
+const { createMcpServer } = await import(pathToFileURL(join(root, "dist/src/mcp.js")).href);
+
+/** What the engine needs at run time: the bundle and its data, not the module files or type declarations. */
+const RUNTIME = ["dist/cli.mjs", "dist/worker.mjs", "dist/texwright-core.js", "dist/texwright.mjs", "themes", "brands", "fonts", "hyphenation", "templates", "AGENTS.md", "CHEATSHEET.md", "LICENSE", "THIRD-PARTY-NOTICES.md"];
+const about = {
+  description: "Documents, slides and Office files from Markdown, LaTeX or JSON, with checks an agent can act on",
+  author: { name: "Thomas Garren (SOPHIA XT LLC)", url: "https://sophiaxt.com" },
+  homepage: pkg.homepage ?? "https://github.com/Chorozion/texwright",
+  license: pkg.license,
+  keywords: ["documents", "pdf", "docx", "pptx", "latex", "markdown", "slides"],
+};
+
+const write = (file, value) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);
+};
+
+/** The engine under `dir`, with a package.json that says what version it is. */
+function engine(dir) {
+  for (const f of RUNTIME) {
+    if (!existsSync(join(root, f))) throw new Error(`${f} is missing; run npm run build first`);
+    cpSync(join(root, f), join(dir, f), { recursive: true });
+  }
+  write(join(dir, "package.json"), { name: pkg.name, version: pkg.version, type: "module", license: pkg.license });
+}
+
+function files(dir) {
+  return readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
+}
+
+/** `dir` as a ZIP, paths from `base`. */
+function zip(dir, target, base = dir) {
+  const z = new ZipWriter();
+  for (const f of files(dir)) z.add(relative(base, f).replace(/\\/g, "/"), readFileSync(f));
+  writeFileSync(target, z.finish());
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+
+// ---------------------------------------------------------------- the skill
+const skill = join(out, "skill", "texwright");
+cpSync(join(root, "packages/skill"), skill, { recursive: true });
+write(join(skill, "references/cheatsheet.md"), readFileSync(join(root, "CHEATSHEET.md"), "utf8"));
+zip(skill, join(out, "texwright-skill.zip"), join(out, "skill"));
+
+// ---------------------------------------------------------------- Claude desktop extension
+const listed = await createMcpServer({ root }).handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+const extension = join(out, "claude-extension");
+engine(extension);
+write(join(extension, "manifest.json"), {
+  manifest_version: "0.3",
+  name: "texwright",
+  display_name: "texwright",
+  version: pkg.version,
+  description: about.description,
+  long_description: "Write a report, paper, letter or slide deck as text and get a finished PDF, Word, PowerPoint or web page. Equations, citations, charts, diagrams and your company's branding are built in. It works in the one folder you choose, on this computer, and sends nothing anywhere.",
+  author: about.author,
+  repository: { type: "git", url: "https://github.com/Chorozion/texwright" },
+  homepage: about.homepage,
+  license: about.license,
+  keywords: about.keywords,
+  server: {
+    type: "node",
+    entry_point: "dist/cli.mjs",
+    mcp_config: { command: "node", args: ["${__dirname}/dist/cli.mjs", "mcp", "--root", "${user_config.folder}"], env: {} },
+  },
+  tools: listed.result.tools.map((t) => ({ name: t.name, description: t.description.split(/(?<=\.)\s/)[0].slice(0, 300) })),
+  compatibility: { platforms: ["darwin", "win32", "linux"], runtimes: { node: ">=20.0.0" } },
+  user_config: {
+    folder: { type: "directory", title: "Documents folder", description: "texwright reads and writes only inside this folder", required: true, default: "${DOCUMENTS}" },
+  },
+});
+zip(extension, join(out, `texwright-${pkg.version}.mcpb`));
+
+// ---------------------------------------------------------------- Claude Code plugin
+const claude = join(out, "claude-marketplace");
+engine(join(claude, "texwright", "engine"));
+cpSync(skill, join(claude, "texwright/skills/texwright"), { recursive: true });
+write(join(claude, "texwright/.claude-plugin/plugin.json"), {
+  name: "texwright",
+  version: pkg.version,
+  ...about,
+  repository: "https://github.com/Chorozion/texwright",
+  mcpServers: { texwright: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/engine/dist/cli.mjs", "mcp", "--root", "${CLAUDE_PROJECT_DIR}"] } },
+});
+write(join(claude, ".claude-plugin/marketplace.json"), {
+  name: "texwright",
+  description: "texwright for Claude Code",
+  owner: { name: about.author.name },
+  plugins: [{ name: "texwright", source: "./texwright", description: about.description }],
+});
+
+// ---------------------------------------------------------------- ChatGPT and Codex plugin
+const openai = join(out, "openai-marketplace");
+const plugin = join(openai, "plugins/texwright");
+engine(join(plugin, "engine"));
+cpSync(skill, join(plugin, "skills/texwright"), { recursive: true });
+write(join(plugin, "skills/texwright/agents/openai.yaml"), 'interface:\n  display_name: "texwright"\n  short_description: "Documents, slides and Office files from text"\n');
+// sx: neither layout can say which folder the user is working in, so documents go to one of their own.
+const server = { command: "node", args: ["./engine/dist/cli.mjs", "mcp", "--root", "~/Documents/texwright"], cwd: "./" };
+const shown = { displayName: "texwright", shortDescription: "Documents, slides and Office files from text", longDescription: about.description, developerName: "SOPHIA XT LLC", category: "Productivity", capabilities: ["Read", "Write"], websiteURL: about.homepage };
+const base = { name: "texwright", version: pkg.version, description: about.description, author: about.author, homepage: about.homepage, repository: "https://github.com/Chorozion/texwright", license: about.license, keywords: about.keywords };
+write(join(plugin, "plugin.json"), { $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", ...base, extensions: { "com.openai": { interface: shown } } });
+write(join(plugin, "mcp.json"), { $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { texwright: { type: "stdio", ...server } } });
+// The older layout, for Codex versions that don't read the root manifest yet.
+write(join(plugin, ".codex-plugin/plugin.json"), { ...base, skills: "./skills/", mcpServers: "./.mcp.json", interface: shown });
+write(join(plugin, ".mcp.json"), { mcpServers: { texwright: server } });
+write(join(openai, ".agents/plugins/marketplace.json"), {
+  name: "texwright",
+  interface: { displayName: "texwright" },
+  plugins: [{ name: "texwright", source: { source: "local", path: "./plugins/texwright" }, policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" }, category: "Productivity" }],
+});
+
+for (const name of readdirSync(out)) {
+  const p = join(out, name);
+  const size = statSync(p).isDirectory() ? files(p).reduce((n, f) => n + statSync(f).size, 0) : statSync(p).size;
+  console.log(`${name.padEnd(28)} ${(size / 2 ** 20).toFixed(1)} MB`);
+}

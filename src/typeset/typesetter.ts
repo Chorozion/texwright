@@ -313,13 +313,13 @@ export class Typesetter {
     const t = this.ctx.theme;
     const m = this.ctx.doc.meta;
     if (!m.title && !m.author?.length && !m.abstract?.length) return;
-    const centered = (inl: Inline[], size: number, bold = false, sans = t.bodySans): void => {
-      const res = this.paragraphLines(inl, { ...blankState(t, size), bold, sans }, env, { align: t.bodySans ? "ragged" : "center", indent: 0 });
+    const centered = (inl: Inline[], size: number, bold = false, sans = t.bodySans, heading = false): void => {
+      const res = this.paragraphLines(inl, { ...blankState(t, size), bold, sans, ...(heading && t.headings ? { heading } : {}), ...(heading && t.titleColor ? { color: t.titleColor } : {}) }, env, { align: t.bodySans ? "ragged" : "center", indent: 0 });
       vb.paragraph(res);
     };
     if (m.title) {
       vb.glue(t.bodySans ? 0 : 24);
-      centered(m.title, t.titleSize, t.bodySans);
+      centered(m.title, t.titleSize, t.bodySans, t.bodySans, true);
       vb.glue(t.bodySans ? 6 : 14);
     }
     if (m.subtitle) {
@@ -589,7 +589,7 @@ export class Typesetter {
     for (const x of this.ctx.doc.blocks) if (x.t === "Heading") top = Math.min(top, x.level);
     const level = Math.max(0, Math.min(5, b.level - top));
     const size = t.headingSize[level]!;
-    const state: InlineState = { ...blankState(t, size), bold: t.headingBold, sans: t.bodySans, color: t.headingColor };
+    const state: InlineState = { ...blankState(t, size), bold: t.headingBold, sans: t.bodySans, color: t.headingColor, ...(t.headings ? { heading: true } : {}) };
     const content: Inline[] = [...b.content];
     const prefix: HNode[] = [];
     if (b.id) prefix.push({ t: "anchor", id: b.id });
@@ -1226,6 +1226,11 @@ export class Typesetter {
     return box;
   }
 
+  /** An image outside the text: a brand's logo. */
+  logo(src: string, width: number, height: number): HNode | undefined {
+    return this.image({ t: "Image", src, alt: [], width: `${width}pt`, height: `${height}pt` }, width);
+  }
+
   private dimension(spec: string | undefined, relativeTo: number): number | undefined {
     if (!spec) return undefined;
     const pct = /^(\d+(?:\.\d+)?)%$/.exec(spec.trim());
@@ -1587,7 +1592,7 @@ export class Typesetter {
     const depth = doc.meta.tocDepth ?? 3;
     let top = 6;
     for (const b of doc.blocks) if (b.t === "Heading") top = Math.min(top, b.level);
-    const titleState: InlineState = { ...blankState(t, t.headingSize[0]!), bold: true, sans: t.bodySans, color: t.headingColor };
+    const titleState: InlineState = { ...blankState(t, t.headingSize[0]!), bold: true, sans: t.bodySans, color: t.headingColor, ...(t.headings ? { heading: true } : {}) };
     this.vspace(vb, glue(4, 2));
     vb.paragraph(this.paragraphLines([{ t: "Text", text: "Contents" }], titleState, env, { indent: 0, align: "ragged" }));
     vb.penalty(INF_PENALTY);

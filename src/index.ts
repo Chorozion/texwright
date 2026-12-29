@@ -26,14 +26,14 @@ import { renderDocumentDiagrams } from "./transform/diagrams.js";
 import { renderDocumentTikz } from "./transform/tikz.js";
 import { isInside, listThemes, themeCss, withoutFontData } from "./write/assets.js";
 import { type CitationOutput, type HtmlOptions, type WriteContext, writeHtml } from "./write/html.js";
-import { type LayoutOptions, documentLayout, frontMatterLocator } from "./layoutopts.js";
+import { type LayoutOptions, documentLayout, frontMatterLocator, withBrandLayout } from "./layoutopts.js";
 import { type PdfInput, type PdfLayoutOptions, typesetPdf } from "./typeset/index.js";
 import type { AnchorInfo } from "./layout/pagebuilder.js";
 import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
 import { lintDocument } from "./lint.js";
 import { noteRead } from "./util/reads.js";
-import { type Brand, documentBrand } from "./brand.js";
+import { type Brand, DEFAULT_BRAND, documentBrand, listBrands } from "./brand.js";
 import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck } from "./slides/index.js";
 import { writeDocx } from "./ooxml/docx/index.js";
 import { writePptx } from "./ooxml/pptx/index.js";
@@ -45,7 +45,8 @@ export { applyFixes } from "./fixes.js";
 export type { RenderedPage } from "./raster/index.js";
 export { type Outline, type OutlineItem, formatOutline } from "./outline.js";
 export { documentJsonSchema, diagnosticJsonSchema } from "./schema.js";
-export { listThemes };
+export { listBrands, listThemes };
+export type { Brand } from "./brand.js";
 
 export type InputFormat = "markdown" | "latex" | "json";
 export type OutputFormat = "pdf" | "html" | "json" | "docx" | "pptx";
@@ -69,6 +70,8 @@ export interface ConvertOptions {
   theme?: string;
   /** A brand: the name of a bundled one, or a brand file (src/brand.ts). Wins over the document's `brand`. */
   brand?: string;
+  /** Folders brand files may also be read from, besides the document's own. */
+  brandPaths?: string[];
   /** Lay the document out as slides (PDF and previews). PowerPoint output always does. */
   slides?: boolean;
   /** Paths of extra stylesheets. */
@@ -199,7 +202,8 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
     };
   }
   text = text.replace(/^﻿/, "");
-  if (ctx.file) diagnostics.registerSource(ctx.file, text);
+  // Text given directly has no name; it is kept under "" so that front matter problems still get their line.
+  diagnostics.registerSource(ctx.file ?? "", text);
 
   const from = opts.from ?? detectFormat(fileName);
   const source = text;
@@ -365,6 +369,28 @@ function layoutOptions(opts: Omit<ConvertOptions, "to" | "output">): LayoutOptio
   };
 }
 
+interface Look {
+  brand: Brand;
+  branded?: Brand;
+  layout: LayoutOptions;
+}
+const looks = new WeakMap<object, Look>();
+
+/** The document's brand and page layout, read once per run; `branded` only when a brand was asked for. */
+function lookOf(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to" | "output">): Look {
+  const known = looks.get(p);
+  if (known) return known;
+  const { doc, diagnostics } = p;
+  const locate = frontMatterLocator(diagnostics, p.ctx.file);
+  const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: false, embed: false };
+  const brand = documentBrand(opts.brand, doc.meta, images, diagnostics, locate, opts.brandPaths);
+  const branded = brand === DEFAULT_BRAND ? undefined : brand;
+  const layout = documentLayout(layoutOptions(opts), doc.meta, diagnostics, locate);
+  const look: Look = { brand, branded, layout: branded ? withBrandLayout(layout, branded.document) : layout };
+  looks.set(p, look);
+  return look;
+}
+
 function htmlOptions(opts: ConvertOptions, baseDir: string, diagnostics: Diagnostics): HtmlOptions {
   const theme = opts.theme ?? "article";
   if (!themeCss(theme)) {
@@ -493,8 +519,8 @@ export function check(opts: Omit<ConvertOptions, "to" | "output">): { ok: boolea
   // The text is thrown away, so what only the output needs is left out: images are found and checked but
   // not read and encoded, and the bundled fonts are not converted to WOFF. Neither raises diagnostics.
   const wctx: WriteContext = { doc: p.doc, numbering: p.numbering, citations: p.citations, macros: p.doc.meta.macros ?? {}, diagnostics: p.diagnostics, mathCache: new WeakMap() };
-  const layout = documentLayout(layoutOptions(opts), p.doc.meta, p.diagnostics, frontMatterLocator(p.diagnostics, p.ctx.file));
-  const html = htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics);
+  const { layout, branded } = lookOf(p, opts);
+  const html = { ...htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics), brand: branded };
   withoutFontData(() => writeHtml(wctx, { ...html, images: { ...html.images, embed: false } }));
   return { ok: !p.diagnostics.hasErrors(opts.strict), diagnostics: p.diagnostics.sorted(), document: p.doc };
 }
@@ -516,14 +542,13 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     data = `${JSON.stringify(doc, null, 2)}\n`;
   } else {
     const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
-    const layout = documentLayout(layoutOptions(opts), doc.meta, diagnostics, frontMatterLocator(diagnostics, p.ctx.file));
+    const { layout, brand, branded } = lookOf(p, opts);
     const base = htmlOptions({ ...opts, theme: layout.theme }, p.baseDir, diagnostics);
     if (opts.to === "html") {
-      data = writeHtml(wctx, base);
+      data = writeHtml(wctx, { ...base, brand: branded, footer: layout.footer });
     } else if (opts.to === "docx" || opts.to === "pptx" || wantsDeck(opts, doc)) {
       try {
         const images = { ...base.images, embed: false };
-        const brand = documentBrand(opts.brand, doc.meta, images, diagnostics, frontMatterLocator(diagnostics, p.ctx.file));
         if (opts.to === "docx") data = writeDocx(wctx, { images, brand, layout });
         else {
           const scene = deck(wctx, images, brand);
@@ -581,7 +606,7 @@ function deckPlacements(doc: Document, scene: DeckScene): Placement[] {
 /** The typesetter's input and page layout for a prepared document, fitted to max-pages when asked. */
 function pdfSetup(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to" | "output">): { input: PdfInput; pdfLayout: PdfLayoutOptions } {
   const { doc, diagnostics } = p;
-  const layout = documentLayout(layoutOptions(opts), doc.meta, diagnostics, frontMatterLocator(diagnostics, p.ctx.file));
+  const { layout, branded } = lookOf(p, opts);
   const base = htmlOptions({ ...opts, to: "pdf", theme: layout.theme }, p.baseDir, diagnostics);
   const input: PdfInput = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics };
   let pdfLayout: PdfLayoutOptions = {
@@ -593,6 +618,7 @@ function pdfSetup(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to"
     header: layout.header,
     footer: layout.footer,
     fontSize: layout.fontSize,
+    ...(branded ? { brand: branded } : {}),
     images: { ...base.images, embed: false },
   };
   if (layout.maxPages) pdfLayout = fitToPages(input, pdfLayout, layout.maxPages, diagnostics);
@@ -654,7 +680,7 @@ export function preview(opts: PreviewOptions): PreviewResult {
     if (wantsDeck(opts, doc)) {
       const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
       const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: !!opts.allowNet, embed: false };
-      const scene = deck(wctx, images, documentBrand(opts.brand, doc.meta, images, diagnostics, frontMatterLocator(diagnostics, p.ctx.file)));
+      const scene = deck(wctx, images, lookOf(p, opts).brand);
       const r = deckPages(scene, wctx, { dpi: opts.dpi, pages: opts.pages });
       for (const w of r.warnings) diagnostics.add("PREV001", w);
       return { ok: !diagnostics.hasErrors(opts.strict) && r.pages.length > 0, diagnostics: diagnostics.sorted(), pageCount: scene.slides.length, pages: r.pages, placement: deckPlacements(doc, scene) };
