@@ -234,7 +234,7 @@ const KNOWN_KEYS = new Set([
 /** Keys the page layout reads (layoutopts.ts). */
 const LAYOUT_KEYS = new Set([
   "theme", "papersize", "paper", "geometry", "margin", "landscape", "classoption", "page-numbers", "pageNumbers", "header", "footer", "max-pages", "maxPages", "fontsize", "font-size",
-  "microtype",
+  "microtype", "brand", "slides", "slide-level", "aspectratio",
 ]);
 
 /** Keys of pandoc, Quarto, R Markdown and static-site tools: ignored without comment. */
@@ -243,7 +243,7 @@ const OTHER_TOOLS = new Set([
   "fontfamilyoptions", "colorlinks", "linkcolor", "urlcolor", "citecolor", "toccolor", "filecolor", "link-citations", "link-bibliography", "csl",
   "reference-section-title", "secnumdepth", "indent", "output", "format", "layout", "tags", "categories", "description", "draft", "slug", "permalink",
   "subject", "thanks", "nocite", "lof", "lot", "pagestyle", "toc-title", "title-meta", "author-meta", "date-meta", "abstract-title", "editor",
-  "engine", "pdf-engine", "references", "suppress-bibliography", "notes-after-punctuation", "hyperrefoptions", "aspectratio", "subtitle-meta",
+  "engine", "pdf-engine", "references", "suppress-bibliography", "notes-after-punctuation", "hyperrefoptions", "subtitle-meta",
   "titlepage", "version", "status", "license", "copyright", "id", "uuid", "category", "summary", "excerpt", "image", "cover", "weight", "type",
 ]);
 

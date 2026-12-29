@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { type Inline, walkInlines } from "../src/ast.js";
 import { DEFAULT_BRAND } from "../src/brand.js";
-import { convert, preview } from "../src/index.js";
+import { check, convert, preview } from "../src/index.js";
 import { buildDeck } from "../src/slides/index.js";
 import type { ImageBox, SlideScene, TableBox, TextBox } from "../src/slides/types.js";
 import { boxes, build, fontless, slideText, textOf } from "./slides-kit.js";
@@ -467,5 +467,35 @@ describe("slides: PDF and previews", () => {
       if (epoch === undefined) delete process.env.SOURCE_DATE_EPOCH;
       else process.env.SOURCE_DATE_EPOCH = epoch;
     }
+  });
+});
+
+describe("slides: the rest of the program", () => {
+  it("check lays the slides out, so what overflows is found there too", () => {
+    const wide = `---\nslides: true\n---\n\n## A\n\n${"W".repeat(600)}\n`;
+    assert.ok(check({ source: wide }).diagnostics.some((d) => d.code === "SLD001"));
+    assert.deepEqual(check({ source: wide.replace("slides: true", "slides: false") }).diagnostics.filter((d) => d.code.startsWith("SLD")), []);
+  });
+
+  it("check reports each problem once", () => {
+    const r = check({ source: "---\nslides: true\n---\n\n## A\n\n$\\frac{1$ and ![x](missing.png) and @fig-none\n" });
+    const seen = r.diagnostics.map((d) => `${d.code} ${d.line}:${d.col}`);
+    assert.deepEqual(seen, [...new Set(seen)]);
+    assert.ok(seen.length >= 2, seen.join());
+  });
+
+  it("speaker notes stay out of running pages, except where notes is only a name", async () => {
+    const body = "\n\n## A\n\nShown.\n\n::: {.columns}\n::: {.column}\n::: notes\nWhispered inside.\n:::\n:::\n:::\n\n::: notes\nWhispered.\n:::\n";
+    const html = async (source: string) => String((await convert({ source, to: "html" })).data);
+    const deck = await html(`---\nslides: true\n---${body}`);
+    assert.match(deck, /Shown/);
+    assert.doesNotMatch(deck, /Whispered/);
+    assert.match(await html(`Text${body}`), /Whispered\./);
+  });
+
+  it("knows its own front matter keys and catches a typo in them", () => {
+    const codes = (y: string) => check({ source: `---\n${y}\n---\n\n## A\n\nText\n` }).diagnostics.map((d) => `${d.message} ${d.hint ?? ""}`);
+    assert.deepEqual(codes("slides: true\nslide-level: 2\naspectratio: 43"), []);
+    assert.match(codes("slides: true\nslide-levl: 2").join(), /slide-level/);
   });
 });
