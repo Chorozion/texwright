@@ -123,6 +123,9 @@ export const CODES = {
   SLD005: { severity: "info", summary: "Slide text made smaller to fit, within the readable minimum" },
   SLD006: { severity: "info", summary: "Slide that is hard to take in: too many lines or words" },
   OFF001: { severity: "error", summary: "Office file (Word, PowerPoint) could not be written" },
+  DOCX001: { severity: "error", summary: "Word file (.docx) cannot be read" },
+  DOCX002: { severity: "warning", summary: "Something in the Word file has no equivalent here and was left out or simplified" },
+  DOCX003: { severity: "info", summary: "Something in the Word file was read a likely way (tracked changes, code by its typeface, headings by their bold type)" },
   OFF002: { severity: "warning", summary: "Something Word or PowerPoint cannot show as written; the nearest equivalent is used" },
   // limits
   TIME001: { severity: "error", summary: "Processing took longer than the time limit and was stopped" },
