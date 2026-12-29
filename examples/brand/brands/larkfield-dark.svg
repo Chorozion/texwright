@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 60" width="168" height="60" role="img" aria-label="Larkfield Instruments">
+  <path d="M8 46 L26 14 L44 46 Z" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M26 14 L26 46" stroke="#ff8a5c" stroke-width="5" stroke-linecap="round"/>
+  <text x="58" y="34" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" fill="#ffffff">Larkfield</text>
+  <text x="59" y="51" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" letter-spacing="2.4" fill="#d5dde6">INSTRUMENTS</text>
+</svg>

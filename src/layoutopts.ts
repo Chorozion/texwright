@@ -99,14 +99,14 @@ export function parseGeometry(spec: string): { margin?: string; paper?: PaperNam
   return { margin, paper, landscape, bad };
 }
 
-/** The layout for a document: options first, then what the document asks for. Bad values are OPT001. */
-export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Diagnostics, locate?: (key: string) => Pos | undefined): LayoutOptions {
+/** The layout for a document: options first, then what the document asks for. Bad values are OPT001 (a brand file's page setup is read the same way, and reported as its own). */
+export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Diagnostics, locate?: (key: string) => Pos | undefined, source: { code: "OPT001" | "BRAND002"; what: string } = { code: "OPT001", what: "Front matter" }): LayoutOptions {
   const x = meta.extra ?? {};
   // With the key's line known, a near miss of an accepted value comes with a fix ("modren" to "modern").
   const bad = (key: string, value: unknown, hint: string, accepted?: readonly string[]) => {
     const at = locate?.(key);
     const near = at && typeof value === "string" && accepted ? closestFix(value.trim(), accepted) : undefined;
-    diagnostics.add("OPT001", `Front matter "${key}" has an unusable value ${JSON.stringify(value)}`, at, {
+    diagnostics.add(source.code, `${source.what} "${key}" has an unusable value ${JSON.stringify(value)}`, at, {
       hint: near ? `Did you mean "${near.replacement}"? ${hint}` : hint,
       fix: near && { old: (value as string).trim(), new: near.replacement, safe: near.safe },
     });
@@ -192,13 +192,20 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
 /** The position of a top-level front-matter key in a Markdown file's source, for fixes to its value. */
 export function frontMatterLocator(diagnostics: Diagnostics, file: string | undefined): (key: string) => Pos | undefined {
   return (key) => {
-    const lines = file ? diagnostics.sourceLines(file) : undefined;
+    const lines = diagnostics.sourceLines(file ?? "");
     if (!lines || lines[0]?.trim() !== "---") return undefined;
     for (let i = 1; i < lines.length && i < 1000; i++) {
       const l = lines[i]!;
       if (/^(---|\.\.\.)\s*$/.test(l)) return undefined;
-      if (l.startsWith(key) && /^\s*:/.test(l.slice(key.length))) return { file, line: i + 1, col: 1 };
+      if (l.startsWith(key) && /^\s*:/.test(l.slice(key.length))) return { ...(file ? { file } : {}), line: i + 1, col: 1 };
     }
     return undefined;
   };
+}
+
+/** What neither the options nor the document set, from the brand. */
+export function withBrandLayout(layout: LayoutOptions, brand: LayoutOptions): LayoutOptions {
+  const out: LayoutOptions = { ...layout };
+  for (const [k, v] of Object.entries(brand)) if (v !== undefined && out[k as keyof LayoutOptions] === undefined) (out as Record<string, unknown>)[k] = v;
+  return out;
 }

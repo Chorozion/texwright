@@ -193,6 +193,7 @@ describe("templates, page limits and the cheat sheet", () => {
     assert.ok(TEMPLATES.length >= 8);
     for (const t of TEMPLATES) {
       const tpl = template(t.kind)!;
+      if (t.file) continue; // not a document: the brand file has its own test
       const dir = mkdtempSync(join(tmp, `tpl-${t.kind}-`));
       writeFileSync(join(dir, `${t.kind}.md`), tpl.text);
       for (const [name, text] of Object.entries(tpl.assets)) writeFileSync(join(dir, name), text);

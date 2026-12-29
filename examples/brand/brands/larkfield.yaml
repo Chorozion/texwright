@@ -1,0 +1,38 @@
+# Larkfield Instruments is a made-up company. Copy this file, change the values, and
+# start a document with  brand: larkfield  (or whatever you name the file).
+name: Larkfield Instruments
+
+colors:
+  primary: "#123b63"      # headings, table rules, title slides
+  accent: "#d1481f"       # bullets, callout bars, key figures
+  text: "#1b2127"
+  link: "#0a5fb4"
+  chart: ["#123b63", "#d1481f", "#2f8f83", "#8a6fb0", "#c79a1b"]
+  # Left out, so worked out from the ones above: secondary, muted, surface, rule, on-primary.
+
+# Family names (installed, or font files in a fonts/ folder here), or file names.
+# fonts:
+#   heading: Poppins
+#   body: Source Sans 3
+#   mono: JetBrains Mono
+
+logo:
+  file: larkfield.svg
+  dark: larkfield-dark.svg
+  alt: Larkfield Instruments
+  width: 1.5in
+
+document:
+  theme: modern
+  papersize: letter
+  margin: 1in
+  footer: Larkfield Instruments, internal
+  page-numbers: right
+
+slides:
+  size: "16:9"
+  title-size: 32
+  body-size: 20
+  min-size: 14
+  footer: Larkfield Instruments
+  title-style: dark
