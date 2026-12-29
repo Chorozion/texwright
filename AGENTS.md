@@ -95,6 +95,21 @@ Rules worth knowing:
 
 ## Diagrams
 
+A ```` ```chart ```` block is drawn from its numbers, and becomes a chart people can edit in Word and PowerPoint files. Types: column, bar, line, area, pie, doughnut, scatter; `stacked: true` or `percent: true` stacks them, and `line:` beside `series:` puts lines over columns.
+
+````markdown
+```{.chart #fig:rev caption="Revenue by quarter" width="80%"}
+type: column
+labels: true
+x: [Q1, Q2, Q3, Q4]
+series:
+  2024: [120, 135, 150, 170]
+  2025: [140, 160, 155, 190]
+```
+````
+
+The body can also be CSV or a Markdown table under a few settings such as `type`, `title`, `yLabel` and `format: "$#,##0"`. Use `null` for a gap. Colors come from the brand. A value that can't be read is CHART001 at its line.
+
 A ```` ```mermaid ```` block is drawn by texwright itself, in milliseconds, with no browser: flowchart (and graph), sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, xychart-beta, quadrantChart, timeline, mindmap and journey, in Mermaid's own syntax.
 
 ````markdown
@@ -202,6 +217,8 @@ Emit the document tree directly when that is easier than text: `texwright schema
 | FONT001 | No available font has a character | Use another character, or install a font that has it |
 | LTX001 | Unsupported LaTeX command | Rewrite it, or define it with `\newcommand` |
 | LTX004 | A drawing texwright cannot draw at all | Pre-render the figure as an image |
+| CHART001 | Part of a chart block couldn't be read and is missing from the chart | Correct the value or key at that line |
+| CHART002 | A chart setting was read a likely way | Check it, or apply the fix |
 | DIAG001 | A Mermaid diagram couldn't be read | Read the hint; apply the fix if one is offered |
 | DIAG002 | A code block meant as a diagram is shown as code (fence language misspelt or missing) | Apply the fix, or write ```` ```mermaid ```` |
 | TIKZ001 | TikZ, pgfplots, forest or circuitikz feature drawn approximately or skipped | Read the message; rewrite that part with supported commands |
