@@ -71,9 +71,12 @@ export interface DeckOptions {
   size?: "16:9" | "4:3";
   brand?: Partial<Omit<Brand, "colors" | "slides">> & { colors?: Partial<Brand["colors"]>; slides?: Partial<Brand["slides"]> };
   logo?: boolean;
+  /** A whole brand, in place of all of these. */
+  full?: Brand;
 }
 
 export function brandOf(o: DeckOptions = {}): Brand {
+  if (o.full) return o.full;
   const b = o.brand ?? {};
   const logo = { src: "logo.svg", bytes: LOGO, mime: "image/svg+xml", natural: [120, 40] as [number, number], alt: "Acme", width: 90 };
   return {
@@ -103,7 +106,12 @@ export function richDeck(o: DeckOptions = {}): DeckScene {
     text("footer", "footer", [M, 504, w / 2, 20], [para(sizes.footer ?? "", { size: 11 })], { color: dark ? colors.onPrimary : colors.muted, valign: "middle" }),
     text("slide-number", "slide-number", [W - M - 60, 504, 60, 20], [para(String(n), { size: 11, align: "right" })], { color: dark ? colors.onPrimary : colors.muted, valign: "middle" }),
   ];
-  const logo = (): SlideBox[] => (brand.logo ? [{ kind: "image", id: "logo", role: "logo", x: W - M - 90, y: 20, w: 90, h: 30, bytes: brand.logo.bytes, mime: brand.logo.mime, natural: [120, 40], alt: "Acme", overlapOk: true }] : []);
+  const logo = (): SlideBox[] => {
+    const l = brand.logo;
+    if (!l) return [];
+    const [nw, nh] = l.natural ?? [3, 1];
+    return [{ kind: "image", id: "logo", role: "logo", x: W - M - l.width, y: 20, w: l.width, h: (l.width * nh) / nw, bytes: l.bytes, mime: l.mime, natural: [nw, nh], alt: l.alt, overlapOk: true }];
+  };
   const bar = (): ShapeBox => ({ kind: "shape", id: "bar", role: "decoration", shape: "rect", x: M, y: 92, w: 60, h: 3, fill: colors.accent, overlapOk: true });
   const image = (id: string, role: ImageBox["role"], at: [number, number, number, number], extra: Partial<ImageBox> = {}): ImageBox => ({ kind: "image", id, role, x: at[0], y: at[1], w: at[2], h: at[3], bytes: PNG, mime: "image/png", natural: [40, 20], alt: 'A "test" picture', ...extra });
   const add = (layout: SlideLayoutName, name: string, boxes: SlideBox[], extra: Partial<SlideScene> = {}): void => {

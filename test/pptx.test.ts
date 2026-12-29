@@ -7,7 +7,13 @@
  */
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { type Brand, documentBrand } from "../src/brand.js";
+import { Diagnostics } from "../src/diagnostics.js";
+import { brandFromTemplate } from "../src/ooxml/template.js";
 import { SLIDE_LAYOUTS, type DeckScene, type SlideBox, type SlidePara, type TextBox } from "../src/slides/types.js";
 import { writePptx } from "../src/ooxml/pptx/index.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
@@ -17,7 +23,15 @@ import { distinct, validatePptx } from "./pptx-validate.js";
 import { type Shown, type ShownPara, drawSlide, slideShapes } from "./pptx-view.js";
 
 const DARK: DeckOptions = { brand: { colors: { background: "#10161d", surface: "#1c2630", text: "#e8edf2", muted: "#9aa7b4", rule: "#3a4653", primary: "#1f6feb", link: "#6cb6ff", accent: "#ffb454" } } };
-const DECKS: Record<string, DeckOptions> = { "16:9": {}, "4:3": { size: "4:3" }, dark: DARK, "no logo": { logo: false } };
+const DECKS: Record<string, DeckOptions> = { "16:9": {}, "4:3": { size: "4:3" }, dark: DARK, "no logo": { logo: false }, "a company's brand": { full: brandFile(resolve("examples/brand/brands"), "larkfield.yaml") } };
+
+/** A brand file read the way a document reads it. */
+function brandFile(dir: string, name: string): Brand {
+  const problems = new Diagnostics();
+  const brand = documentBrand(name, { extra: {} } as never, { baseDir: dir, allowPaths: [], allowNet: false } as never, problems);
+  assert.deepEqual(problems.items.filter((d) => d.code !== "FONT002").map((d) => d.message), []);
+  return brand;
+}
 
 const made = new Map<string, { scene: DeckScene; bytes: Uint8Array; pkg: OfficePackage }>();
 
@@ -74,6 +88,8 @@ for (const name of Object.keys(DECKS)) {
         if (b.kind === "shape" && b.shape !== "line") assert.ok(near(x.fill ?? "", b.fill ?? ""), `${at}: ${b.id} is ${x.fill}, not ${b.fill}`);
         if (b.kind === "image" && b.chart) assert.equal(x.kind, "chart");
       }
+      // An equation's number is text of its own, at the right end of the equation's box.
+      for (const b of s.boxes) if (b.kind === "math" && b.number) assert.equal(left.splice(left.findIndex((x) => x.name === "Math number"), 1)[0]!.paras[0]!.runs[0]!.text, `(${b.number})`);
       assert.deepEqual(left.map((x) => x.name), [], `${at}: shapes that the scene does not have`);
     });
   });
@@ -214,6 +230,28 @@ test("brand colors are theme colors", () => {
     const charts = [...pkg.files.keys()].filter((n) => /charts\/chart\d+\.xml$/.test(n));
     assert.equal(charts.length, 9);
   }
+});
+
+test("the brand comes back out of a deck written with it", () => {
+  const { scene, bytes } = deck("a company's brand");
+  const made = brandFromTemplate(bytes, "larkfield.pptx");
+  const dir = mkdtempSync(join(tmpdir(), "tw-pptx-"));
+  let back: Brand;
+  try {
+    writeFileSync(join(dir, "back.yaml"), made.yaml);
+    for (const f of made.files) writeFileSync(join(dir, f.name), f.bytes);
+    back = brandFile(dir, "back.yaml");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const { brand } = scene;
+  for (const k of ["primary", "accent", "text", "background", "surface", "link"] as const) assert.equal(back.colors[k], brand.colors[k], k);
+  assert.deepEqual(back.colors.chart.slice(0, brand.colors.chart.length), brand.colors.chart);
+  assert.equal(back.fonts.names.heading, brand.fonts.names.heading);
+  assert.equal(back.fonts.names.body, brand.fonts.names.body);
+  for (const k of ["size", "titleSize", "bodySize", "footer"] as const) assert.equal(back.slides[k], brand.slides[k], k);
+  assert.deepEqual(Buffer.from(back.logo!.bytes), Buffer.from(brand.logo!.bytes));
+  assert.equal(back.logo!.width, brand.logo!.width);
 });
 
 test("every slide has a name, and untitled ones say it in their main shape", () => {

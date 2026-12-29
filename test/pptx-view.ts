@@ -400,8 +400,9 @@ function outline(s: { x: number; y: number; w: number; h: number; geometry: stri
 function drawChart(page: PdfPage, H: number, s: Shown, r: Reader): void {
   const chart = s.chart!;
   const plot = chart.at("c:chart/c:plotArea")!;
+  const ink = r.color(chart.at("c:txPr/a:p/a:pPr/a:defRPr/a:solidFill")) ?? "#000000";
   const label = (t: string, x: number, y: number, align = "ctr", w = 200, size = 10): void => {
-    const look: ShownRun = { text: t, size, color: "#444444", bold: false, italic: false, underline: false, strike: false, face: "Arial", baseline: 0 };
+    const look: ShownRun = { text: t, size, color: ink, bold: false, italic: false, underline: false, strike: false, face: "Arial", baseline: 0 };
     drawText(page, H, [{ runs: [look], level: 0, align, left: 0, first: 0, before: 0, after: 0, lines: 1 }], { x: align === "ctr" ? x - w / 2 : align === "r" ? x - w : x, y, w, h: 12 }, [0, 0, 0, 0], "t", true, 1);
   };
   const title = chart.at("c:chart/c:title");
