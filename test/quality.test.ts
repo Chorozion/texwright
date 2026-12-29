@@ -386,3 +386,98 @@ describe("repair loop", () => {
     assert.ok(own.rounds.length <= 1 && own.rounds.every((x) => !x.kept));
   });
 });
+
+describe("tagged PDF", () => {
+  interface Node {
+    role?: string;
+    type?: string;
+    alt?: string;
+    id?: string;
+    children?: Node[];
+  }
+  /** The structure of each page as pdf.js reads it: roles with the text marked for each. */
+  const read = async (source: string, extra: object = {}, untagged = false) => {
+    const res = await convert({ source, to: "pdf", ...extra });
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const doc = await getDocument({ data: new Uint8Array(res.data as Uint8Array), verbosity: 0 }).promise;
+    const pages: { lines: string[]; artifacts: string }[] = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const tree = (await page.getStructTree()) as Node | null;
+      const text = new Map<string, string>();
+      const open: string[] = [];
+      for (const it of (await page.getTextContent({ includeMarkedContent: true })).items as { type?: string; id?: string; str?: string }[]) {
+        if (it.type?.startsWith("beginMarked")) open.push(it.id ?? "artifact");
+        else if (it.type === "endMarkedContent") open.pop();
+        else text.set(open.at(-1) ?? "none", (text.get(open.at(-1) ?? "none") ?? "") + it.str);
+      }
+      if (!untagged) assert.equal((text.get("none") ?? "").trim(), "", "all text is marked");
+      const lines: string[] = [];
+      const walk = (x: Node, path: string) => {
+        if (!x.role) return;
+        const here = path ? `${path}/${x.role}` : x.role;
+        const own = (x.children ?? []).filter((c) => c.type === "content").map((c) => text.get(c.id!) ?? "").join("");
+        if (own || x.alt) lines.push(`${here}${x.alt ? `{${x.alt}}` : ""} ${own.trim()}`);
+        for (const c of x.children ?? []) walk(c, here);
+      };
+      for (const c of tree?.children ?? []) for (const d of c.children ?? []) walk(d, "");
+      pages.push({ lines, artifacts: (text.get("artifact") ?? "").replace(/\s+/g, " ") });
+    }
+    return { pages, marked: !!((await doc.getMarkInfo()) as { Marked?: boolean } | null)?.Marked, data: Buffer.from(res.data as Uint8Array).toString("latin1") };
+  };
+  test("headings, lists, tables, formulas, links and notes, in reading order", async () => {
+    const src = `${FM.replace("lang: en", "lang: en\nheader: Running head")}# One\n\nSee [the guide](https://example.com/g) now.[^n]\n\n1. First\n   - Inner\n\n| Name | Value |\n|---|---|\n| a | b |\n\n: Things {#tbl:t}\n\n$$ x^2 $$\n\n## Two\n\n> Quoted.\n\n[^n]: A note.\n`;
+    const { pages, marked, data } = await read(src);
+    assert.ok(marked);
+    assert.deepEqual(
+      pages[0]!.lines.map((l) => l.replace(/\s+/g, " ")),
+      [
+        "P T",
+        "H1 One",
+        "P See now.1",
+        "P/Link the guide",
+        "L/LI/Lbl 1.",
+        "L/LI/LBody/P First",
+        "L/LI/LBody/L/LI/Lbl \u2219",
+        "L/LI/LBody/L/LI/LBody/P Inner",
+        "Table/Caption Table 1: Things",
+        "Table/TR/TH Name",
+        "Table/TR/TH Value",
+        "Table/TR/TD a",
+        "Table/TR/TD b",
+        "Formula{x^2} x2",
+        "H2 Two",
+        "BlockQuote/P Quoted.",
+        "Note/P 1 A note.",
+      ],
+    );
+    assert.match(pages[0]!.artifacts, /Running head.*1/);
+    assert.match(data, /\/Lang/);
+    assert.doesNotMatch(data, /pdfuaid/, "no claim nobody has checked");
+  });
+  test("the header a long table repeats is read once", async () => {
+    const rows = Array.from({ length: 90 }, (_, k) => `| r${k}x | value |`).join("\n");
+    const { pages } = await read(`${FM}| Name | Value |\n|---|---|\n${rows}\n`);
+    assert.ok(pages.length >= 2);
+    assert.equal(pages.flatMap((p) => p.lines).filter((l) => l.includes("/TH ")).length, 2);
+    assert.match(pages[1]!.artifacts, /Name Value/);
+  });
+  test("a picture is a figure with its description, and its place", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tw-tag-"));
+    try {
+      writeFileSync(join(dir, "p.png"), encodePng(2, 2, new Uint8Array(12)));
+      const { pages, data } = await read(`${FM}![A dark square](p.png){width=100}\n`, { baseDir: dir });
+      assert.ok(pages[0]!.lines.some((l) => /Figure\{A dark square\}/.test(l)), JSON.stringify(pages));
+      assert.match(data, /\/S \/Figure[^\n]*\/BBox \[/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("tagged: false writes none of it, and the pages look the same", async () => {
+    const src = `${FM}# One\n\nText.\n`;
+    for (const off of [await read(src, { tagged: false }, true), await read(src.replace("lang: en", "lang: en\ntagged: false"), {}, true)]) {
+      assert.equal(off.marked, false);
+      assert.doesNotMatch(off.data, /StructTreeRoot|MarkInfo|StructParents/);
+    }
+  });
+});

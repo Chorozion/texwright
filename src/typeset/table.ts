@@ -10,8 +10,8 @@
  */
 
 import { type Block, type Inline, type Pos, type TableCell } from "../ast.js";
-import { type LineBreakResult, VListBuilder, breakParagraph, glue, hpack, kern, tagBox, vpack } from "../layout/index.js";
-import type { ElementTag } from "../layout/tags.js";
+import { type LineBreakResult, VListBuilder, breakParagraph, glue, hpack, kern, nodeOf, setStruct, tagBox, vpack } from "../layout/index.js";
+import type { ElementTag, StructNode } from "../layout/tags.js";
 import type { HBox, HNode, Rule, VBox, VNode } from "../layout/types.js";
 import { type BreakLevel, breakable, keepNumbersWhole } from "./breaks.js";
 import type { InlineState, Theme } from "./style.js";
@@ -90,6 +90,7 @@ interface Row {
 export function setTable(b: TableBlock, host: TableHost, width: number, opts: { force: boolean; tag?: ElementTag }): SetTable | null {
   const t = host.theme;
   const base = t.name === "article" ? t.size * 0.91 : t.size * 0.9;
+  const tag: ElementTag = opts.tag ?? { kind: "table", pos: b.pos, id: b.id };
   const rows = [...b.head.map((r) => ({ r, head: true })), ...b.body.map((r) => ({ r, head: false })), ...(b.foot ?? []).map((r) => ({ r, head: false }))];
   const starts = cellColumns(rows.map((x) => x.r));
   const ncol = Math.max(b.align.length, ...rows.map(({ r }, i) => r.reduce((m, c, j) => Math.max(m, starts[i]![j]! + (c.colspan ?? 1)), 0)), 1);
@@ -194,12 +195,12 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
     }
     return best!;
   };
-  const cellBox = (c: TableCell, head: boolean, col: number): { box: HBox; lastDepth: number } => {
+  const cellBox = (c: TableCell, head: boolean, col: number, row: StructNode): { box: HBox; lastDepth: number } => {
     const span = c.colspan ?? 1;
     const w = widths.slice(col, col + span).reduce((a, x) => a + x, 0) + 2 * pad * (span - 1);
     const align = c.align ?? b.align[col] ?? null;
     const list = content(c.content, state(head, size));
-    const tag = { kind: "cell" as const, pos: cellPos(c, b.pos), inner: { left: 0, right: w } };
+    const tag: ElementTag = { kind: "cell", pos: cellPos(c, b.pos), inner: { left: 0, right: w }, up: row, head, ...(span > 1 ? { colspan: span } : {}), ...((c.rowspan ?? 1) > 1 ? { rowspan: c.rowspan } : {}) };
     if (hpack([...list]).box.width <= w + 0.01) {
       const left = align === "right" || align === "center" ? [glue(0, 1, 0, 1)] : [];
       const right = align === "left" || align === null || align === "center" ? [glue(0, 1, 0, 1)] : [];
@@ -216,11 +217,12 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
   const rowOf = (r: TableCell[], head: boolean, at: number[]): Row => {
     const children: HNode[] = [];
     const tall: Row["tall"] = [];
+    const row: StructNode = { role: "TR", up: nodeOf(tag) };
     let col = 0;
     r.forEach((c, j) => {
       // Columns covered by a cell from a row above stay empty.
       for (; col < at[j]!; col++) children.push(kern(widths[col]! + 2 * pad));
-      const { box: cell, lastDepth } = cellBox(c, head, col);
+      const { box: cell, lastDepth } = cellBox(c, head, col, row);
       if ((c.rowspan ?? 1) > 1) {
         tall.push({ cell, span: c.rowspan!, height: cell.height, depth: cell.depth, lastDepth });
         // Placed below, across its rows; it does not make its first row taller.
@@ -256,7 +258,8 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
         tv.kern(size * 0.4);
       }
       const row = set[k]!;
-      tv.box(again && row.head ? (repeated(row.box) as HBox) : row.box);
+      // The header is read once; its copies are for the eye.
+      tv.box(again && row.head ? setStruct(repeated(row.box) as HBox, { role: "Artifact" }) : row.box);
       if (row.head && which[at + 1] !== undefined && !set[which[at + 1]!]!.head) {
         tv.kern(size * 0.3);
         tv.rule(rule(isArticle ? 0.55 : 0.8));
@@ -307,7 +310,7 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
     }
   }
   const centred = (l: VNode[]): HBox => {
-    const box = tagBox(vpack(l).box, opts.tag ?? { kind: "table", pos: b.pos, id: b.id });
+    const box = tagBox(vpack(l).box, tag);
     return hpack([glue(0, 1, 0, 1), box, glue(0, 1, 0, 1)], { width }).box;
   };
 

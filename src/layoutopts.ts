@@ -35,6 +35,7 @@ export interface LayoutOptions {
   maxPages?: number;
   /** Fit what does not fit without changing the text (default on). */
   layoutRepair?: boolean;
+  tagged?: boolean;
   /** Used where neither the options nor the document set them: what the repair loop tries (src/repair.ts). */
   suggested?: { margin?: string; fontSize?: number };
 }
@@ -181,6 +182,12 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     const v = raw === undefined ? undefined : flag(raw);
     if (raw !== undefined && v === undefined) bad("layout-repair", raw, "Use true or false", ["true", "false"]);
     out.layoutRepair = v;
+  }
+
+  if (out.tagged === undefined) {
+    const v = x.tagged === undefined ? undefined : flag(x.tagged);
+    if (x.tagged !== undefined && v === undefined) bad("tagged", x.tagged, "Use true or false", ["true", "false"]);
+    out.tagged = v;
   }
 
   // Read by the typesetter (src/typeset/index.ts); only checked here.

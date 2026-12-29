@@ -21,6 +21,7 @@ import {
   breakParagraph,
   type ElementKind,
   type ElementTag,
+  type StructNode,
   type Splitter,
   glue,
   hpack,
@@ -30,6 +31,8 @@ import {
   setSplitter,
   splittable,
   shapeText,
+  nodeOf,
+  setStruct,
   tagBox,
   vpack,
 } from "../layout/index.js";
@@ -164,6 +167,21 @@ export class Typesetter {
   /** Notes a repair made to the layout (reported once the pages are final). */
   private note(message: string, pos: Pos | undefined, tag?: ElementTag): void {
     this.ctx.repairs?.push({ message, pos, tag });
+  }
+
+  /** The element of the PDF's structure tree that what is being set is in. */
+  private group: StructNode | undefined;
+
+  /** Runs `fn` with everything set placed in `node`, itself in the element around it. */
+  private within<T>(node: StructNode, fn: () => T): T {
+    const saved = this.group;
+    node.up ??= saved;
+    this.group = node;
+    try {
+      return fn();
+    } finally {
+      this.group = saved;
+    }
   }
 
   /** Runs `fn` with paragraphs counted as part of another kind of element. */
@@ -551,24 +569,29 @@ export class Typesetter {
       case "BlockQuote": {
         const inner: Env = { width: env.width - 2 * t.listIndent, shift: env.shift + t.listIndent };
         this.vspace(vb, glue(6, 2));
-        this.blocks(b.blocks, vb, inner, { noIndentFirst: true });
+        this.within({ role: "BlockQuote" }, () => this.blocks(b.blocks, vb, inner, { noIndentFirst: true }));
         this.vspace(vb, glue(6, 2));
         return;
       }
       case "List":
         this.list(b, vb, env);
         return;
-      case "DefList":
+      case "DefList": {
+        const listed: StructNode = { role: "L", numbering: "None", up: this.group };
         for (const it of b.items) {
+          const item: StructNode = { role: "LI", up: listed };
           this.vspace(vb, glue(t.itemSep + 2, 1));
-          vb.paragraph(this.paragraphLines(it.term, { ...state, bold: true }, env, { indent: 0, align: "ragged" }, b.pos), { interlinePenalty: INF_PENALTY });
+          vb.paragraph(this.within({ role: "Lbl", up: item }, () => this.paragraphLines(it.term, { ...state, bold: true }, env, { indent: 0, align: "ragged" }, b.pos)), { interlinePenalty: INF_PENALTY });
           // A term never ends a page apart from its definition.
           vb.penalty(INF_PENALTY);
-          for (const d of it.defs) this.blocks(d, vb, { width: env.width - t.listIndent, shift: env.shift + t.listIndent }, { noIndentFirst: true });
+          this.within({ role: "LBody", up: item }, () => {
+            for (const d of it.defs) this.blocks(d, vb, { width: env.width - t.listIndent, shift: env.shift + t.listIndent }, { noIndentFirst: true });
+          });
         }
         this.vspace(vb, glue(t.itemSep, 1));
         this.afterHeading = false;
         return;
+      }
       case "Table":
         this.table(b, vb, env);
         return;
@@ -635,6 +658,8 @@ export class Typesetter {
     return box;
   }
 
+  private headingLevel = 1;
+
   private heading(b: Extract<Block, { t: "Heading" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
     let top = 6;
@@ -653,6 +678,7 @@ export class Typesetter {
     }
     this.addPenalty(vb, level === 0 ? -300 : -200);
     this.vspace(vb, glue(t.headingAbove[level]!, 3, 1));
+    this.headingLevel = level + 1;
     const res = this.as("heading", () => this.paragraphLines(content, state, env, { indent: 0, align: "ragged", prefix, inlinePrefix: true } as ParOptions, b.pos));
     vb.paragraph(res, { interlinePenalty: INF_PENALTY, clubPenalty: INF_PENALTY, widowPenalty: INF_PENALTY });
     vb.penalty(INF_PENALTY);
@@ -666,7 +692,7 @@ export class Typesetter {
   paragraphLines(inlines: Inline[], state: InlineState, env: Env, opts: ParOptions & { inlinePrefix?: boolean } = {}, pos?: Pos): BrokenLines {
     // `list` (the broken list itself) is left out: nothing reads it, and it would double what is cached.
     const res = this.cached(paragraphCache, this.paragraphKey(inlines, state, env, opts, pos), pos, () => ({ ...this.breakLines(inlines, state, env, opts), list: [] }));
-    const tag: ElementTag = { kind: this.element, pos };
+    const tag: ElementTag = { kind: this.element, pos, up: this.group, ...(this.element === "heading" ? { level: this.headingLevel } : {}) };
     for (const l of res.lines) tagBox(l, tag);
     for (const o of res.overfull) if (o.amount > 1) markOverfull(res.lines[o.line]!, o.amount);
     if (res.tokensBroken) this.note("Long address, path or identifier broken over two lines", pos, tag);
@@ -922,7 +948,7 @@ export class Typesetter {
     this.inlines([{ t: "Superscript", content: [{ t: "Text", text: String(n) }] }], blankState(t, size), label);
     const savedAfter = this.afterHeading;
     this.withSize(size, () => {
-      this.as("footnote", () =>
+      this.as("footnote", () => this.within({ role: "Note", id: `note-${n}` }, () =>
         blocks.forEach((b, k) => {
           if (k === 0 && (b.t === "Para" || b.t === "Plain")) {
             vb.paragraph(this.paragraphLines(b.content, blankState(t, size), env, { indent: size, prefix: [...label, kern(size * 0.25)] }, b.pos ?? pos));
@@ -930,7 +956,7 @@ export class Typesetter {
             this.block(b, vb, env, { size });
           }
         }),
-      );
+      ));
     });
     this.afterHeading = savedAfter;
     return vpack(vb.list).box;
@@ -941,7 +967,7 @@ export class Typesetter {
   private displayMath(b: Extract<Block, { t: "MathBlock" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
     const { tex: source, tags } = displaySource(b, this.lift(b.tex, b.pos));
-    const tag: ElementTag = { kind: "display", pos: b.pos, id: b.id };
+    const tag: ElementTag = { kind: "display", pos: b.pos, id: b.id, up: this.group, alt: b.tex.trim().replace(/\s+/g, " ") };
     let res = this.math(source, {
       display: true,
       fontSize: this.bodySize(),
@@ -1040,7 +1066,7 @@ export class Typesetter {
       });
     }
     const inner = env.width - 2 * pad;
-    const tag: ElementTag = { kind: "code", pos: b.pos, id: b.attr?.id, inner: { left: 0, right: env.width } };
+    const tag: ElementTag = { kind: "code", pos: b.pos, id: b.attr?.id, inner: { left: 0, right: env.width }, up: this.group };
     let wrapped = 0;
     const bg = t.codeBackground;
     const lineBox = (content: HNode[], first: boolean, last: boolean): HBox => {
@@ -1118,7 +1144,9 @@ export class Typesetter {
     const labelSep = this.bodySize() * 0.5;
     const style = blankState(t, this.bodySize());
     this.vspace(vb, glue(b.tight ? 3 : t.itemSep, 2));
+    const listed: StructNode = { role: "L", up: this.group, numbering: b.ordered ? (LIST_NUMBERING[b.style ?? ""] ?? "Decimal") : "Disc" };
     b.items.forEach((item, k) => {
+      const li: StructNode = { role: "LI", up: listed };
       if (k) vb.glue(glue(b.tight ? 1 : t.itemSep, 1));
       const n = (b.start ?? 1) + k;
       let label: string;
@@ -1129,15 +1157,22 @@ export class Typesetter {
       const labelBox = hpack([glue(0, 1, 0, FIL), ...labelNodes], { width: indent - labelSep }).box;
       const prefix: HNode[] = [kern(-indent), labelBox, kern(labelSep)];
       const first = item[0];
-      if (first && (first.t === "Para" || first.t === "Plain")) {
-        vb.paragraph(this.paragraphLines(first.content, style, inner, { indent: 0, prefix }, first.pos), { clubPenalty: 150, widowPenalty: 150 });
-        this.afterHeading = true;
-        this.blocks(item.slice(1), vb, inner);
-      } else {
-        // An item that starts with a nested block: put the label on a line of its own.
-        vb.box(this.shifted(hpack([...prefix, glue(0, 1, 0, FIL)], { width: inner.width }).box, inner));
-        this.blocks(item, vb, inner, { noIndentFirst: true });
-      }
+      const lbl: StructNode = { role: "Lbl", up: li };
+      this.within({ role: "LBody", up: li }, () => {
+        if (first && (first.t === "Para" || first.t === "Plain")) {
+          const lines = this.paragraphLines(first.content, style, inner, { indent: 0, prefix }, first.pos);
+          // Found by its place and width: the line may be a cached copy.
+          const box = lines.lines[0]?.children.slice(0, 4).find((c) => c.t === "hbox" && Math.abs(c.width - labelBox.width) < 1e-6);
+          if (box) setStruct(box, lbl);
+          vb.paragraph(lines, { clubPenalty: 150, widowPenalty: 150 });
+          this.afterHeading = true;
+          this.blocks(item.slice(1), vb, inner);
+        } else {
+          // An item that starts with a nested block: put the label on a line of its own.
+          vb.box(setStruct(this.shifted(hpack([...prefix, glue(0, 1, 0, FIL)], { width: inner.width }).box, inner), lbl));
+          this.blocks(item, vb, inner, { noIndentFirst: true });
+        }
+      });
     });
     this.vspace(vb, glue(b.tight ? 3 : t.itemSep, 2));
     this.afterHeading = false;
@@ -1169,7 +1204,7 @@ export class Typesetter {
   private table(b: Extract<Block, { t: "Table" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
     const host = this.tableHost();
-    const tag: ElementTag = { kind: "table", pos: b.pos, id: b.id };
+    const tag: ElementTag = { kind: "table", pos: b.pos, id: b.id, up: this.group };
     let set = setTable(b, host, env.width, { force: false, tag });
     if (!set && vb === this.main && this.sidewaysTable(b, host, vb)) return;
     set ??= setTable(b, host, env.width, { force: true, tag })!;
@@ -1178,7 +1213,7 @@ export class Typesetter {
       const inner = new VListBuilder({ baselineSkip: t.captionSize * 1.25, lineSkip: 1, lineSkipLimit: 0 });
       if (b.id) inner.mark({ t: "anchor", id: b.id });
       const capWidth = width * 0.9;
-      inner.paragraph(this.captionLines([...label, ...b.caption!], { width: capWidth, shift: (width - capWidth) / 2 }, b.pos));
+      inner.paragraph(this.within(nodeOf(tag), () => this.captionLines([...label, ...b.caption!], { width: capWidth, shift: (width - capWidth) / 2 }, b.pos)));
       inner.glue(5);
       inner.noInterline();
       return inner;
@@ -1238,7 +1273,7 @@ export class Typesetter {
     const t = this.ctx.theme;
     const g = sideways(this.ctx.geometry);
     if (!this.repair || g.textWidth <= this.ctx.geometry.textWidth * 1.1) return false;
-    const tag: ElementTag = { kind: "table", pos: b.pos, id: b.id };
+    const tag: ElementTag = { kind: "table", pos: b.pos, id: b.id, up: this.group };
     const set = setTable(b, host, g.textWidth, { force: false, tag });
     if (!set) return false;
     const label: Inline[] = b.number ? [{ t: "Text", text: `Table\u00a0${b.number}: ` }] : [];
@@ -1249,7 +1284,7 @@ export class Typesetter {
         if (b.id) inner.mark({ t: "anchor", id: b.id });
         if (b.caption?.length) {
           const capWidth = g.textWidth * 0.9;
-          inner.paragraph(this.captionLines([...label, ...b.caption], { width: capWidth, shift: (g.textWidth - capWidth) / 2 }, b.pos));
+          inner.paragraph(this.within(nodeOf(tag), () => this.captionLines([...label, ...b.caption!], { width: capWidth, shift: (g.textWidth - capWidth) / 2 }, b.pos)));
           inner.glue(5);
           inner.noInterline();
         }
@@ -1269,9 +1304,11 @@ export class Typesetter {
   private image(i: Extract<Inline, { t: "Image" }>, maxWidth: number): HNode | undefined {
     const key = `${i.src}|${i.width ?? ""}|${i.height ?? ""}|${maxWidth}`;
     const cached = this.ctx.imageCache.get(key);
+    // sx: the same picture twice is one node with one description, that of its first use.
     if (cached !== undefined) return cached ?? undefined;
     const box = this.loadImage(i, maxWidth);
     this.ctx.imageCache.set(key, box ?? null);
+    if (box && (box.t === "image" || box.t === "drawing")) setStruct(box, { role: "Figure", alt: plainText(i.alt).trim() || this.figureCaption });
     return box;
   }
 
@@ -1413,7 +1450,20 @@ export class Typesetter {
     this.afterHeading = false;
   }
 
+  /** The caption of the figure being set: it describes a picture that has no description of its own. */
+  private figureCaption: string | undefined;
+
   private figureBox(b: Extract<Block, { t: "Figure" }>, width: number, sub: boolean): VBox {
+    const saved = this.figureCaption;
+    this.figureCaption = (b.caption && plainText(b.caption).trim()) || saved;
+    try {
+      return this.within({ role: "Div" }, () => this.setFigure(b, width, sub));
+    } finally {
+      this.figureCaption = saved;
+    }
+  }
+
+  private setFigure(b: Extract<Block, { t: "Figure" }>, width: number, sub: boolean): VBox {
     const t = this.ctx.theme;
     const inner = new VListBuilder({ baselineSkip: t.captionSize * 1.25, lineSkip: 1, lineSkipLimit: 0 });
     if (b.id) inner.mark({ t: "anchor", id: b.id });
@@ -1458,7 +1508,7 @@ export class Typesetter {
           }
         }
         parts.push(glue(0, 1, 0, FIL));
-        inner.box(tagBox(hpack(parts, { width }).box, { kind: "image", pos: c.content.find((x) => x.t === "Image")?.pos ?? b.pos, id: b.id }));
+        inner.box(tagBox(hpack(parts, { width }).box, { kind: "image", pos: c.content.find((x) => x.t === "Image")?.pos ?? b.pos, id: b.id, up: this.group }));
       }
     }
     if (algorithm) {
@@ -1528,16 +1578,18 @@ export class Typesetter {
     const pad = 8;
     const innerEnv: Env = { width: env.width - 2 * pad - 2, shift: 0 };
     const inner = new VListBuilder({ baselineSkip: t.baselineSkip, lineSkip: 1, lineSkipLimit: 0 });
+    const tag: ElementTag = { kind: "callout", pos: b.pos, id: b.attr.id, inner: { left: 0, right: env.width }, up: this.group };
     const title = b.attr.attrs?.title ?? kind.charAt(0).toUpperCase() + kind.slice(1);
-    if (title) inner.paragraph(this.paragraphLines([{ t: "Text", text: title }], { ...blankState(t), bold: true }, innerEnv, { indent: 0, align: "ragged" }, b.pos));
-    this.blocks(b.blocks, inner, innerEnv, { noIndentFirst: true });
+    this.within(nodeOf(tag), () => {
+      if (title) inner.paragraph(this.paragraphLines([{ t: "Text", text: title }], { ...blankState(t), bold: true }, innerEnv, { indent: 0, align: "ragged" }, b.pos));
+      this.blocks(b.blocks, inner, innerEnv, { noIndentFirst: true });
+    });
     const content = vpack(inner.list).box;
     const warn = kind === "warning" || kind === "caution" || kind === "danger";
     // A tcolorbox brings its own colours (colback, colframe).
     const hex = (h: string | undefined): Color | undefined => (h && /^#[0-9a-f]{6}$/i.test(h) ? ([1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255) as Color) : undefined);
     const bg: Color = hex(b.attr.attrs?.background) ?? (warn ? [0.984, 0.937, 0.914] : kind === "tip" ? [0.929, 0.965, 0.937] : t.calloutBackground);
     const accent: Color = hex(b.attr.attrs?.frame) ?? (warn ? [0.702, 0.329, 0.18] : kind === "tip" ? [0.247, 0.541, 0.333] : t.calloutRule);
-    const tag: ElementTag = { kind: "callout", pos: b.pos, id: b.attr.id, inner: { left: 0, right: env.width } };
     const frame = (part: VBox): HBox => {
       const h = part.height + pad;
       const dp = part.depth + pad;
@@ -1644,7 +1696,7 @@ export class Typesetter {
   // ---------------------------------------------------------------- contents, bibliography
 
   private toc(vb: VListBuilder, env: Env): void {
-    this.as("contents", () => this.tocLines(vb, env));
+    this.within({ role: "TOC" }, () => this.as("contents", () => this.tocLines(vb, env)));
   }
 
   private tocLines(vb: VListBuilder, env: Env): void {
@@ -1655,10 +1707,10 @@ export class Typesetter {
     for (const b of doc.blocks) if (b.t === "Heading") top = Math.min(top, b.level);
     const titleState: InlineState = { ...blankState(t, t.headingSize[0]!), bold: true, sans: t.bodySans, color: t.headingColor };
     this.vspace(vb, glue(4, 2));
-    vb.paragraph(this.paragraphLines([{ t: "Text", text: "Contents" }], titleState, env, { indent: 0, align: "ragged" }));
+    vb.paragraph(this.as("caption", () => this.paragraphLines([{ t: "Text", text: "Contents" }], titleState, env, { indent: 0, align: "ragged" })));
     vb.penalty(INF_PENALTY);
     vb.glue(8);
-    const dot = hpack([glue(0, 1, 0, FIL), ...shapeText(".", this.style(blankState(t))), glue(0, 1, 0, FIL)], { width: t.size * 0.45 }).box;
+    const dot = setStruct(hpack([glue(0, 1, 0, FIL), ...shapeText(".", this.style(blankState(t))), glue(0, 1, 0, FIL)], { width: t.size * 0.45 }).box, { role: "Artifact" });
     const entries = doc.blocks.filter(
       (b): b is Extract<Block, { t: "Heading" }> => b.t === "Heading" && b.level - top < depth && !(b.attr?.classes ?? []).includes("unlisted"),
     );
@@ -1724,6 +1776,9 @@ export class Typesetter {
 
 /** LaTeX's size switches relative to the body size (its 10pt class: \large is 12pt, \Huge 24.88pt). */
 const SIZE_FACTORS: Record<string, number> = { tiny: 0.5, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, large: 1.2, Large: 1.44, LARGE: 1.728, huge: 2.074, Huge: 2.488 };
+
+/** PDF names for the ways a list is numbered (ast.ts: List.style). */
+const LIST_NUMBERING: Record<string, StructNode["numbering"]> = { "lower-alpha": "LowerAlpha", "upper-alpha": "UpperAlpha", "lower-roman": "LowerRoman", "upper-roman": "UpperRoman" };
 
 /** Anchor at the end of the document; its page is the page count. */
 const LAST_PAGE = "tw-last-page";

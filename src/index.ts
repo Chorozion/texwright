@@ -93,6 +93,8 @@ export interface ConvertOptions {
   footer?: string;
   /** Fit wide tables, long tokens and page breaks without changing the text (LAY007 says what was done). Default on. */
   layoutRepair?: boolean;
+  /** Tag the PDF: headings, lists, tables, figures and reading order for assistive technology. Default on. */
+  tagged?: boolean;
   /** Margins and body size used where neither these options nor the document set them. */
   suggested?: { margin?: string; fontSize?: number };
 
@@ -374,6 +376,7 @@ function layoutOptions(opts: Omit<ConvertOptions, "to" | "output">): LayoutOptio
     fontSize: opts.fontSize,
     maxPages: opts.maxPages,
     layoutRepair: opts.layoutRepair,
+    tagged: opts.tagged,
     suggested: opts.suggested,
   };
 }
@@ -607,6 +610,7 @@ function pdfSetup(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to"
     footer: layout.footer,
     fontSize: layout.fontSize,
     layoutRepair: layout.layoutRepair,
+    tagged: layout.tagged,
     images: { ...base.images, embed: false },
   };
   if (layout.maxPages) pdfLayout = fitToPages(input, pdfLayout, layout.maxPages, diagnostics);

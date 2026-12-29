@@ -42,6 +42,8 @@ export interface PdfLayoutOptions {
   fontSize?: number;
   /** Fit what does not fit without changing the text (default on). */
   layoutRepair?: boolean;
+  /** Write the structure tree that assistive technology reads (default on). */
+  tagged?: boolean;
 }
 
 export interface PdfInput {
@@ -308,7 +310,7 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
   const { result, passes, stable } = best;
   if (!stable) diagnostics.add("PDF002", `Page numbers still changed after ${passes} layout passes`, undefined, { hint: "References near page breaks can flip between two pages; rewording nearby text usually settles them" });
   for (const p of result.overfull) {
-    if (p.amount > 1) place(diagnostics.add("LAY001", `Page ${p.page} is ${p.amount.toFixed(1)}pt taller than the text area`, undefined, { hint: "Something that cannot be split (a table, figure or formula) is taller than a page" }), { page: p.page, measured: { over: Math.round(p.amount * 10) / 10, side: "bottom", ...(p.amount > g.margins.bottom ? { cutOff: Math.round((p.amount - g.margins.bottom) * 10) / 10 } : {}) } });
+    if (p.amount > 1) place(diagnostics.add("LAY001", `Page ${p.page} is ${p.amount.toFixed(1)}pt taller than the text area`, undefined, { hint: "Something that cannot be split (a table, figure or formula) is taller than a page" }), { page: p.page, measured: { over: Math.round(p.amount * 10) / 10, side: "bottom", ...(p.amount > g.bottom ? { cutOff: Math.round((p.amount - g.bottom) * 10) / 10 } : {}) } });
   }
   for (const w of result.warnings) diagnostics.add("LAY001", w);
   lintLayout(result.pages, result.anchors, input.doc, g.textWidth, diagnostics);
@@ -345,7 +347,7 @@ export function typesetPdf(input: PdfInput, o: PdfLayoutOptions): PdfResult {
   const { doc, diagnostics } = input;
   const writer = createPdfWriter();
   const { pages, passes, ship, anchors } = layoutPages(input, o, writer);
-  shipout(writer, pages, ship);
+  shipout(writer, pages, { ...ship, tagged: o.tagged !== false });
   const m = doc.meta;
   writer.setInfo({
     title: m.title ? plainText(m.title) : undefined,

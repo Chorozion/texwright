@@ -13,5 +13,6 @@ export * from "./microtype.js";
 export * from "./pagebuilder.js";
 export * from "./walk.js";
 export * from "./shipout.js";
+export { nodeOf } from "./tagger.js";
 export * from "./tags.js";
 export * from "./split.js";

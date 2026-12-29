@@ -12,6 +12,7 @@
  * blend mode and soft mask (itself a form) in one ExtGState.
  */
 
+import type { StructNode } from "../layout/tags.js";
 import type { Font } from "../font/index.js";
 import { IDENTITY, type Matrix, flatColor, invert, multiply, tRange } from "../layout/paint.js";
 import { type BlendMode, type Color, type Gradient, type ImageRef, type Paint, type PathCommand, isGradient } from "../layout/types.js";
@@ -57,11 +58,15 @@ export interface PageHost {
 
 export type LinkTarget = { url: string } | { dest: string };
 
+type Artifact = "Artifact" | "Header" | "Footer";
+
 export interface PageLink {
   rect: [number, number, number, number];
   /** Percent-encoded ASCII URI, or a destination name. */
   uri?: string;
   dest?: string;
+  /** The structure element (a Link) it belongs to. */
+  owner?: StructNode;
 }
 
 interface GState {
@@ -237,6 +242,11 @@ export class PageImpl implements PdfPage {
   private lineEnds = new Map<number, { x: number; last: string }>();
   /** lineEnds as each open save() left it. */
   private endsStack: Map<number, { x: number; last: string }>[] = [];
+  /** Structure element of each marked piece of content, by its number (MCID) on this page. */
+  readonly marked: StructNode[] = [];
+  private owner: StructNode | Artifact | undefined;
+  private open: StructNode | Artifact | undefined;
+  private capturing = 0;
 
   constructor(
     private readonly host: PageHost,
@@ -244,6 +254,30 @@ export class PageImpl implements PdfPage {
     readonly width: number,
     readonly height: number,
   ) {}
+
+  // ----------------------------------------------------------- structure
+
+  belongs(to: StructNode | Artifact): void {
+    this.owner = to;
+  }
+
+  /**
+   * Before anything is drawn: ends the marked content that is open and starts the owner's, when that
+   * changed. Only outside save() and forms, so marks, text objects and saved states always nest.
+   */
+  private own(): void {
+    const { owner } = this;
+    if (owner === undefined || owner === this.open || this.stack.length || this.capturing) return;
+    this.endText();
+    if (this.open !== undefined) this.ops.push("EMC");
+    this.open = owner;
+    if (owner === "Artifact") this.ops.push("/Artifact BMC");
+    else if (typeof owner === "string") this.ops.push(`/Artifact <</Type /Pagination /Subtype /${owner}>> BDC`);
+    else {
+      this.ops.push(`/${owner.role} <</MCID ${this.marked.length}>> BDC`);
+      this.marked.push(owner);
+    }
+  }
 
   // ---------------------------------------------------------------- state
 
@@ -324,6 +358,7 @@ export class PageImpl implements PdfPage {
     if (!(tz > 0)) throw new PdfError(`glyph horizontal scale ${hscale} must be positive`);
     if (sizeW === 0) throw new PdfError(`font size ${size} is too small`);
     if (n === 0) return;
+    this.own();
     const fill = colorKey(color ?? [0, 0, 0], "glyph colour");
     const ca = opacity(alpha, "glyph opacity");
     const entry = this.host.fontEntry(font);
@@ -506,6 +541,7 @@ export class PageImpl implements PdfPage {
     const fill = style.fill && fillAlpha > 0 ? this.paintKey(style.fill, "path fill", () => pathCorners(d, 0)) : undefined;
     const stroke = style.stroke && strokeAlpha > 0 ? this.paintKey(style.stroke, "path stroke", () => pathCorners(d, lineWidth * 2)) : undefined;
     if ((!fill && !stroke) || !body) return;
+    this.own();
     this.endText();
     const gs = this.gs;
     this.setAlpha(fill ? fillAlpha : gs.ca, stroke ? strokeAlpha : gs.CA);
@@ -526,6 +562,7 @@ export class PageImpl implements PdfPage {
     this.host.checkOpen();
     const box = [x, y, width, height].map((v) => num(round4(finite(v, "rect() coordinate"))));
     const key = colorKey(fill, "rect fill");
+    this.own();
     this.endText();
     this.setAlpha(1, this.gs.CA);
     this.setFill(key);
@@ -538,6 +575,7 @@ export class PageImpl implements PdfPage {
     const ca = opacity(alpha, "image opacity");
     const entry = this.host.imageEntry(image);
     if (ca === 0) return;
+    this.own();
     this.images.add(entry);
     this.endText();
     this.setAlpha(ca, this.gs.CA);
@@ -551,6 +589,7 @@ export class PageImpl implements PdfPage {
     const ca = opacity(opts.opacity, "group opacity");
     if (opts.blend !== undefined) blendName(opts.blend);
     if (typeof draw !== "function") throw new PdfError("group() needs a function that draws its content");
+    this.own();
     const form: FormEntry = { name: this.host.formName(), bbox, content: this.capture(draw), painted: true };
     let smask: GraphicsStateDict["smask"];
     if (opts.mask) {
@@ -582,10 +621,12 @@ export class PageImpl implements PdfPage {
     this.stack = [];
     this.lineEnds = new Map();
     this.endsStack = [];
+    this.capturing++;
     try {
       draw();
       return this.content();
     } finally {
+      this.capturing--;
       this.ops = saved.ops;
       this.gs = saved.gs;
       this.stack = saved.stack;
@@ -608,6 +649,7 @@ export class PageImpl implements PdfPage {
 
   save(): void {
     this.host.checkOpen();
+    this.own();
     this.endText();
     this.ops.push("q");
     this.stack.push({ ...this.gs });
@@ -646,7 +688,7 @@ export class PageImpl implements PdfPage {
     this.ops.push(body, evenOdd ? "W* n" : "W n");
   }
 
-  link(x: number, y: number, width: number, height: number, target: LinkTarget): void {
+  link(x: number, y: number, width: number, height: number, target: LinkTarget, owner?: StructNode): void {
     this.host.checkOpen();
     const [x0, y0, w, h] = [x, y, width, height].map((v) => round4(finite(v, "link() coordinate")));
     const rect: [number, number, number, number] = [Math.min(x0, x0 + w), Math.min(y0, y0 + h), Math.max(x0, x0 + w), Math.max(y0, y0 + h)];
@@ -657,9 +699,9 @@ export class PageImpl implements PdfPage {
         this.host.warnings.push(`page ${this.index + 1}: link to ${JSON.stringify(url.slice(0, 100))} ignored (only http, https and mailto URLs are allowed)`);
         return;
       }
-      this.links.push({ rect, uri: encodeUri(url) });
+      this.links.push({ rect, uri: encodeUri(url), owner });
     } else if (target && typeof (target as { dest?: unknown }).dest === "string") {
-      this.links.push({ rect, dest: (target as { dest: string }).dest });
+      this.links.push({ rect, dest: (target as { dest: string }).dest, owner });
     } else {
       throw new PdfError("link() target must be { url } or { dest }");
     }
@@ -678,6 +720,7 @@ export class PageImpl implements PdfPage {
     this.endText();
     let out = this.ops.join("\n");
     if (this.stack.length) out += "\nQ".repeat(this.stack.length);
+    if (this.open !== undefined && !this.capturing) out += "\nEMC";
     return out;
   }
 }
