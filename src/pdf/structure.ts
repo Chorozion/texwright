@@ -95,7 +95,7 @@ export class StructureTree {
       }
       const attributes: string[] = [];
       if (node.role === "TH" || node.colspan || node.rowspan) {
-        attributes.push(`<</O /Table${node.role === "TH" ? " /Scope /Column" : ""}${node.colspan ? ` /ColSpan ${node.colspan}` : ""}${node.rowspan ? ` /RowSpan ${node.rowspan}` : ""}>>`);
+        attributes.push(`<</O /Table${node.role === "TH" ? ` /Scope /${node.scope === "row" ? "Row" : "Column"}` : ""}${node.colspan ? ` /ColSpan ${node.colspan}` : ""}${node.rowspan ? ` /RowSpan ${node.rowspan}` : ""}>>`);
       }
       if (node.numbering) attributes.push(`<</O /List /ListNumbering /${node.numbering}>>`);
       if (node.bbox) attributes.push(`<</O /Layout /BBox [${node.bbox.map(num).join(" ")}]>>`);

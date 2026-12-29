@@ -1,5 +1,6 @@
 ---
 title: Quarry Lane School
+lang: en
 subtitle: Open evening for new parents
 author: Office of the head teacher
 slides: true

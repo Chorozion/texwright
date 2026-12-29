@@ -1,5 +1,6 @@
 ---
 title: "Title of the Talk"
+lang: en
 subtitle: "One line that says what the audience gets"
 author: [Speaker Name]
 date: today

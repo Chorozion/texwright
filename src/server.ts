@@ -3,7 +3,7 @@
  * (`texwright serve`) on Node's own http module.
  *
  *   POST /v1/render   {source, to, files, brand, ...}  the document, as JSON with base64 or as raw bytes
- *   POST /v1/check | preview | outline | repair        what the command line's commands do
+ *   POST /v1/check | preview | outline | report | repair   what the command line's commands do
  *   GET  /v1/health | openapi.json | guide | schema | templates | codes
  *   POST /mcp                                          MCP over Streamable HTTP
  *
@@ -122,6 +122,10 @@ const ROUTES: Record<string, { summary: string; schema: JsonSchema }> = {
     schema: body({ ...INPUT, pages: { type: "array", items: { type: "integer", minimum: 1 }, description: "Default [1], at most 20" }, dpi: { type: "integer", minimum: 40, maximum: 200 } }),
   },
   outline: { summary: "What is where in a document", schema: body(INPUT) },
+  report: {
+    summary: "Draw the pages and judge them: pass or fail, a score, and every finding with its page and box",
+    schema: body({ ...INPUT, strictness: { type: "string", enum: ["draft", "standard", "strict"], description: "draft: no errors. standard (default): no errors, at least 80 points and nothing cut off by the page. strict: no errors and no warnings" } }),
+  },
   repair: { summary: "Apply every safe fix, render when no errors are left, and return the corrected source", schema: body({ ...INPUT, to: TO }) },
 };
 
@@ -145,6 +149,7 @@ interface Input {
   to?: OutputFormat;
   pages?: number[];
   dpi?: number;
+  strictness?: "draft" | "standard" | "strict";
 }
 
 /** A name for a file inside the request's folder, or undefined for one that could leave it or that Windows treats as a device. */
@@ -359,6 +364,12 @@ export function createHttpServer(options: ServeOptions = {}): Server {
           const r = await repairDocument((q) => runIsolated(q, timeoutMs), opts, to, output);
           const { output: written, remaining, ...rest } = r;
           return send({ ...relativePaths(rest, dir), source: readFileSync(file, "utf8"), diagnostics: shown(remaining), ...(written && existsSync(written) ? { file: file64(written) } : {}) });
+        }
+        if (op === "report") {
+          const r = await runIsolated({ op: "quality", options: { ...opts, to: "pdf", strictness: input.strictness } }, timeoutMs);
+          // The document has no name here, so the report gives none.
+          const report = r.quality && { ...relativePaths(r.quality, dir), file: undefined };
+          return send({ ok: r.quality?.pass ?? false, diagnostics: shown(r.quality ? [] : r.diagnostics), report });
         }
         const r: IsolatedResult = await runIsolated(
           op === "preview"

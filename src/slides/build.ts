@@ -11,7 +11,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Attr, type Block, type Inline, type Pos, plainText } from "../ast.js";
+import { documentTitle, type Attr, type Block, type Inline, type Pos, plainText } from "../ast.js";
 import type { Brand } from "../brand.js";
 import { closestFix } from "../fixes.js";
 import { place as placeFinding } from "../quality/findings.js";
@@ -233,7 +233,7 @@ class Builder {
     this.finish();
     const { meta } = this.ctx.doc;
     const first = this.slides[0]!;
-    const title = plainText(meta.title).trim() || (first.layout === "title" ? first.title : "");
+    const title = documentTitle(meta) || (first.layout === "title" ? first.title : "");
     const author = (meta.author ?? []).map((a) => plainText(a).trim()).filter(Boolean).join(", ");
     return {
       width: this.W,

@@ -9,7 +9,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type Inline, type Pos, type TableCell } from "../ast.js";
+import { type Block, type Inline, type Pos, type TableCell, headedByRow } from "../ast.js";
 import { type LineBreakResult, VListBuilder, breakParagraph, glue, hpack, kern, nodeOf, setStruct, tagBox, vpack } from "../layout/index.js";
 import type { ElementTag, StructNode } from "../layout/tags.js";
 import type { HBox, HNode, Rule, VBox, VNode } from "../layout/types.js";
@@ -195,12 +195,13 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
     }
     return best!;
   };
+  const side = headedByRow(b);
   const cellBox = (c: TableCell, head: boolean, col: number, row: StructNode): { box: HBox; lastDepth: number } => {
     const span = c.colspan ?? 1;
     const w = widths.slice(col, col + span).reduce((a, x) => a + x, 0) + 2 * pad * (span - 1);
     const align = c.align ?? b.align[col] ?? null;
     const list = content(c.content, state(head, size));
-    const tag: ElementTag = { kind: "cell", pos: cellPos(c, b.pos), inner: { left: 0, right: w }, up: row, head, ...(span > 1 ? { colspan: span } : {}), ...((c.rowspan ?? 1) > 1 ? { rowspan: c.rowspan } : {}) };
+    const tag: ElementTag = { kind: "cell", pos: cellPos(c, b.pos), inner: { left: 0, right: w }, up: row, head, ...(side && col === 0 ? { side } : {}), ...(span > 1 ? { colspan: span } : {}), ...((c.rowspan ?? 1) > 1 ? { rowspan: c.rowspan } : {}) };
     if (hpack([...list]).box.width <= w + 0.01) {
       const left = align === "right" || align === "center" ? [glue(0, 1, 0, 1)] : [];
       const right = align === "left" || align === null || align === "center" ? [glue(0, 1, 0, 1)] : [];

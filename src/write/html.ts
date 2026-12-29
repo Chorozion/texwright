@@ -7,7 +7,7 @@
 
 import { highlight } from "../util/highlight.js";
 import { HtmlSanitizer } from "../util/sanitize.js";
-import { type Block, type Document, type Inline, type TableCell, hasQedHere, listLabel, plainText } from "../ast.js";
+import { documentTitle, type Block, type Document, type Inline, type TableCell, hasQedHere, listLabel, plainText } from "../ast.js";
 import type { BibItem } from "../cite/index.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { mathml } from "../math/index.js";
@@ -125,7 +125,7 @@ export class HtmlWriter {
     const themeName = themeCss(this.opts.theme) ? this.opts.theme : "article";
     const brandCss = documentFontCss(meta.extra, this.opts.images, this.ctx.diagnostics, themeName !== "article");
     const css = [bundledFontCss([...families]), theme, diagramCss, this.opts.brand ? brandStyle(this.opts.brand, themeName !== "article") : "", brandCss, ...this.opts.extraCss].join("\n");
-    const title = plainText(meta.title) || "Document";
+    const title = documentTitle(meta) || "Document";
     const lang = meta.lang ?? "en";
     const author = (meta.author ?? []).map((a) => plainText(a)).join(", ");
     return [

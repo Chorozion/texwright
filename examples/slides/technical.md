@@ -1,5 +1,6 @@
 ---
 title: Tidewatch
+lang: en
 subtitle: A streaming detector for sensor drift
 author: Lena Varga
 slides: true

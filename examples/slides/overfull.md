@@ -1,5 +1,6 @@
 ---
 title: "Everything at once: the annual operating review of the Brightwater Cooperative, its nine regional depots, the river fleet and the shared workshop, with every appendix the auditors asked for in the spring"
+lang: en
 slides: true
 ---
 

@@ -1,6 +1,6 @@
 # Writing documents for texwright
 
-texwright turns Markdown, LaTeX or a JSON document tree into PDF or HTML with its own TeX-style engine: equations, figures, tables, sections and theorems are numbered, references and citations are resolved, and footnotes go to the foot of their page. No TeX installation or browser is involved. This guide is for anyone writing documents for it, people and AI agents alike.
+texwright turns Markdown, LaTeX or a JSON document tree into PDF, Word, PowerPoint or HTML with its own TeX-style engine: equations, figures, tables, sections and theorems are numbered, references and citations are resolved, and footnotes go to the foot of their page. No TeX installation or browser is involved. This guide is for anyone writing documents for it, people and AI agents alike.
 
 ## The loop
 
@@ -8,7 +8,7 @@ texwright turns Markdown, LaTeX or a JSON document tree into PDF or HTML with it
 2. Run `texwright check doc.md --diagnostics compact` (or the `check_document` MCP tool with `compact: true`). It runs every stage except page layout, in milliseconds, and prints one line per problem: `doc.md:3:5 E REF001 Reference to undefined label "sec:intr" | Did you mean "sec:intro"? | fix "sec:intr" -> "sec:intro" safe`. `--diagnostics json` gives the same as objects.
 3. Many problems carry a fix: replace `old` with `new` at or after that line and column, which is exactly an edit. Fixes marked `safe` (unambiguous typos in labels, citation keys, math commands, image names) can be applied in one go: `texwright check doc.md --fix` (or `fix_document`). Fix the rest by hand and check again.
 4. When `ok` is true, render: `texwright doc.md -o doc.pdf` (or `render_document`). The result says which page each heading, figure and table landed on.
-5. Look at it: `texwright preview doc.md --page 2` writes `doc-p2.png` (or `preview_page`, which returns the images). Check what diagnostics cannot: a table that is too wide, a figure on the wrong page, text that runs together.
+5. Look at it: `texwright preview doc.md --page 2` writes `doc-p2.png` (or `preview_page`, which returns the images). `texwright report doc.md` (or `quality_report`) does the first look for you. Check what neither can: whether the figure shows the right thing, and whether the text says what was asked.
 
 In a long document, `texwright outline doc.md` (or `outline_document`) lists headings, figures, tables, equations, theorems and listings with their numbers, labels, source lines and how often each is referenced, plus every cited key: read that instead of the whole file to find where to edit, or to spot a figure nobody references.
 
@@ -18,7 +18,7 @@ Errors stop a clean build; warnings don't (unless `--strict`). A render with err
 
 `texwright watch doc.md -o doc.pdf` keeps one process warm and renders again whenever the document or any file it uses changes; an edit redoes only the layout it touched, so a save reaches the PDF in about a tenth of a second. `texwright repair doc.md` (or `repair_document`) is the loop above in one call: it applies safe fixes until none is left, renders when the document is clean, and returns a short report of what it fixed, what is left with each fix, and where things landed. Prefer it when you would otherwise call check, fix and render in turn.
 
-`texwright report doc.md` (or `quality_report`) lays out and draws the pages and answers with a score and every problem's page, box and line; add `--json` for the full report. Exit code 0 means it passes at `--strictness draft|standard|strict`. The layout repairs wide tables, long tokens and stranded headings by itself and says so as LAY007; `layout-repair: false` in the front matter turns that off.
+`texwright report doc.md` (or `quality_report`) lays out and draws the pages and answers with a score and every problem's page, box and line; add `--json` for the full report. Exit code 0 means it passes at `--strictness draft|standard|strict`. The layout repairs wide tables, long tokens and stranded headings by itself and says so as LAY007; `layout-repair: false` in the front matter turns that off. For a document that prints no title, such as a letter, `pagetitle: "Letter to Acme"` gives the file one for tabs and screen readers. A table whose names go down the side (To, From, Date) needs no header row when each of them is bold.
 
 A render also reports what a reader would notice: LAY004 (a float placed more than two pages after its first reference), LAY005 (a widow or orphan, info), LAY006 (a table, image or display wider than the column), A11Y001 (an image with neither alt text nor caption), A11Y002 (text contrast below 4.5:1) and MD002 (a `$` that never closes). Justified text uses microtype's protrusion and expansion by default; `microtype: false` turns them off.
 
@@ -29,6 +29,7 @@ A render also reports what a reader would notice: LAY004 (a float placed more th
 title: Heat flow in thin plates
 author: [Ada Lovelace, Alan Turing]
 date: today
+lang: en                       # screen readers pick their voice by it
 abstract: |
   One paragraph of abstract. Markdown and $math$ work here.
 bibliography: refs.bib

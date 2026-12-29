@@ -17,7 +17,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type Document, type Inline, childBlocks, plainText } from "../ast.js";
+import { documentTitle, type Block, type Document, type Inline, childBlocks, plainText } from "../ast.js";
 import { allInlines } from "../transform/numbering.js";
 import type { Severity } from "../diagnostics.js";
 import type { Finding } from "./findings.js";
@@ -221,7 +221,7 @@ function measure(r: ReportInput): Record<SectionName, Record<string, number | st
   const smallestOf = (kind: string) => Math.min(...r.elements.filter((e) => e.kind === kind && e.size).map((e) => e.size!));
   const cell = smallestOf("cell");
   const filled = r.visual?.pages ?? [];
-  const title = !!plainText(doc.meta.title).trim();
+  const title = !!documentTitle(doc.meta);
   const count = (code: RegExp) => r.findings.filter((f) => code.test(f.code)).length;
   return {
     structure: { headings: B("Heading"), deepestLevel: deepest, words, title, contents: !!doc.meta.toc },

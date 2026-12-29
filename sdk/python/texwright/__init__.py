@@ -116,6 +116,8 @@ class Result:
     fixed: List[Fix] = field(default_factory=list)
     #: `outline`: what is where.
     outline: Optional[Dict[str, Any]] = field(default=None, repr=False)
+    #: `report`: score, pass, and every finding with its page and box.
+    report: Optional[Dict[str, Any]] = field(default=None, repr=False)
 
     @property
     def errors(self) -> List[Diagnostic]:
@@ -217,6 +219,11 @@ class Texwright:
     def outline(self, source: str, *, files: Optional[Mapping[str, FileContent]] = None, **options: Any) -> Result:
         """Headings, figures, tables, equations and citations in order, in `.outline`."""
         return self._document("outline", source, files, options)
+
+    def report(self, source: str, strictness: str = "standard", *, files: Optional[Mapping[str, FileContent]] = None, **options: Any) -> Result:
+        """Draw the pages and judge them: `.ok` when they pass, and `.report` with the score and each finding.
+        `strictness` is draft, standard or strict."""
+        return self._document("report", source, files, {"strictness": strictness, **options})
 
     def template(self, kind: str) -> str:
         """The source of a starter document (memo, report, slides, ...)."""
@@ -325,6 +332,7 @@ class Texwright:
             source=r.get("source"),
             fixed=[_fix(f) for f in r.get("fixed", [])],
             outline=r.get("outline"),
+            report=r.get("report"),
         )
 
     def _request(self, method: str, path: str, body: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:

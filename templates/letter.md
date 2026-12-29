@@ -1,4 +1,6 @@
 ---
+pagetitle: "Letter: Subject"
+lang: en
 theme: modern
 max-pages: 1
 page-numbers: none

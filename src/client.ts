@@ -13,6 +13,7 @@
 import type { Diagnostic, Fix } from "./diagnostics.js";
 import type { OutputFormat, Placement } from "./index.js";
 import type { Outline } from "./outline.js";
+import type { QualityReport, Strictness } from "./quality/report.js";
 
 export interface ClientOptions {
   /** Default http://127.0.0.1:8787. */
@@ -163,6 +164,11 @@ export class Texwright {
   /** Headings, figures, tables, equations and citations, in order. */
   async outline(source: string, options: DocumentOptions = {}): Promise<CheckResult & { outline?: Outline }> {
     return (await this.post("outline", toBody(source, options))) as unknown as CheckResult & { outline?: Outline };
+  }
+
+  /** Draws the pages and judges them: `ok` when they pass, and `report` with the score and each finding. */
+  async report(source: string, options: DocumentOptions & { strictness?: Strictness } = {}): Promise<CheckResult & { report?: QualityReport }> {
+    return (await this.post("report", toBody(source, options))) as unknown as CheckResult & { report?: QualityReport };
   }
 
   /** A starter document: its source, and the files it uses. */

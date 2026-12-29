@@ -48,6 +48,8 @@ export interface ElementTag {
   head?: boolean;
   colspan?: number;
   rowspan?: number;
+  /** This cell names its row: a table with its headings down the side. */
+  side?: boolean;
 }
 
 /** An element of a tagged PDF's structure tree. The first thing drawn in it gives it its place. */
@@ -61,6 +63,8 @@ export interface StructNode {
   id?: string;
   colspan?: number;
   rowspan?: number;
+  /** What a TH names; its column unless this says its row. */
+  scope?: "row";
   /** For a list: how its items are labeled. */
   numbering?: "Decimal" | "Disc" | "LowerAlpha" | "UpperAlpha" | "LowerRoman" | "UpperRoman" | "None";
   /** For a figure: where it is, in points from the page's bottom-left. */

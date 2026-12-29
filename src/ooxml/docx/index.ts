@@ -9,7 +9,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { plainText } from "../../ast.js";
+import { documentTitle, plainText } from "../../ast.js";
 import { type Brand, brandRgb } from "../../brand.js";
 import type { LayoutOptions } from "../../layoutopts.js";
 import { contrast } from "../../lint.js";
@@ -118,7 +118,7 @@ export function writeDocx(ctx: WriteContext, o: DocxOptions): Uint8Array {
   parts.unshift({ name: "document.xml", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml", xml: root("document", `${background}<w:body>${body}${section}</w:body>`), rels });
 
   const props: Properties = {
-    title: plainText(meta.title).trim() || undefined,
+    title: documentTitle(meta) || undefined,
     subject: plainText(meta.subtitle).trim() || undefined,
     creator: (meta.author ?? []).map((a) => plainText(a).trim()).filter(Boolean).join("; ") || undefined,
     keywords: meta.keywords?.join(", ") || undefined,

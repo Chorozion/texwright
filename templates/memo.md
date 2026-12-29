@@ -1,5 +1,6 @@
 ---
 title: "Memo: Subject"
+lang: en
 theme: modern
 max-pages: 2
 page-numbers: right

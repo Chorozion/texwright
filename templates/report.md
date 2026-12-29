@@ -1,5 +1,6 @@
 ---
 title: "Report Title"
+lang: en
 subtitle: "What the report covers"
 author:
   - name: Your Name

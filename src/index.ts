@@ -391,6 +391,10 @@ function applyMetaOverrides(doc: Document, meta: ConvertOptions["meta"], diagnos
         if (value === "numeric" || value === "author-year") m.citationStyle = value;
         else bad(key, 'must be "numeric" or "author-year"');
         break;
+      case "pageTitle":
+        if (typeof value === "string") m.pageTitle = value;
+        else bad(key, "must be text");
+        break;
       case "lang":
         if (typeof value === "string") m.lang = value;
         else bad(key, "must be a language tag such as en");

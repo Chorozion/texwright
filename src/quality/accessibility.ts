@@ -3,7 +3,7 @@
  *
  *   A11Y003  a heading level skipped (a third-level heading straight after a first-level one)
  *   A11Y004  no title, or no language
- *   A11Y005  a table without a header row
+ *   A11Y005  a table without a header row, or bold names down its side
  *   A11Y006  a link whose text does not say where it goes ("here"), or that is a long bare address (a note)
  *   A11Y007  an empty heading
  *   A11Y008  text that refers to things by color alone, or table cells that differ only in color
@@ -19,7 +19,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type Document, type Inline, type Pos, blockInlines, childBlocks, plainText } from "../ast.js";
+import { documentTitle, type Block, type Document, type Inline, type Pos, blockInlines, childBlocks, headedByRow, plainText } from "../ast.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { place } from "./findings.js";
 import type { Inspection } from "./inspect.js";
@@ -37,10 +37,10 @@ const BY_COLOR = new RegExp(
 
 export function checkAccessibility(doc: Document, diagnostics: Diagnostics, inspection?: Inspection): void {
   const file = firstPos(doc.blocks)?.file;
-  if (!plainText(doc.meta.title).trim()) {
+  if (!documentTitle(doc.meta)) {
     const h1 = doc.blocks.find((b): b is Extract<Block, { t: "Heading" }> => b.t === "Heading");
     diagnostics.add("A11Y004", "The document has no title", file ? { file } : undefined, {
-      hint: `Screen readers announce the title and tabs show it: add title: ${h1 ? JSON.stringify(plainText(h1.content).trim()) : '"..."'} to the front matter (\\title in LaTeX)`,
+      hint: `Screen readers announce the title and tabs show it: add title: ${h1 ? JSON.stringify(plainText(h1.content).trim()) : '"..."'} to the front matter (\\title in LaTeX), or pagetitle: to give it one without printing it`,
     });
   }
   if (!doc.meta.lang?.trim()) {
@@ -89,7 +89,7 @@ export function checkAccessibility(doc: Document, diagnostics: Diagnostics, insp
       }
       if (b.t === "Table") {
         const empty = b.head.every((r) => r.every((c) => !plainText(c.content).trim() && !c.content.some((x) => x.t === "Math" || x.t === "Image")));
-        if (empty && b.body.length > 1) diagnostics.add("A11Y005", `A table of ${b.body.length} rows has no header row`, pos, { hint: "Name the columns in a first row above the dashes (| Name | Date |); a screen reader reads the name with each cell" });
+        if (empty && b.body.length > 1 && !headedByRow(b)) diagnostics.add("A11Y005", `A table of ${b.body.length} rows has no header row`, pos, { hint: "Name the columns in a first row above the dashes (| Name | Date |), or make the first cell of each row bold when the names go down the side; a screen reader reads the name with each cell" });
         const same = colorOnlyCells(b);
         if (same) diagnostics.add("A11Y008", `Table cells that all read "${same}" differ only in color`, pos, { hint: "Write the state in the cell as well (yes, no, late)" });
       }

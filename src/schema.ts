@@ -280,6 +280,7 @@ const META: JsonSchema = {
     date: inlines(),
     abstract: blocks(),
     keywords: strings,
+    pageTitle: str("Title for file properties, tabs and screen readers, without printing it"),
     lang: str('Language tag, e.g. "en-GB"'),
     bibliography: { ...strings, description: "Bibliography files (BibTeX .bib or CSL-JSON), relative to the document" },
     citationStyle: { type: "string", enum: ["numeric", "author-year"] },

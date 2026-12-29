@@ -46,6 +46,7 @@ describe("JavaScript client", () => {
     assert.equal(p.pageCount, 1);
     assert.equal(Buffer.from(p.pages[0]!.png.subarray(1, 4)).toString(), "PNG");
     assert.ok((await tw.outline("# One")).outline);
+    assert.equal((await tw.report("# One\n\nSee @fig:none.")).report!.pass, false);
     assert.match((await tw.template("memo")).source, /^---/);
   });
 

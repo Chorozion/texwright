@@ -1,5 +1,6 @@
 ---
 title: Heat Flow in a Thin Rod
+lang: en
 subtitle: A texwright showcase
 author: [Ada Lovelace, Joseph Fourier]
 date: today

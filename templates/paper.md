@@ -1,5 +1,6 @@
 ---
 title: "Title of the Paper"
+lang: en
 author:
   - name: First Author
     affiliation: Institution
