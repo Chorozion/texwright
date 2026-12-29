@@ -14,7 +14,7 @@ import { languageName, tokenize } from "../../util/highlight.js";
 import type { ImagePolicy } from "../../write/assets.js";
 import type { WriteContext } from "../../write/html.js";
 import { el } from "../xml.js";
-import { type Fmt, InlineWriter, startsRtl } from "./inline.js";
+import { type Fmt, InlineWriter, PAGE_NUMBERS, startsRtl } from "./inline.js";
 import type { Picture } from "./images.js";
 import { extent, shareWidths, textWidth } from "./measure.js";
 import type { HeadingPlan, ListNumbering } from "./numbering.js";
@@ -402,7 +402,7 @@ export class DocxWriter extends InlineWriter {
   private toc(): string {
     const depth = this.ctx.doc.meta.tocDepth ?? 3;
     if (![...this.listed].some((b) => b.t === "Heading" && b.level - this.top < depth)) return "";
-    this.tell("The contents show page numbers once Word has laid out the pages: press Ctrl+A, then F9", undefined, undefined, "info");
+    this.tell(PAGE_NUMBERS, undefined, undefined, "info");
     const env: Env = { left: 0, right: 0, width: this.page.width, list: 0 };
     const head = this.para(this.run("Contents", { bounds: this.fmt(env).bounds }), { style: "TOCHeading" }, env);
     this.afterHeading = true;
@@ -926,8 +926,9 @@ export class DocxWriter extends InlineWriter {
     const out: ReturnType<DocxWriter["furniture"]> = {};
     const saved = this.rels;
     if (o.logo || o.header) {
+      // As on a PDF page: the logo at the right, the text then at the left.
       this.rels = new Rels();
-      const xml = line("Header", (o.logo ? this.logo(o.logo, o.logo.alt) : "") + (o.header ? tab + tab + text(o.header) : ""));
+      const xml = line("Header", o.logo ? (o.header ? text(o.header) : "") + tab + tab + this.logo(o.logo, o.logo.alt) : tab + tab + text(o.header!));
       out.header = { xml, rels: this.rels };
     }
     if (o.footer || o.pageNumbers !== "none") {

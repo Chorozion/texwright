@@ -9,7 +9,8 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { inflateRawSync } from "node:zlib";
+import { resolvePart } from "../src/ooxml/package.js";
+import { ZipReader } from "../src/ooxml/unzip.js";
 
 export interface Xml {
   name: string;
@@ -19,48 +20,10 @@ export interface Xml {
 
 export const isXml = (n: Xml | string): n is Xml => typeof n !== "string";
 
-// ------------------------------------------------------------------ ZIP
-
-function crc(data: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const b of data) {
-    c ^= b;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-/** The files of an archive, in order. Throws on anything a strict reader would refuse. */
-export function readZip(bytes: Uint8Array, checkCrc = true): Map<string, Buffer> {
-  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const end = b.length - 22;
-  if (end < 0 || b.readUInt32LE(end) !== 0x06054b50) throw new Error("no end of central directory");
-  const count = b.readUInt16LE(end + 10);
-  let at = b.readUInt32LE(end + 16);
-  if (at + b.readUInt32LE(end + 12) !== end) throw new Error("the central directory is not where the end record says");
-  const out = new Map<string, Buffer>();
-  let expected = 0;
-  for (let k = 0; k < count; k++) {
-    if (b.readUInt32LE(at) !== 0x02014b50) throw new Error("bad central directory entry");
-    const [method, sum, packed, size, nameLen, extra, comment, local] = [b.readUInt16LE(at + 10), b.readUInt32LE(at + 16), b.readUInt32LE(at + 20), b.readUInt32LE(at + 24), b.readUInt16LE(at + 28), b.readUInt16LE(at + 30), b.readUInt16LE(at + 32), b.readUInt32LE(at + 42)];
-    const name = b.toString("utf8", at + 46, at + 46 + nameLen);
-    if (local !== expected || b.readUInt32LE(local) !== 0x04034b50) throw new Error(`${name}: local header is not at ${local}`);
-    for (const [c, l, what] of [[8, 6, 2], [10, 8, 2], [16, 14, 4], [20, 18, 4], [24, 22, 4], [28, 26, 2]] as const) {
-      const read = (p: number) => (what === 2 ? b.readUInt16LE(p) : b.readUInt32LE(p));
-      if (read(at + c) !== read(local + l)) throw new Error(`${name}: local and central headers differ`);
-    }
-    const start = local + 30 + nameLen + b.readUInt16LE(local + 28);
-    const raw = b.subarray(start, start + packed);
-    const data = method === 8 ? inflateRawSync(raw) : Buffer.from(raw);
-    if (method !== 0 && method !== 8) throw new Error(`${name}: method ${method}`);
-    if (data.length !== size) throw new Error(`${name}: ${data.length} bytes, not ${size}`);
-    if (checkCrc && crc(data) !== sum) throw new Error(`${name}: wrong checksum`);
-    if (out.has(name)) throw new Error(`${name}: twice in the archive`);
-    out.set(name, data);
-    expected = start + packed;
-    at += 46 + nameLen + extra + comment;
-  }
-  return out;
+/** The files of an archive by lower-case name (Office compares part names without case). Throws when one is damaged. */
+export function readZip(bytes: Uint8Array): Map<string, Buffer> {
+  const zip = new ZipReader(bytes);
+  return new Map(zip.names().map((n) => [n, Buffer.from(zip.read(n)!)]));
 }
 
 // ------------------------------------------------------------------ XML
@@ -447,8 +410,16 @@ function checkElement(n: Xml, where: string, problems: string[]): void {
   for (const a of Object.keys(rules ?? {})) if (a.endsWith("!") && n.attrs[a.slice(0, -1)] === undefined) say(`<${n.name}> without ${a.slice(0, -1)}`);
 }
 
+/** Problems of an element and everything in it, against the schema tables alone. */
+export function checkElements(root: Xml, where = "xml"): string[] {
+  const problems: string[] = [];
+  for (const n of walk(root)) if (!/^(asvg|a14|c):/.test(n.name)) checkElement(n, where, problems);
+  return problems;
+}
+
 // ------------------------------------------------------------------ whole package
 
+const CONTENT_TYPES = "[Content_Types].xml";
 const REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const W_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
 const TYPES: Record<string, string> = { officeDocument: `${W_TYPE}document.main+xml`, styles: `${W_TYPE}styles+xml`, settings: `${W_TYPE}settings+xml`, numbering: `${W_TYPE}numbering+xml`, footnotes: `${W_TYPE}footnotes+xml`, header: `${W_TYPE}header+xml`, footer: `${W_TYPE}footer+xml`, fontTable: `${W_TYPE}fontTable+xml`, theme: "application/vnd.openxmlformats-officedocument.theme+xml" };
@@ -469,7 +440,7 @@ export function checkDocx(bytes: Uint8Array): Checked {
     return { problems: [`ZIP: ${(e as Error).message}`], files: new Map(), xml };
   }
   const say = (m: string) => problems.push(m);
-  if ([...files.keys()][0] !== "[Content_Types].xml") say("[Content_Types].xml is not the first entry");
+  if (Buffer.from(bytes.buffer, bytes.byteOffset + 30, 19).toString("latin1") !== CONTENT_TYPES) say(`${CONTENT_TYPES} is not the first entry`);
   for (const [name, data] of files) {
     if (!/\.(xml|rels|svg)$/.test(name)) continue;
     try {
@@ -481,13 +452,15 @@ export function checkDocx(bytes: Uint8Array): Checked {
   }
   if (problems.length) return { problems, files, xml };
 
+  if (!xml.has(CONTENT_TYPES.toLowerCase())) return { problems: [`no ${CONTENT_TYPES}`], files, xml };
+
   // Content types: every part has one, every override has its part.
-  const types = xml.get("[Content_Types].xml")!;
+  const types = xml.get(CONTENT_TYPES.toLowerCase())!;
   const defaults = new Map(childrenOf(types, "Default").map((d) => [d.attrs.Extension!.toLowerCase(), d.attrs.ContentType!]));
-  const overrides = new Map(childrenOf(types, "Override").map((d) => [d.attrs.PartName!, d.attrs.ContentType!]));
+  const overrides = new Map(childrenOf(types, "Override").map((d) => [d.attrs.PartName!.toLowerCase(), d.attrs.ContentType!]));
   if (defaults.size !== childrenOf(types, "Default").length || overrides.size !== childrenOf(types, "Override").length) say("a content type given twice");
   const typeOf = (part: string) => overrides.get(`/${part}`) ?? defaults.get(part.split(".").pop()!.toLowerCase());
-  for (const name of files.keys()) if (name !== "[Content_Types].xml" && !typeOf(name)) say(`${name} has no content type`);
+  for (const name of files.keys()) if (name !== CONTENT_TYPES.toLowerCase() && !typeOf(name)) say(`${name} has no content type`);
   for (const p of overrides.keys()) if (!files.has(p.slice(1))) say(`content type for ${p}, which is not in the package`);
   const magic: Record<string, (b: Buffer) => boolean> = { png: (b) => b.readUInt32BE(0) === 0x89504e47, jpeg: (b) => b.readUInt16BE(0) === 0xffd8, gif: (b) => b.toString("latin1", 0, 3) === "GIF", bmp: (b) => b.toString("latin1", 0, 2) === "BM", svg: (b) => b.toString("utf8").includes("<svg") };
   for (const [name, data] of files) {
@@ -516,7 +489,7 @@ export function checkDocx(bytes: Uint8Array): Checked {
         if (/[\s\\<>"{}|^`]/.test(target) || target.length > 2083 || /^[a-z][a-z0-9+.-]*:/i.test(target) !== /^(https?|mailto):/i.test(target)) say(`${part}: bad hyperlink ${target.slice(0, 100)}`);
         continue;
       }
-      const path = target.startsWith("/") ? target.slice(1) : new URL(target, `http://x/${part}`).pathname.slice(1);
+      const path = resolvePart(part, target).toLowerCase();
       if (!files.has(path)) say(`${part}: ${r.attrs.Id} points at ${path}, which is not in the package`);
       else if (TYPES[kind] && typeOf(path) !== TYPES[kind]) say(`${path} is a ${kind} with content type ${typeOf(path)}`);
       else if (kind === "image" && !typeOf(path)?.startsWith("image/")) say(`${path} is an image with content type ${typeOf(path)}`);
@@ -549,11 +522,11 @@ export function checkDocx(bytes: Uint8Array): Checked {
   relsOf("");
   const document = xml.get("word/document.xml");
   if (!document || !reached.has("word/document.xml")) return { problems: [...problems, "no document part"], files, xml };
-  for (const name of files.keys()) if (!name.endsWith(".rels") && name !== "[Content_Types].xml" && !reached.has(name)) say(`${name} is not reached by any relationship`);
+  for (const name of files.keys()) if (!name.endsWith(".rels") && name !== CONTENT_TYPES.toLowerCase() && !reached.has(name)) say(`${name} is not reached by any relationship`);
 
   // Every element of the Word parts against the schema tables.
   const words = [...xml].filter(([name]) => /^word\/(?!theme|charts|embeddings)[^/]+\.xml$/.test(name));
-  for (const [name, r] of words) for (const n of walk(r)) if (!/^(asvg|a14|c):/.test(n.name)) checkElement(n, name, problems);
+  for (const [name, r] of words) problems.push(...checkElements(r, name));
 
   // What refers to what.
   const styles = new Map<string, Xml>();
@@ -700,4 +673,135 @@ function checkTable(t: Xml, where: string, say: (m: string) => void): void {
     if (head && headEnded) say(`${where}: a header row after a body row`);
     headEnded ||= !head;
   });
+}
+
+// ------------------------------------------------------------------ what Word would compute
+
+const LETTERS = (n: number): string => (n < 1 ? "" : String.fromCharCode(65 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1));
+
+function roman(n: number): string {
+  let out = "";
+  for (const [v, s] of [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]] as const) for (; n >= v; n -= v) out += s;
+  return out;
+}
+
+/**
+ * Counts as Word does when all fields are updated (numbered paragraphs, SEQ, STYLEREF, REF), and
+ * compares with the results stored in the file. Returns each difference: an empty list means the
+ * numbers shown are the ones Word will show after "update all fields". Also the headings, with the
+ * numbers Word gives them, and all the labels it prints before paragraphs.
+ */
+export function checkFieldResults(c: Checked): { problems: string[]; headings: { number: string; text: string }[]; labels: string[] } {
+  const problems: string[] = [];
+  const all: string[] = [];
+  const outline: { number: string; text: string }[] = [];
+  const styles = new Map(childrenOf(c.xml.get("word/styles.xml"), "w:style").map((s) => [s.attrs["w:styleId"]!, s]));
+  const numbering = c.xml.get("word/numbering.xml");
+  const abstracts = new Map(childrenOf(numbering, "w:abstractNum").map((a) => [a.attrs["w:abstractNumId"]!, a]));
+  const nums = new Map(childrenOf(numbering, "w:num").map((n) => [n.attrs["w:numId"]!, n]));
+  const val = (n: Xml | undefined, name: string) => child(n, name)?.attrs["w:val"];
+  const counters = new Map<string, number[]>();
+  const started = new Set<string>();
+
+  /** The number Word prints before a paragraph, and the paragraph's built-in heading level. */
+  const numberOf = (p: Xml): { label: string; heading: number; title: boolean } => {
+    const pPr = child(p, "w:pPr");
+    const id = val(pPr, "w:pStyle");
+    const name = val(styles.get(id ?? ""), "w:name") ?? "";
+    const heading = Number(/^heading (\d)$/.exec(name)?.[1] ?? 0);
+    const title = /^heading \d/i.test(name);
+    const chain = [pPr];
+    for (let x = styles.get(id ?? ""), k = 0; x && k < 12; x = styles.get(val(x, "w:basedOn") ?? ""), k++) chain.push(child(x, "w:pPr"));
+    const numbers = chain.map((x) => child(x, "w:numPr"));
+    const num = numbers.map((x) => val(x, "w:numId")).find((x) => x !== undefined);
+    const level = numbers.map((x) => val(x, "w:ilvl")).find((x) => x !== undefined);
+    if (!num || num === "0") return { label: "", heading, title };
+    const n = nums.get(num)!;
+    const abstract = val(n, "w:abstractNumId")!;
+    const at = Number(level ?? 0);
+    const levels = childrenOf(abstracts.get(abstract), "w:lvl");
+    const count = counters.get(abstract) ?? new Array<number>(9).fill(0);
+    counters.set(abstract, count);
+    if (!started.has(num)) {
+      started.add(num);
+      for (const o of childrenOf(n, "w:lvlOverride")) count[Number(o.attrs["w:ilvl"])] = Number(val(o, "w:startOverride")) - 1;
+    }
+    for (let k = 0; k < at; k++) if (!count[k] && child(levels[k], "w:numFmt")?.attrs["w:val"] !== "none") count[k] = Number(val(levels[k], "w:start"));
+    count[at]!++;
+    count.fill(0, at + 1);
+    const label = (val(levels[at], "w:lvlText") ?? "").replace(/%(\d)/g, (_, d: string) => {
+      const v = count[Number(d) - 1]!;
+      const format = val(levels[Number(d) - 1], "w:numFmt") ?? "";
+      const text = format.endsWith("Letter") ? LETTERS(v) : format.endsWith("Roman") ? roman(v) : String(v);
+      return format.startsWith("lower") ? text.toLowerCase() : text;
+    });
+    all.push(label);
+    return { label, heading, title };
+  };
+
+  const seq = new Map<string, number>();
+  const seqAt = new Map<string, number[]>();
+  const headings = new Array<number>(10).fill(0);
+  const labels = new Array<string>(10).fill("");
+  const bookmarks = new Map<string, { text: string; label: string }>();
+  const refs: { where: string; code: string; shown: string }[] = [];
+  for (const part of ["word/document.xml", "word/footnotes.xml"]) {
+    const root = c.xml.get(part);
+    if (!root) continue;
+    for (const p of walk(root)) {
+      if (p.name !== "w:p") continue;
+      const { label, heading, title } = numberOf(p);
+      if (title) outline.push({ number: label, text: childrenOf(p).filter((k) => k.name !== "w:pPr").map(textOfXml).join("") });
+      if (heading) {
+        headings[heading]!++;
+        labels[heading] = label.replace(/\.+$/, "");
+      }
+      const fields: { code: string; shown: string }[] = [];
+      const open = new Map<string, { name: string; text: string }>();
+      const visit = (n: Xml) => {
+        if (n.name === "w:bookmarkStart") open.set(n.attrs["w:id"]!, { name: n.attrs["w:name"]!, text: "" });
+        else if (n.name === "w:bookmarkEnd") {
+          const b = open.get(n.attrs["w:id"]!);
+          open.delete(n.attrs["w:id"]!);
+          if (b) bookmarks.set(b.name, { text: b.text, label });
+        } else if (n.name === "w:instrText") {
+          const f = fields[fields.length - 1];
+          if (f) f.code += textOfXml(n);
+        } else if (n.name === "w:t") {
+          const t = textOfXml(n);
+          for (const f of fields) f.shown += t;
+          for (const b of open.values()) b.text += t;
+        } else if (n.name === "w:fldChar") {
+          if (n.attrs["w:fldCharType"] === "begin") fields.push({ code: "", shown: "" });
+          else if (n.attrs["w:fldCharType"] === "end") {
+            const f = fields.pop();
+            if (f) done(f.code.trim(), f.shown);
+          }
+        } else if (n.name !== "w:p" || n === p) for (const k of childrenOf(n)) if (k.name !== "w:p") visit(k);
+      };
+      const done = (code: string, shown: string) => {
+        const [kind, name] = code.split(/\s+/);
+        if (kind === "SEQ") {
+          const reset = /\\r (\d+)/.exec(code);
+          const level = Number(/\\s (\d)/.exec(code)?.[1] ?? 0);
+          const seen = seqAt.get(name!) ?? [];
+          let v = (seq.get(name!) ?? 0) + 1;
+          if (level && (seen[level] ?? 0) !== headings[level]) v = 1;
+          if (reset) v = Number(reset[1]);
+          seq.set(name!, v);
+          seqAt.set(name!, [...headings]);
+          if (String(v) !== shown) problems.push(`${code}: ${shown} in the file, ${v} by Word`);
+        } else if (kind === "STYLEREF") {
+          if (labels[Number(name)] !== shown) problems.push(`${code}: ${shown} in the file, ${labels[Number(name)]} by Word`);
+        } else if (kind === "REF") refs.push({ where: part, code, shown });
+      };
+      visit(p);
+    }
+  }
+  for (const r of refs) {
+    const b = bookmarks.get(r.code.split(/\s+/)[1]!);
+    const v = r.code.includes("\\n") ? b?.label.replace(/\.+$/, "") : b?.text;
+    if (v !== r.shown) problems.push(`${r.where}: ${r.code}: ${r.shown} in the file, ${v} by Word`);
+  }
+  return { problems, headings: outline, labels: all };
 }

@@ -207,7 +207,7 @@ class OmmlWriter {
         c = { ...c, disp: n.style === "display" };
         continue;
       }
-      const op = n.type === "op" ? n : n.type === "supsub" && n.base?.type === "op" ? n.base : undefined;
+      const op = closedSurface(n.type === "op" ? n : n.type === "supsub" && n.base?.type === "op" ? n.base : undefined);
       if (op && (op.sym?.big || op.name !== undefined || op.body)) {
         // What the operator applies to goes inside its element, as when a formula is typed in Word.
         const end = c.nest < MAX_NEST ? operandEnd(list, i + 1, to, !op.sym) : i + 1;
@@ -727,6 +727,15 @@ function columnAligns(n: ArrayNode, ncols: number): ("left" | "center" | "right"
   });
 }
 
+type Operator = Extract<MathNode, { type: "op" }>;
+
+/** "\oiint" is a double integral with a ring drawn over it for TeX's fonts; Office has the character. */
+function closedSurface(op: Operator | undefined): Operator | undefined {
+  const lap = op?.body?.length === 3 ? op.body[0]! : undefined;
+  const sym = lap?.type === "lap" && lap.body[0]?.type === "op" ? lap.body[0].sym : undefined;
+  return op && sym?.text === "\u222c" ? { ...op, body: undefined, sym: { ...sym, text: "\u222f" } } : op;
+}
+
 /**
  * Where the operand of an operator ends: at the next relation, sum, comma or closing delimiter of
  * the same level. Only the element's extent depends on it, not what the reader sees.
@@ -737,6 +746,10 @@ function operandEnd(list: MathList, from: number, to: number, func: boolean): nu
   for (; i < to; i++) {
     const n = list[i]!;
     if (n.type === "style") break;
+    // "\sin (x) dx" is the sine of x alone, and so is "\sin x\,dx".
+    if (func && !depth && i > from && (n.type === "space" ? list[i - 1]!.type !== "space" : closes(list[i - 1]!))) break;
+    // The full stop of the sentence.
+    if (!depth && n.type === "sym" && n.sym.text === "." && i === to - 1) break;
     if (n.type === "space" && n.dim.v >= (n.dim.u === "mu" ? 18 : 1)) break;
     const cls = n.type === "sym" || n.type === "big" ? n.cls : n.type === "not" ? "rel" : n.type === "group" || n.type === "stack" ? n.cls : n.type === "xarrow" ? "rel" : n.type === "supsub" && n.base?.type === "sym" ? n.base.cls : undefined;
     if (cls === "open") depth++;
@@ -759,6 +772,11 @@ function operandEnd(list: MathList, from: number, to: number, func: boolean): nu
   }
   while (i > from && list[i - 1]!.type === "space") i--;
   return i;
+}
+
+function closes(n: MathNode): boolean {
+  const base = n.type === "supsub" ? n.base : n;
+  return base?.type === "leftright" || ((base?.type === "sym" || base?.type === "big") && base.cls === "close");
 }
 
 /** Horizontal space as Unicode spaces; negative space (\!) is left to Word's own spacing. */

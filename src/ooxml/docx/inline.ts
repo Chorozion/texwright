@@ -24,6 +24,8 @@ import { type RunProps, field, hex6, rPr, runText } from "./props.js";
 import { HtmlTree } from "./rawhtml.js";
 import { type Styles, bookmarkName } from "./styles.js";
 
+export const PAGE_NUMBERS = "Page numbers in references and in the contents appear once Word has laid out the pages: press Ctrl+A, then F9";
+
 /** How text looks at a point of the document, and what its paragraph style already gives it. */
 export interface Fmt {
   bold?: boolean;
@@ -526,6 +528,7 @@ export abstract class InlineWriter {
     return this.defer(() => {
       const t = this.targets.get(info.id);
       if (!t) return text(shown);
+      if (i.style === "page") this.tell(PAGE_NUMBERS, i.pos, undefined, "info");
       if (i.style === "page") return field(`PAGEREF ${t.bookmark} \\h`, text(shown), props);
       const num = info.number;
       const at = num ? shown.lastIndexOf(num) : -1;

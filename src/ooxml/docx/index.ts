@@ -10,19 +10,20 @@
  */
 
 import { plainText } from "../../ast.js";
-import type { Brand } from "../../brand.js";
+import { type Brand, brandRgb } from "../../brand.js";
 import type { LayoutOptions } from "../../layoutopts.js";
+import { contrast } from "../../lint.js";
 import { geometry } from "../../typeset/style.js";
 import type { ImagePolicy } from "../../write/assets.js";
 import type { WriteContext } from "../../write/html.js";
 import { XML_HEAD, el } from "../xml.js";
+import { logoPicture } from "./images.js";
 import { langTag } from "./inline.js";
 import { ListNumbering } from "./numbering.js";
 import { NAMESPACES, type Part, type Properties, packageDocx, settingsXml } from "./parts.js";
 import { hex6, tw } from "./props.js";
 import { type Fonts, Styles, look } from "./styles.js";
 import { DocxWriter, planHeadings } from "./writer.js";
-import { logoPicture } from "./images.js";
 
 export interface DocxOptions {
   images: ImagePolicy;
@@ -79,7 +80,9 @@ export function writeDocx(ctx: WriteContext, o: DocxOptions): Uint8Array {
   });
   const writer = new DocxWriter(ctx, o.images, styles, lists, !!plan, { width: tw(textWidth), height: tw(textHeight) });
   const { body, notes } = writer.body();
-  const logo = brand.logo && logoPicture(brand.logo, Math.max(18, Math.min(60, g.top * 0.6)));
+  const onDark = contrast(brandRgb(brand.colors.background), [1, 1, 1]) > 4.5;
+  const mark = (onDark && brand.logoOnDark) || brand.logo;
+  const logo = mark && logoPicture(mark, Math.max(10, Math.min(40, g.top - 39)));
   const frame = writer.furniture({
     logo,
     header: layout.header ?? brand.document.header,
