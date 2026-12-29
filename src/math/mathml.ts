@@ -71,7 +71,7 @@ function dimStr(d: Dim): string {
 }
 
 /** Precomposed negations for \not. */
-const NEGATED: Record<string, string> = {
+export const NEGATED: Record<string, string> = {
   "=": "≠",
   "∈": "∉",
   "≡": "≢",

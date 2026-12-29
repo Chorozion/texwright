@@ -1,0 +1,88 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\title{Shortest Paths}
+\subtitle{Lecture 7: from breadth-first search to Dijkstra}
+\author{Dr.\ Ilse Brandt}
+\institute{Hollin College}
+\date{Spring term}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+  \note{Collect the exercise sheets first.}
+\end{frame}
+
+\begin{frame}{Today}
+  \tableofcontents
+\end{frame}
+
+\section{The problem}
+\subsection{Motivation}
+
+\begin{frame}{Roads are graphs}{Every junction is a node, every road an edge}
+  \begin{itemize}
+    \item<1-> Edges carry a length $w(u,v) \ge 0$
+    \item<2-> A path costs the sum of its edges
+    \pause
+    \item We want the cheapest path from $s$ to every node
+  \end{itemize}
+  \note[item]{Ask who used a map on the way here.}
+\end{frame}
+
+\begin{frame}
+  \frametitle{A small example}
+  \begin{columns}
+    \begin{column}{0.45\textwidth}
+      From $s$ the direct road to $t$ costs 9. Through $a$ and $b$ it costs $2 + 3 + 1 = 6$.
+
+      The shortest path is not the one with the fewest edges.
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      \begin{tikzpicture}[every node/.style={circle,draw,minimum size=9mm}]
+        \node (s) at (0,0) {$s$};
+        \node (a) at (2,1.3) {$a$};
+        \node (b) at (4,1.3) {$b$};
+        \node (t) at (6,0) {$t$};
+        \draw[->] (s) -- node[draw=none,above left] {2} (a);
+        \draw[->] (a) -- node[draw=none,above] {3} (b);
+        \draw[->] (b) -- node[draw=none,above right] {1} (t);
+        \draw[->] (s) -- node[draw=none,below] {9} (t);
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{The algorithm}
+
+\begin{frame}[fragile]{Relaxation}
+  \begin{block}{Invariant}
+    $d[v]$ is never smaller than the true distance $\delta(s,v)$.
+  \end{block}
+  \begin{alertblock}{Negative edges}
+    One edge with $w < 0$ breaks the argument.
+  \end{alertblock}
+  \begin{exampleblock}{Exercise}
+    Find a graph with three nodes where Dijkstra fails.
+  \end{exampleblock}
+\end{frame}
+
+\begin{frame}{Why it stops}
+  \begin{theorem}
+    When $v$ leaves the queue, $d[v] = \delta(s,v)$.
+  \end{theorem}
+  \begin{proof}
+    Take the first node for which this fails and look at the edge where the true path leaves the finished set. Its end has a smaller label, so it would have left the queue before $v$.
+  \end{proof}
+  \[
+    T(n,m) = O\bigl((n + m) \log n\bigr)
+  \]
+\end{frame}
+
+\begin{frame}[standout]
+  Next week: what to do when edges are negative
+\end{frame}
+
+\end{document}

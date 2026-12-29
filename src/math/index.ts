@@ -88,7 +88,7 @@ function anchored(tex: string, pos: Pos | undefined, diagnostics: Diagnostics): 
   return { tex, pos, skip: 0 };
 }
 
-function parse(tex: string, macros: Record<string, string>, display: boolean, diagnostics: Diagnostics, pos0: Pos | undefined): Parsed {
+export function parseMath(tex: string, macros: Record<string, string>, display: boolean, diagnostics: Diagnostics, pos0: Pos | undefined): Parsed {
   // Positions are worked out only when there is something to report.
   let a: ReturnType<typeof anchored> | undefined;
   const where = (offset: number): Pos | undefined => {
@@ -142,7 +142,7 @@ function errorBox(tex: string, size: number): HBox {
 }
 
 export function typesetMath(tex: string, options: MathOptions): MathResult {
-  const parsed = parse(tex, options.macros, options.display, options.diagnostics, options.pos);
+  const parsed = parseMath(tex, options.macros, options.display, options.diagnostics, options.pos);
   const ctx = { base: options.fontSize };
   if (!parsed.formula) {
     const box = errorBox(tex, options.fontSize);
@@ -169,7 +169,7 @@ export function typesetMath(tex: string, options: MathOptions): MathResult {
 }
 
 export function mathml(tex: string, options: Pick<MathOptions, "display" | "macros" | "diagnostics" | "pos" | "tags">): string {
-  const parsed = parse(tex, options.macros, options.display, options.diagnostics, options.pos);
+  const parsed = parseMath(tex, options.macros, options.display, options.diagnostics, options.pos);
   if (!parsed.formula) return errorMathML(tex, options.display, parsed.error?.message ?? "error");
   try {
     return formulaToMathML(parsed.formula, tex, options.display, { tags: options.tags });
