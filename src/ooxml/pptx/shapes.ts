@@ -7,6 +7,7 @@
  */
 
 import type { ImageBox, MathBox, ShapeBox, SlideBox, SlidePara, Stroke, TableBox, TableCellBox, TextBox } from "../../slides/types.js";
+import { displaySource } from "../../transform/math.js";
 import { type ChartStyle, chartGraphic } from "../chart.js";
 import { el } from "../xml.js";
 import { solidFill } from "./colors.js";
@@ -292,9 +293,12 @@ function table(b: TableBox, env: ShapeEnv, ph: Placeholder | undefined): string 
 function math(b: MathBox, env: ShapeEnv, ph: Placeholder | undefined): string {
   const id = env.ids.next();
   const name = shapeName(b.id);
-  const reading = mathReading(b.tex, env.macros);
+  // Numbers of single rows belong to the equation; one number for all of it is a text box beside it.
+  const { tex, tags } = displaySource({ env: b.env, lineNumbers: b.tags }, b.tex);
+  const rows = Array.isArray(tags) && tags.some((t) => t !== null) ? tags : undefined;
+  const reading = mathReading(tex, env.macros);
   const inner: Rect = { x: b.x, y: b.y, w: b.w, h: b.h };
-  const drawn = mathPicture(b.tex, { size: b.size, color: b.color, macros: env.macros });
+  const drawn = mathPicture(tex, { size: b.size, color: b.color, macros: env.macros, ...(rows ? { rows: { tags: rows, width: b.w } } : {}) });
   let fallback: string;
   if (drawn) {
     // Never larger than its box: a wide formula is scaled, as the other outputs scale it.
@@ -305,7 +309,7 @@ function math(b: MathBox, env: ShapeEnv, ph: Placeholder | undefined): string {
     const para: SlidePara = { runs: [{ text: reading }], level: 0, size: b.size, indent: 0, hanging: 0, align: "center", lineSpacing: 1.2, spaceBefore: 0, spaceAfter: 0 };
     fallback = mathShape(id, name, reading, inner, env, paragraphs([para], { color: b.color, font: "body" }, plainLevels(env.colors.scheme[env.map.tx1]), env, "plain", { equations: 0 }), undefined);
   }
-  const omml = equation(b.tex, true, env, b.pos);
+  const omml = equation(tex, true, env, b.pos, rows);
   let out: string;
   if (omml) {
     const fill = solidFill(env.colors, env.map, b.color);
@@ -315,7 +319,7 @@ function math(b: MathBox, env: ShapeEnv, ph: Placeholder | undefined): string {
     env.diagnostics.add("OFF002", "Formula shown as a picture: it has no equivalent as an Office equation", b.pos);
     out = fallback;
   }
-  if (b.number) {
+  if (b.number && !rows) {
     // PowerPoint equations have no number of their own: it is a small text box at the right edge.
     const w = Math.max(40, b.size * 0.6 * (b.number.length + 1));
     const para: SlidePara = { runs: [{ text: /^\(.*\)$/.test(b.number) ? b.number : `(${b.number})` }], level: 0, size: b.size, indent: 0, hanging: 0, align: "right", lineSpacing: 1.2, spaceBefore: 0, spaceAfter: 0 };
