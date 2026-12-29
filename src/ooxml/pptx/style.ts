@@ -72,7 +72,7 @@ export function paraStyle(p: SlidePara, box: { color: string; font: FontRole; sc
     bullet: p.bullet,
     before: p.spaceBefore,
     after: p.spaceAfter,
-    lines: p.lineSpacing / lineHeight(brand.fonts.names[font]),
+    lines: Number.isFinite(p.lineSpacing) && p.lineSpacing > 0 ? p.lineSpacing / lineHeight(brand.fonts.names[font]) : 1,
   };
 }
 
