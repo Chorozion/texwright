@@ -2,6 +2,7 @@
 
 import type { Block, Inline } from "../../ast.js";
 import { plainText } from "../../ast.js";
+import { printedDate } from "../../util/clock.js";
 
 /** Commands that stand for a fixed string in text mode. */
 export const SYMBOLS: Record<string, string> = {
@@ -195,7 +196,7 @@ export function ligatures(s: string): string {
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** What \today prints, e.g. "October 6, 2026". */
-export function today(d = new Date()): string {
+export function today(d = printedDate()): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 

@@ -12,6 +12,7 @@
 
 import type { Block, Inline } from "../../ast.js";
 import { plainText } from "../../ast.js";
+import { printedDate } from "../../util/clock.js";
 import { CONDITIONALS, LETTER, docInfo, isCmd, keyVals, type Open, type Sink, type Target } from "./base.js";
 import { AFFIL_MARK, AND, KEYS_MARK, counters, on, resolveColor, setAffiliation } from "./commands.js";
 import { algLine, env, envBlocks, itemBlocks } from "./envs.js";
@@ -1116,7 +1117,7 @@ on("MakeUppercase MakeLowercase uppercase lowercase MakeTextUppercase MakeTextLo
 
 /** datetime's \currenttime. */
 on("currenttime", (p, sink) => {
-  const d = new Date();
+  const d = printedDate();
   p.emitText(sink, `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
 });
 

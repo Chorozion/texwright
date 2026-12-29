@@ -8,6 +8,7 @@
  * document. Exceptions are reserved for programming errors.
  */
 
+import { printedDate } from "./util/clock.js";
 import { readdirSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { type Document, type Inline, type Meta, type Pos, emptyDocument, plainText, walkBlocks } from "./ast.js";
@@ -134,7 +135,7 @@ export function detectFormat(path: string | undefined): InputFormat {
 function todayText(): string {
   // "October 8, 2026" in local time, as toLocaleDateString("en-US") writes it, by hand: that first starts up ICU, some 20 ms.
   const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const d = new Date();
+  const d = printedDate();
   return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 

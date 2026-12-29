@@ -3,6 +3,7 @@
  * page references settle, and serializes the result. No browser involved.
  */
 
+import { buildDate } from "../util/clock.js";
 import { type Document, type Inline, plainText } from "../ast.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { type AnchorInfo, type HNode, type Page, type PageMarks, type ShipOptions, buildPages, glue, hpack, kern, layoutUntilStable, shapeText, shipout } from "../layout/index.js";
@@ -88,12 +89,6 @@ class PageProbe extends Map<string, AnchorInfo> {
     this.onRead();
     return super.get(key);
   }
-}
-
-/** Fixed creation date for reproducible builds (SOURCE_DATE_EPOCH, in seconds), else now. */
-function buildDate(): Date {
-  const epoch = Number(process.env.SOURCE_DATE_EPOCH);
-  return Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date();
 }
 
 /** Pages laid out until their page references settle, ready to ship to a writer. */

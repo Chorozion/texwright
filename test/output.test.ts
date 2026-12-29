@@ -222,3 +222,17 @@ describe("text files in other encodings", () => {
     assert.deepEqual(check({ source: "---\ntitle: Only a title\n---\n", from: "markdown" }).diagnostics, []);
   });
 });
+
+test("SOURCE_DATE_EPOCH fixes the printed date and time too", async () => {
+  const before = process.env.SOURCE_DATE_EPOCH;
+  process.env.SOURCE_DATE_EPOCH = "1700000000"; // 2023-11-14 22:13:20 UTC
+  try {
+    const tex = await convert({ source: "\\documentclass{article}\\usepackage{datetime}\\begin{document}\\currenttime, \\today\\end{document}", from: "latex", to: "html" });
+    assert.match(String(tex.data), /22:13, November 14, 2023/);
+    const md = await convert({ source: "---\ntitle: T\ndate: today\n---\n\nText.", from: "markdown", to: "html" });
+    assert.match(String(md.data), /November 14, 2023/);
+  } finally {
+    if (before === undefined) delete process.env.SOURCE_DATE_EPOCH;
+    else process.env.SOURCE_DATE_EPOCH = before;
+  }
+});
