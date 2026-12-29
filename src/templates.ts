@@ -14,6 +14,8 @@ export interface TemplateInfo {
   description: string;
   /** Other files the template refers to (written next to it). */
   assets: string[];
+  /** The template's file, when it is not <kind>.md. */
+  file?: string;
 }
 
 export const TEMPLATES: readonly TemplateInfo[] = [
@@ -26,6 +28,7 @@ export const TEMPLATES: readonly TemplateInfo[] = [
   { kind: "memo", description: "Decision memo: header table, decision needed, options table, next steps", assets: [] },
   { kind: "proposal", description: "Project proposal: problem, solution, timeline and budget tables, measures, risks", assets: [] },
   { kind: "slides", description: "Slide deck (PDF or PowerPoint): title, agenda, sections, table, chart, comparison, quote, next steps, speaker notes", assets: [] },
+  { kind: "brand", description: "Brand file: a company's colors, fonts, logo, page setup and slide sizes, for every output", assets: [], file: "brand.yaml" },
 ];
 
 /** A template's text and its asset files, or undefined for an unknown kind. */
@@ -33,7 +36,7 @@ export function template(kind: string): { text: string; assets: Record<string, s
   const info = TEMPLATES.find((t) => t.kind === kind);
   if (!info) return undefined;
   const dir = join(packageRoot(), "templates");
-  const file = join(dir, `${kind}.md`);
+  const file = join(dir, info.file ?? `${kind}.md`);
   if (!existsSync(file)) return undefined;
   const assets: Record<string, string> = {};
   for (const a of info.assets) assets[a] = readFileSync(join(dir, a), "utf8");

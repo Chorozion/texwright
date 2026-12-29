@@ -46,8 +46,7 @@ export function facesOf(brand: Brand, policy?: ImagePolicy, diagnostics?: Diagno
   const known = resolved.get(brand);
   if (known) return known;
   const base = theme("modern");
-  // The brand loader parses font files itself and hands the faces over here.
-  const parsed = (brand.fonts as { families?: { heading?: Family; body?: Family; mono?: Family } }).families;
+  const parsed = brand.fonts.families;
   const files = (value: unknown): Family | undefined => {
     if (value === undefined || value === null || value === "" || !policy) return undefined;
     const t = withDocumentFonts(base, { sansfont: value }, policy, diagnostics ?? new Diagnostics());

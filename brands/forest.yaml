@@ -1,0 +1,11 @@
+# A warm look for reports and proposals: deep green headings, a copper accent, light title slides.
+name: Forest
+colors:
+  primary: "#1f4d3a"
+  accent: "#a8552a"
+  text: "#22261f"
+  surface: "#f3f4ee"
+document:
+  theme: modern
+slides:
+  title-style: light

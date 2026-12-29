@@ -18,6 +18,14 @@
     "./bundle": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/texwright.mjs"
+    },
+    "./client": {
+      "types": "./dist/src/client.d.ts",
+      "import": "./dist/src/client.js"
+    },
+    "./server": {
+      "types": "./dist/src/server.d.ts",
+      "import": "./dist/src/server.js"
     }
   },
   "files": [
@@ -27,6 +35,7 @@
     "dist/cli.mjs",
     "dist/worker.mjs",
     "themes",
+    "brands",
     "fonts",
     "hyphenation",
     "README.md",

@@ -1,0 +1,10 @@
+# A cool, neutral look: slate blue headings, a teal accent, tinted panels.
+name: Slate
+colors:
+  primary: "#24405c"
+  accent: "#0b7a75"
+  text: "#1c242c"
+document:
+  theme: modern
+slides:
+  title-style: dark

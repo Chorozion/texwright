@@ -13,7 +13,7 @@ import { boxes, build, slideText, textOf } from "./slides-kit.js";
 
 const layouts = (list: readonly SlideScene[]): string[] => list.map((s) => s.layout);
 const titles = (list: readonly SlideScene[]): string[] => list.map((s) => s.title);
-const svg = (w: number, h: number) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#336699"/></svg>`)}`;
+const svg = (w: number, h: number) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#336699"/></svg>`).toString("base64")}`;
 
 describe("slides: where slides start", () => {
   it("front matter makes the title slide, level 1 a section, level 2 a slide", () => {
@@ -32,8 +32,8 @@ describe("slides: where slides start", () => {
   });
 
   it("slide-level moves the boundary, and a bad one is reported", () => {
-    const src = (v: string) => `---\nslide-level: ${v}\n---\n\n# A\n\n## B\n\n### C\n\nText.\n`;
-    assert.deepEqual(layouts(build(src("3")).slides), ["section", "section", "content"]);
+    const src = (v: string) => `---\ntitle: T\nslide-level: ${v}\n---\n\n# A\n\n## B\n\n### C\n\nText.\n`;
+    assert.deepEqual(layouts(build(src("3")).slides), ["title", "section", "section", "content"]);
     assert.deepEqual(build(src("nine")).codes, ["OPT001"]);
   });
 
@@ -185,7 +185,7 @@ describe("slides: content that does not fit", () => {
   const order = (list: readonly SlideScene[]) => list.flatMap((s) => [...slideText(s).matchAll(/made (\d+)$/gm)].map((m) => Number(m[1])));
 
   it("is shrunk a little first, and says so", () => {
-    const { slides, codes, diagnostics } = build(`## T\n\n${items(12)}\n`);
+    const { slides, codes, diagnostics } = build(`## T\n\n${items(14)}\n`);
     assert.equal(slides.length, 1);
     assert.deepEqual(codes.filter((c) => c !== "SLD006"), ["SLD005"]);
     assert.match(diagnostics[0]!.message, /Slide 1 "T": text set at [\d.]+ pt instead of 20 pt/);
@@ -334,7 +334,7 @@ describe("slides: beamer", () => {
 
   it("\\column commands start columns too", () => {
     const { slides } = build(doc("\\begin{frame}{T}\\begin{columns}\\column{0.5\\textwidth} left \\column{0.5\\textwidth} right\\end{columns}\\end{frame}"), { from: "latex" });
-    assert.deepEqual([textOf(boxes(slides[0]!, "left")[0]), textOf(boxes(slides[0]!, "right")[0])], ["left", "right"]);
+    assert.deepEqual([textOf(boxes(slides[1]!, "left")[0]), textOf(boxes(slides[1]!, "right")[0])], ["left", "right"]);
   });
 
   it("the class makes the PDF a deck, and slides: false gives the running document", async () => {

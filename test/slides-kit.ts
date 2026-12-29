@@ -26,7 +26,7 @@ export function fontless(brand: Brand): Brand {
   const sans = (style: "Regular" | "Bold" | "Italic") => bundledFont("SansSerif", style);
   const family = { regular: sans("Regular"), bold: sans("Bold"), italic: sans("Italic"), boldItalic: sans("Bold") };
   const mono = bundledFont("LMMono", "Regular");
-  return { ...brand, fonts: { ...brand.fonts, families: { heading: family, body: family, mono: { regular: mono, bold: mono, italic: mono, boldItalic: mono } } } } as Brand;
+  return { ...brand, fonts: { ...brand.fonts, families: { heading: family, body: family, mono: { regular: mono, bold: mono, italic: mono, boldItalic: mono } } } };
 }
 
 export interface Built {

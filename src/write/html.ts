@@ -13,7 +13,8 @@ import type { Diagnostics } from "../diagnostics.js";
 import { mathml } from "../math/index.js";
 import { displaySource, liftMacros } from "../transform/math.js";
 import { type LabelInfo, type Numbering, refText } from "../transform/numbering.js";
-import { documentFontCss } from "../typeset/brandfonts.js";
+import type { Brand } from "../brand.js";
+import { documentFontCss, familyCss } from "../typeset/brandfonts.js";
 import { type ImagePolicy, bundledFontCss, resolveImage, themeCss, themeFonts } from "./assets.js";
 
 export interface HtmlOptions {
@@ -22,6 +23,10 @@ export interface HtmlOptions {
   extraCss: string[];
   images: ImagePolicy;
   unsafeHtml: boolean;
+  /** Colors, faces and logo over the theme's; none when absent. */
+  brand?: Brand;
+  /** Text at the foot of the page, shown with a brand. */
+  footer?: string;
 }
 
 export interface CitationOutput {
@@ -47,6 +52,25 @@ export function esc(s: string): string {
 
 export function escAttr(s: string): string {
   return esc(s).replace(/"/g, "&quot;");
+}
+
+/** A brand as rules over the theme's: its variables, faces, and the few colors themes write out. */
+function brandStyle(b: Brand, bodySans: boolean): string {
+  const c = b.colors;
+  const rules = [
+    `:root{--tw-ink:${c.text};--tw-muted:${c.muted};--tw-rule:${bodySans ? c.rule : c.primary};--tw-light-rule:${c.rule};--tw-link:${c.link};--tw-accent:${c.primary};--tw-code-bg:${c.surface};--tw-callout:${c.surface}}`,
+    `html,body{background:${c.background}}`,
+    `.tw-title,.tw-heading,.tw-toc-title,.tw-abstract-title{color:${c.primary}}`,
+    `.tw-abstract{background:${bodySans ? c.surface : "none"}}`,
+    `.tw-callout{border-left-color:${c.accent}}pre.tw-code{border-left-color:${c.rule}}`,
+  ];
+  const f = b.fonts.families;
+  if (f?.body) rules.push(`body{font-family:${familyCss("tw-brand-body", f.body, rules)}, ${bodySans ? "sans-serif" : "serif"}}`);
+  if (f?.heading && f.heading !== f.body) rules.push(`.tw-title,h1,h2,h3,h4,h5,h6{font-family:${familyCss("tw-brand-heading", f.heading, rules)}, sans-serif}`);
+  if (f?.mono) rules.push(`code,kbd,pre{font-family:${familyCss("tw-brand-mono", f.mono, rules)}, monospace}`);
+  if (b.logo) rules.push(`.tw-brand{text-align:right;margin:0 0 1.2em}.tw-brand-logo{width:${b.logo.width}pt;max-width:40%;height:auto}`);
+  rules.push(`.tw-brand-footer{margin-top:2.5em;padding-top:.6em;border-top:.6pt solid ${c.rule};color:${c.muted};font-size:.85em}`);
+  return rules.join("\n");
 }
 
 /** CSS lengths from LaTeX/pandoc attributes; anything else is dropped. */
@@ -76,6 +100,8 @@ export class HtmlWriter {
     const { doc } = this.ctx;
     const meta = doc.meta;
     const body: string[] = [];
+    const { brand } = this.opts;
+    if (brand?.logo) body.push(`<div class="tw-brand"><img class="tw-brand-logo" src="data:${brand.logo.mime};base64,${Buffer.from(brand.logo.bytes).toString("base64")}" alt="${escAttr(brand.logo.alt)}"></div>`);
     body.push(this.titleBlock());
     const hasTocBlock = doc.blocks.some((b) => b.t === "TOC");
     if (meta.toc && !hasTocBlock) body.push(this.toc());
@@ -87,6 +113,8 @@ export class HtmlWriter {
       body.push(`<section class="tw-footnotes" aria-label="Notes"><hr><ol>${this.notes.join("")}</ol></section>`);
     }
 
+    if (brand && this.opts.footer) body.push(`<footer class="tw-brand-footer">${esc(this.opts.footer)}</footer>`);
+
     const theme = themeCss(this.opts.theme) ?? themeCss("article") ?? "";
     // The theme's own fonts, plus any bundled family a user stylesheet names.
     const families = new Set(themeFonts(themeCss(this.opts.theme) ? this.opts.theme : "article"));
@@ -96,7 +124,7 @@ export class HtmlWriter {
     // The document's own faces (mainfont, sansfont, monofont) over the theme's, before user CSS.
     const themeName = themeCss(this.opts.theme) ? this.opts.theme : "article";
     const brandCss = documentFontCss(meta.extra, this.opts.images, this.ctx.diagnostics, themeName !== "article");
-    const css = [bundledFontCss([...families]), theme, diagramCss, brandCss, ...this.opts.extraCss].join("\n");
+    const css = [bundledFontCss([...families]), theme, diagramCss, this.opts.brand ? brandStyle(this.opts.brand, themeName !== "article") : "", brandCss, ...this.opts.extraCss].join("\n");
     const title = plainText(meta.title) || "Document";
     const lang = meta.lang ?? "en";
     const author = (meta.author ?? []).map((a) => plainText(a)).join(", ");

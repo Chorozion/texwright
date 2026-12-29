@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "texwright"
+version = "0.3.4"
+description = "Python client for texwright: documents, slides and Office files from Markdown, LaTeX or JSON, with diagnostics an agent can act on."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Thomas Garren (SOPHIA XT LLC)" }]
+dependencies = []
+
+[tool.setuptools]
+packages = ["texwright"]
+
+[tool.setuptools.package-data]
+texwright = ["py.typed"]

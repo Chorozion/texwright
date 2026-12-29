@@ -528,10 +528,13 @@ export class Flow {
         const caption = captionHeight(item.caption);
         const n = item.lines.length;
         const blank = (k: number) => item.lines[k]!.every((r) => !r.text.trim());
-        const depthOf = (k: number) => /^ */.exec(item.lines[k]!.map((r) => r.text).join(""))![0].length;
+        const text = (k: number) => item.lines[k]!.map((r) => r.text).join("");
+        // Inside a block it is better to cut where little is nested, not before a closing bracket,
+        // and not right after a block's first line.
+        const awkward = (k: number) => 5 + Math.min(3, /^ */.exec(text(k))![0].length * 0.4) + (/^\s*[)}\]]/.test(text(k)) ? 2 : 0) + (k > 1 && blank(k - 2) ? 3 : 0);
         item.lines.forEach((runs, k) => {
           const h = this.measurer.para(this.codeLine(runs, size), width - step - 2 * CODE_PAD[1], "mono").height;
-          const cost = k === 0 ? start : n > 4 && (k === 1 || k === n - 1) ? Infinity : blank(k - 1) ? 0 : blank(k) ? 1 : 5 + Math.min(3, depthOf(k) * 0.4);
+          const cost = k === 0 ? start : n > 4 && (k === 1 || k === n - 1) ? Infinity : blank(k - 1) ? 0 : blank(k) ? 1 : awkward(k);
           out.push({ item, index: k, height: h + (k ? 0 : caption), gap: k ? 0 : gap, lead: 2 * CODE_PAD[0], cost, notes: [], first: k === 0 });
         });
         return;
