@@ -10,7 +10,7 @@
  * Registered on import, after commands.ts and envs.ts.
  */
 
-import type { Block, Inline } from "../../ast.js";
+import type { Block, Inline, Pos } from "../../ast.js";
 import { plainText } from "../../ast.js";
 import { CONDITIONALS, LETTER, docInfo, isCmd, keyVals, type Open, type Sink, type Target } from "./base.js";
 import { AFFIL_MARK, AND, KEYS_MARK, counters, on, resolveColor, setAffiliation } from "./commands.js";
@@ -773,9 +773,22 @@ on("path", (p, sink, tok) => {
 
 // ------------------------------------------------------------ beamer
 
-/** One notice per document: slides are typeset as a document. */
+/**
+ * One notice per document, and the document becomes a deck: beamer's frames are slides in PDF
+ * unless the document or the caller says `slides: false`. With another class (beamerarticle) the
+ * frames stay part of a text.
+ */
 function beamerNotice(p: Parser, tok: Token): void {
-  approximated(p, tok, "beamer slides are typeset as one document: each frame title becomes a heading and overlays show at once", "Use \\documentclass{article} for a paper, or keep the slides for a TeX engine", "beamer");
+  approximated(p, tok, "beamer frames become slides in PDF and PowerPoint, and headings in HTML; themes are not used, and overlays show at once", "Set the look with a brand; for the frames as one running document in PDF, use slides: false (-M slides=false)", "beamer");
+  const info = docInfo(p);
+  if (info.cls !== "beamer") return;
+  const extra = (p.meta.extra ??= {});
+  extra.slides ??= true;
+  extra.documentclass ??= "beamer";
+  for (const o of info.classOptions) {
+    const m = /^aspectratio\s*=\s*(\d+)$/.exec(o);
+    if (m) extra.aspectratio ??= m[1]!;
+  }
 }
 
 /** A beamer overlay specification such as <2-> right after a command: left out. */
@@ -787,23 +800,43 @@ function skipOverlay(p: Parser): void {
   p.i++;
 }
 
+/**
+ * A frame's blocks: its title as a level 2 heading in front. Without one the frame is a Div of its
+ * own, so its content does not run on in the frame before.
+ */
+function frame(p: Parser, sink: Sink, tok: Token, title: Inline[], sub: Inline[], options: string, blocks: Block[]): void {
+  // \frametitle may stand anywhere in the frame.
+  const at = blocks.findIndex((b) => b.t === "Heading" && b.level === 2 && b.numbered === false);
+  const own = at >= 0 ? blocks.splice(at, 1)[0] : undefined;
+  const standout = /(^|,)\s*standout\s*(,|$)/.test(options);
+  if (sub.length) blocks.unshift(subtitleBlock(sub));
+  if (title.length || own) {
+    p.block(sink, own ?? { t: "Heading", level: 2, numbered: false, content: title, pos: p.pos(tok) });
+    for (const b of blocks) p.block(sink, b);
+  } else if (docInfo(p).cls === "beamer") {
+    if (blocks.length) p.block(sink, { t: "Div", attr: { classes: ["frame", ...(standout ? ["statement"] : [])] }, blocks, pos: p.pos(tok) });
+  } else for (const b of blocks) p.block(sink, b);
+}
+
+const subtitleBlock = (content: Inline[], pos?: Pos): Block => ({ t: "Div", attr: { classes: ["framesubtitle"] }, blocks: [{ t: "Para", content: [{ t: "Emph", content }] }], ...(pos ? { pos } : {}) });
+
 env("frame", (p, sink, tok, name) => {
   beamerNotice(p, tok);
   skipOverlay(p);
-  p.readOptRaw();
+  const options = p.readOptRaw()?.text ?? "";
   skipOverlay(p);
   const heading: Inline[] = [];
   p.skipSpace();
   if (p.toks[p.i]?.type === "open") heading.push(...trimInlines(p.parseArgInlines(tok)));
   p.skipSpace();
   const sub = p.toks[p.i]?.type === "open" ? trimInlines(p.parseArgInlines(tok)) : [];
-  if (heading.length) p.block(sink, { t: "Heading", level: 2, numbered: false, content: heading, pos: p.pos(tok) });
-  if (sub.length) p.block(sink, { t: "Para", content: [{ t: "Emph", content: sub }] });
-  for (const b of envBlocks(p, tok, name)) p.block(sink, b);
+  frame(p, sink, tok, heading, sub, options, envBlocks(p, tok, name));
 });
 on("frame", (p, sink, tok) => {
   beamerNotice(p, tok);
-  for (const b of p.parseArgBlocks(tok)) p.block(sink, b);
+  skipOverlay(p);
+  const options = p.readOptRaw()?.text ?? "";
+  frame(p, sink, tok, [], [], options, p.parseArgBlocks(tok));
 });
 on("frametitle", (p, sink, tok) => {
   skipOverlay(p);
@@ -812,8 +845,55 @@ on("frametitle", (p, sink, tok) => {
   if (content.length) p.block(sink, { t: "Heading", level: 2, numbered: false, content, pos: p.pos(tok) });
 });
 on("framesubtitle", (p, sink, tok) => {
+  skipOverlay(p);
   const content = trimInlines(p.parseArgInlines(tok));
-  if (content.length) p.block(sink, { t: "Para", content: [{ t: "Emph", content }], pos: p.pos(tok) });
+  if (content.length) p.block(sink, subtitleBlock(content, p.pos(tok)));
+});
+/** Speaker notes: \note{...}, \note[item]{...}. */
+on("note", (p, sink, tok) => {
+  skipOverlay(p);
+  p.readOptRaw();
+  const blocks = p.parseArgBlocks(tok);
+  if (blocks.length) p.block(sink, { t: "Div", attr: { classes: ["notes"] }, blocks, pos: p.pos(tok) });
+});
+
+/** A width such as 0.5\textwidth as a share of the frame; lengths are read against beamer's 128 mm. */
+function columnWidth(spec: string): string | undefined {
+  const share = /^\s*(\d*\.?\d*)\s*\\(?:text|line|column|paper)width/.exec(spec);
+  if (share) return `${Math.round((share[1] ? Number(share[1]) : 1) * 1000) / 10}%`;
+  const m = /^\s*(\d*\.?\d+)\s*(cm|mm|in|pt)/.exec(spec);
+  if (!m) return undefined;
+  const mm = Number(m[1]) * { cm: 10, mm: 1, in: 25.4, pt: 0.3515 }[m[2] as "cm"]!;
+  return `${Math.round(Math.min(100, (mm / 128) * 100) * 10) / 10}%`;
+}
+
+const column = (width: string | undefined, blocks: Block[], pos?: Pos): Extract<Block, { t: "Div" }> => ({ t: "Div", attr: { classes: ["column"], ...(width ? { attrs: { width } } : {}) }, blocks, ...(pos ? { pos } : {}) });
+
+/** columns holds column environments, or \column commands that each start one. */
+env("columns", (p, sink, tok, name) => {
+  skipOverlay(p);
+  p.readOptRaw();
+  const out: Extract<Block, { t: "Div" }>[] = [];
+  let open: Extract<Block, { t: "Div" }> | undefined;
+  for (const b of envBlocks(p, tok, name)) {
+    if (b.t === "Div" && b.attr.classes?.[0] === "column") {
+      out.push(b);
+      open = b.blocks.length ? undefined : b;
+    } else if (open) open.blocks.push(b);
+    else out.push((open = column(undefined, [b])));
+  }
+  if (out.length) p.block(sink, { t: "Div", attr: { classes: ["columns"] }, blocks: out, pos: p.pos(tok) });
+});
+env("column", (p, sink, tok, name) => {
+  skipOverlay(p);
+  p.readOptRaw();
+  const width = columnWidth(p.readArgRaw(tok)?.text ?? "");
+  p.block(sink, column(width, envBlocks(p, tok, name), p.pos(tok)));
+});
+on("column", (p, sink, tok) => {
+  skipOverlay(p);
+  p.readOptRaw();
+  p.block(sink, column(columnWidth(p.readArgRaw(tok)?.text ?? ""), [], p.pos(tok)));
 });
 const BLOCKS: Record<string, string> = { block: "#2f4b9a", alertblock: "#c00000", exampleblock: "#2e7d32" };
 env(Object.keys(BLOCKS).join(" "), (p, sink, tok, name) => {
@@ -834,6 +914,12 @@ on("only uncover visible onslide", (p, sink, tok) => {
   p.skipSpace();
   if (tok.value === "onslide" && p.toks[p.i]?.type !== "open") return;
   for (const x of p.parseArgInlines(tok)) p.emit(sink, x);
+});
+/** \alt<2>{then}{otherwise}: what the last step shows. */
+on("alt", (p, sink, tok) => {
+  skipOverlay(p);
+  for (const x of p.parseArgInlines(tok)) p.emit(sink, x);
+  p.readArgRaw(tok);
 });
 on("invisible", (p, _sink, tok) => {
   skipOverlay(p);
