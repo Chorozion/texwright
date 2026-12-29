@@ -9,7 +9,7 @@
  */
 
 import type { PdfDocumentWriter, PdfPage } from "../pdf/api.js";
-import type { DrawOp, Drawing, VBox } from "./types.js";
+import type { Color, DrawOp, Drawing, VBox } from "./types.js";
 import { Walker } from "./walk.js";
 
 export interface ShipOptions {
@@ -17,6 +17,9 @@ export interface ShipOptions {
   pageHeight: number;
   /** Where the text area's top-left corner sits; right and bottom are informational. */
   margins: { top: number; left: number; right?: number; bottom?: number };
+  /** Color of text and rules that have none of their own (black), and of the page (left unpainted). */
+  ink?: Color;
+  background?: Color;
 }
 
 export type Shippable = VBox | { box: VBox; pageWidth?: number; pageHeight?: number; margins?: ShipOptions["margins"] };
@@ -90,6 +93,7 @@ function emitOps(page: PdfPage, ops: DrawOp[]): void {
  */
 export function shipPage(writer: PdfDocumentWriter, box: VBox, opts: ShipOptions, walker?: { use(page: PdfPage, opts: ShipOptions): Walker }): PdfPage {
   const page = writer.addPage(opts.pageWidth, opts.pageHeight);
+  if (opts.background) page.rect(0, 0, opts.pageWidth, opts.pageHeight, opts.background);
   const w = walker ? walker.use(page, opts) : makeWalker(writer).use(page, opts);
   w.vbox(box, 0, 0);
   w.endPage();
@@ -100,14 +104,15 @@ export function shipPage(writer: PdfDocumentWriter, box: VBox, opts: ShipOptions
 /** A walker bound to the current page, re-targetable page by page. */
 export function makeWalker(writer: PdfDocumentWriter): { use(page: PdfPage, opts: ShipOptions): Walker; walker: Walker } {
   let page: PdfPage | null = null;
+  let ink: Color | undefined;
   let X = (x: number) => x;
   let Y = (y: number) => y;
   const walker = new Walker({
     glyphs(run, x, baseline, space) {
-      page!.glyphs(run.font, run.size, X(x), Y(baseline), run.gids, run.advances, run.text, run.color, run.yOffsets, undefined, run.hscale, space);
+      page!.glyphs(run.font, run.size, X(x), Y(baseline), run.gids, run.advances, run.text, run.color ?? ink, run.yOffsets, undefined, run.hscale, space);
     },
     rule(x, top, width, height, color) {
-      page!.rect(X(x), Y(top + height), width, height, color ?? [0, 0, 0]);
+      page!.rect(X(x), Y(top + height), width, height, color ?? ink ?? [0, 0, 0]);
     },
     image(node, x, baseline) {
       page!.image(node.image, X(x), Y(baseline), node.width, node.height);
@@ -129,6 +134,7 @@ export function makeWalker(writer: PdfDocumentWriter): { use(page: PdfPage, opts
     walker,
     use(p, opts) {
       page = p;
+      ink = opts.ink;
       const { top, left } = opts.margins;
       X = (x) => left + x;
       Y = (y) => opts.pageHeight - top - y;
@@ -146,7 +152,7 @@ export function shipout(writer: PdfDocumentWriter, pages: readonly Shippable[], 
   const out: PdfPage[] = [];
   for (const p of pages) {
     const o: ShipOptions =
-      "box" in p ? { pageWidth: p.pageWidth ?? opts.pageWidth, pageHeight: p.pageHeight ?? opts.pageHeight, margins: p.margins ?? opts.margins } : opts;
+      "box" in p ? { pageWidth: p.pageWidth ?? opts.pageWidth, pageHeight: p.pageHeight ?? opts.pageHeight, margins: p.margins ?? opts.margins, ink: opts.ink, background: opts.background } : opts;
     out.push(shipPage(writer, "box" in p ? p.box : p, o, bound));
   }
   bound.walker.finish();

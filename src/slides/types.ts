@@ -15,6 +15,7 @@
 
 import type { Block, Pos } from "../ast.js";
 import type { Brand } from "../brand.js";
+import type { ChartSpec } from "../chart.js";
 
 /** Slide layouts. Each is also a layout in the PowerPoint file's master, under this name. */
 export const SLIDE_LAYOUTS = ["title", "section", "content", "two-column", "comparison", "image", "image-text", "table", "chart", "quote", "statement", "blank"] as const;
@@ -143,6 +144,8 @@ export interface ImageBox extends BoxBase {
   alt: string;
   /** Fractions cut from each side (top, right, bottom, left), for an image that fills its box. */
   crop?: [number, number, number, number];
+  /** The picture is a chart, and these are its numbers: PowerPoint makes a native, editable chart of them. */
+  chart?: ChartSpec;
 }
 
 /** A display formula, centred in its box. */

@@ -38,7 +38,7 @@ describe("mcp server", () => {
 
   test("lists its tools", async () => {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["check_document", "fix_document", "get_guide", "get_schema", "new_document", "outline_document", "preview_page", "render_document", "repair_document"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["check_document", "fix_document", "get_guide", "get_schema", "import_brand", "new_document", "outline_document", "preview_page", "render_document", "repair_document"]);
     const render = tools.find((t) => t.name === "render_document")!;
     assert.ok((render.inputSchema.properties as Record<string, unknown>).source);
   });
@@ -207,15 +207,16 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     const { tools } = (await call(server, { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} })).result;
     assert.deepEqual(
       tools.map((t: { name: string }) => t.name),
-      ["render_document", "preview_page", "check_document", "fix_document", "repair_document", "outline_document", "get_schema", "get_guide", "new_document"],
+      ["render_document", "preview_page", "check_document", "fix_document", "repair_document", "outline_document", "get_schema", "get_guide", "import_brand", "new_document"],
     );
     for (const t of tools) {
       assert.equal(t.inputSchema.type, "object");
       assert.ok(t.title && t.description && t.annotations, t.name);
     }
-    assert.deepEqual(tools[0].inputSchema.properties.to, { type: "string", enum: ["pdf", "html", "json"], default: "pdf" });
+    const { description: _, ...to } = tools[0].inputSchema.properties.to;
+    assert.deepEqual(to, { type: "string", enum: ["pdf", "html", "docx", "pptx", "json"], default: "pdf" });
     assert.deepEqual(tools[0].annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
-    assert.deepEqual(Object.keys(tools.find((t: { name: string }) => t.name === "check_document").inputSchema.properties), ["source", "path", "format", "base_dir", "files", "bibliography", "citation_style", "strict", "compact"]);
+    assert.deepEqual(Object.keys(tools.find((t: { name: string }) => t.name === "check_document").inputSchema.properties), ["source", "path", "format", "base_dir", "files", "bibliography", "citation_style", "brand", "slides", "strict", "compact"]);
     assert.deepEqual(tools[1].annotations, { readOnlyHint: true, openWorldHint: false });
     // Unknown notifications are ignored, and so are responses (the server never sends requests).
     assert.equal(await call(server, { jsonrpc: "2.0", method: "notifications/whatever", params: { x: 1 } }), undefined);

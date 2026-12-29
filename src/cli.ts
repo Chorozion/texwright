@@ -6,7 +6,7 @@
  * --strict), 2 bad command-line usage, 3 internal failure.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
@@ -25,6 +25,7 @@ import {
   documentJsonSchema,
   fixDocument,
   formatOutline,
+  listBrands,
   listThemes,
   outline,
   preview,
@@ -58,11 +59,14 @@ Usage
   texwright codes                      list diagnostic codes
   texwright themes                     list themes
   texwright doctor                     show the fonts the PDF engine found
+  texwright brand <template> [-o file] make a brand from a company's PowerPoint or Word template
   texwright mcp                        run as an MCP server on stdio
+  texwright serve [--port 8787]        REST API and MCP over HTTP, for this computer only unless given a token
+                                       (--host, --token-file, --allow-origin, --allow-host, --public-url)
 
 Input and output
   -o, --output <file>        output path; "-" writes to stdout; the extension picks the format
-  -t, --to <pdf|html|json>   output format (default pdf, or from --output)
+  -t, --to <pdf|html|docx|pptx|json>   output format (default pdf, or from --output)
   -f, --from <markdown|latex|json>   input format (default from the extension)
   "-" as input reads stdin
 
@@ -75,6 +79,8 @@ Document
 
 Layout
       --theme <article|modern|compact>     --css <file> (repeatable)
+      --brand <name|file>    company colors, fonts, logo and page setup (brands/<name>.yaml)
+      --slides               lay the document out as slides (PowerPoint output always does)
       --paper <letter|a4|a5|legal|b5>      --landscape      --margin <1in | 1in,0.8in>
       --page-numbers <center|right|none>   --header <text>  --footer <text>
       --max-pages <n>        tighten margins, then the body size, until the PDF fits
@@ -196,6 +202,8 @@ async function main(argv: string[]): Promise<number> {
           bibliography: { type: "string", multiple: true },
           "citation-style": { type: "string" },
           theme: { type: "string" },
+          brand: { type: "string" },
+          slides: { type: "boolean" },
           css: { type: "string", multiple: true },
           paper: { type: "string" },
           landscape: { type: "boolean" },
@@ -214,6 +222,12 @@ async function main(argv: string[]): Promise<number> {
           "unsafe-html": { type: "boolean" },
           timeout: { type: "string" },
           root: { type: "string" },
+          host: { type: "string" },
+          port: { type: "string" },
+          "token-file": { type: "string" },
+          "allow-origin": { type: "string", multiple: true },
+          "allow-host": { type: "string", multiple: true },
+          "public-url": { type: "string" },
           diagnostics: { type: "string" },
           fix: { type: "boolean" },
           budget: { type: "string" },
@@ -284,6 +298,9 @@ async function main(argv: string[]): Promise<number> {
     case "themes":
       process.stdout.write(`${listThemes().join("\n")}\n`);
       return 0;
+    case "brands":
+      process.stdout.write(`${listBrands().join("\n")}\n`);
+      return 0;
     case "doctor": {
       const { theme } = await import("./typeset/index.js");
       const modern = theme("modern");
@@ -302,6 +319,49 @@ async function main(argv: string[]): Promise<number> {
     case "mcp": {
       const { runMcpServer } = await import("./mcp.js");
       await runMcpServer({ root: values.root, timeoutMs: timeoutMs ?? 120_000, allowNet: values["allow-net"] });
+      return 0;
+    }
+    case "brand": {
+      if (positionals.length !== 2) fail("give one template: texwright brand company.pptx -o brands/company.yaml");
+      const { brandFromTemplate } = await import("./ooxml/template.js");
+      const { ZipError } = await import("./ooxml/unzip.js");
+      let made: ReturnType<typeof brandFromTemplate>;
+      try {
+        made = brandFromTemplate(readFileSync(positionals[1]!), positionals[1]!);
+      } catch (e) {
+        if (e instanceof ZipError || (e as NodeJS.ErrnoException).code) fail(`can't read ${positionals[1]}: ${(e as Error).message}`);
+        throw e;
+      }
+      if (values.output === undefined || values.output === "-") process.stdout.write(made.yaml);
+      else {
+        const target = resolve(values.output);
+        const all = [{ path: target, bytes: made.yaml as string | Uint8Array }, ...made.files.map((f) => ({ path: join(dirname(target), f.name), bytes: f.bytes }))];
+        const taken = all.find((f) => existsSync(f.path));
+        if (taken) fail(`${taken.path} already exists; choose another name with -o`);
+        mkdirSync(dirname(target), { recursive: true });
+        for (const f of all) {
+          writeFileSync(f.path, f.bytes);
+          process.stderr.write(`wrote ${f.path}\n`);
+        }
+      }
+      for (const n of made.notes) process.stderr.write(`note: ${n}\n`);
+      return 0;
+    }
+    case "serve": {
+      const { readToken, serve } = await import("./server.js");
+      const port = values.port === undefined ? 8787 : Number(values.port);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port takes a port number");
+      try {
+        const token = values["token-file"] ? readToken(values["token-file"]) : process.env.TEXWRIGHT_TOKEN || undefined;
+        const { url } = await serve({ host: values.host, port, token, origins: values["allow-origin"], hosts: values["allow-host"], publicUrl: values["public-url"], timeoutMs });
+        process.stderr.write(`texwright serves ${url}/v1 (REST) and ${url}/mcp (MCP)${token ? "" : ", for this computer only"}\n`);
+      } catch (e) {
+        fail((e as Error).message);
+      }
+      await new Promise<void>((stop) => {
+        process.once("SIGINT", () => stop());
+        process.once("SIGTERM", () => stop());
+      });
       return 0;
     }
     default:
@@ -359,6 +419,10 @@ async function main(argv: string[]): Promise<number> {
     from: fromNorm,
     meta,
     theme: values.theme,
+    brand: values.brand,
+    // --brand is the person's own word: a file is found from where they are, and may lie outside the document's folder.
+    brandPaths: values.brand ? [process.cwd(), dirname(resolve(values.brand))] : undefined,
+    slides: values.slides,
     css: values.css,
     paper: paper as ConvertOptions["paper"],
     landscape: values.landscape,

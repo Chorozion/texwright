@@ -447,6 +447,7 @@ const LAZY = [
   "font/",
   "layout/",
   "math/",
+  "ooxml/",
   "parse/latex",
   "pdf/",
   "pstricks/",
