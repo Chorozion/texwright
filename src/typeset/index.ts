@@ -13,10 +13,11 @@ import type { Numbering } from "../transform/numbering.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { CitationOutput } from "../write/html.js";
 import { withDocumentFonts } from "./brandfonts.js";
-import { type InlineState, type Theme, geometry, lengthPt, textStyle, theme as loadTheme } from "./style.js";
+import { type Brand, brandRgb } from "../brand.js";
+import { type InlineState, type Theme, brandedTheme, geometry, lengthPt, textStyle, theme as loadTheme } from "./style.js";
 import { parseMicrotype } from "../layout/microtype.js";
 import { Typesetter } from "./typesetter.js";
-import { lintLayout } from "../lint.js";
+import { contrast, lintLayout } from "../lint.js";
 
 export { PAPER, geometry, lengthPt, theme } from "./style.js";
 export { Typesetter } from "./typesetter.js";
@@ -36,6 +37,8 @@ export interface PdfLayoutOptions {
   maxPasses?: number;
   /** Body size in points; the theme scales to it. */
   fontSize?: number;
+  /** Colors, faces and logo over the theme's; none when absent. */
+  brand?: Brand;
 }
 
 export interface PdfInput {
@@ -90,6 +93,15 @@ class PageProbe extends Map<string, AnchorInfo> {
   }
 }
 
+/** The logo as an image the typesetter can load, at the brand's width or as large as the top margin leaves room for. */
+function logoBox(brand: Brand, top: number): { src: string; width: number; height: number } | undefined {
+  const onDark = contrast(brandRgb(brand.colors.background), [1, 1, 1]) > 4.5;
+  const l = (onDark && brand.logoOnDark) || brand.logo;
+  if (!l?.natural) return undefined;
+  const height = Math.min(Math.max(10, Math.min(40, top - 25 - 14)), (l.width * l.natural[1]) / l.natural[0]);
+  return { src: `data:${l.mime};base64,${Buffer.from(l.bytes).toString("base64")}`, width: (height * l.natural[0]) / l.natural[1], height };
+}
+
 /** Fixed creation date for reproducible builds (SOURCE_DATE_EPOCH, in seconds), else now. */
 function buildDate(): Date {
   const epoch = Number(process.env.SOURCE_DATE_EPOCH);
@@ -114,19 +126,25 @@ export interface LaidOutPages {
  */
 export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDocumentWriter): LaidOutPages {
   const { doc, diagnostics } = input;
-  const t = withMicrotype(paragraphShape(withDocumentFonts(loadTheme(o.theme, o.fontSize), doc.meta.extra, o.images, diagnostics), doc.meta.extra), doc.meta.extra);
+  const base = loadTheme(o.theme, o.fontSize);
+  const t = withMicrotype(paragraphShape(withDocumentFonts(o.brand ? brandedTheme(base, o.brand) : base, doc.meta.extra, o.images, diagnostics), doc.meta.extra), doc.meta.extra);
   const g = geometry(o.paper, o.landscape, o.margin);
   const imageCache = new Map<string, HNode | null>();
   const small: InlineState = { bold: false, italic: false, mono: false, sans: false, size: t.smallSize, smallCaps: false };
-  const muted: InlineState = { ...small, color: [0.4, 0.4, 0.4] };
+  const muted: InlineState = { ...small, color: t.mutedColor ?? [0.4, 0.4, 0.4] };
   const pageNumbers = o.pageNumbers ?? t.pageNumbers;
 
   const line = (text: string, state: InlineState): HNode[] => shapeText(text, textStyle(t, state));
   const full = (children: HNode[]): HBox => hpack(children, { width: g.textWidth }).box;
 
-  const header = o.header
-    ? (): HBox => full([glue(0, 1, 0, 1), ...line(o.header!, muted)])
-    : undefined;
+  // The logo sits at the right of the running head, no taller than the head margin allows; the text then goes left.
+  const mark = o.brand?.logo && logoBox(o.brand, g.top);
+  let logo: HNode | undefined;
+  const header = mark
+    ? (): HBox => full([...(o.header ? line(o.header, muted) : []), glue(0, 1, 0, 1), ...(logo ? [logo] : [])])
+    : o.header
+      ? (): HBox => full([glue(0, 1, 0, 1), ...line(o.header!, muted)])
+      : undefined;
   const footer = (n: number, _marks: PageMarks): HBox | undefined => {
     const left = o.footer ? hpack(line(o.footer, muted)).box : undefined;
     if (pageNumbers === "none" && !left) return undefined;
@@ -158,6 +176,7 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
       pages,
       imageCache,
     });
+    if (mark) logo ??= ts.logo(mark.src, mark.width, mark.height);
     const result = buildPages(ts.document(), {
       textHeight: g.textHeight,
       textWidth: g.textWidth,
@@ -184,7 +203,7 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
   return {
     pages: result.pages,
     passes,
-    ship: { pageWidth: g.pageWidth, pageHeight: g.pageHeight, margins: { top: g.top, left: g.left, right: g.right, bottom: g.bottom } },
+    ship: { pageWidth: g.pageWidth, pageHeight: g.pageHeight, margins: { top: g.top, left: g.left, right: g.right, bottom: g.bottom }, ink: t.ink, background: t.background },
     anchors: result.anchors,
   };
 }

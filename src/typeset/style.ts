@@ -11,6 +11,7 @@
 import { type Font, bundledFont, fallbackFor, findSystemFont } from "../font/index.js";
 import type { FontResolver, MicrotypeOptions, TextStyle } from "../layout/index.js";
 import type { Color } from "../layout/types.js";
+import { type Brand, brandRgb } from "../brand.js";
 
 export const PAPER: Record<string, [number, number]> = {
   letter: [612, 792],
@@ -103,6 +104,15 @@ export interface Theme {
   /** Page number position in the footer. */
   pageNumbers: "center" | "right" | "none";
   emergencyStretch: number;
+  /** A brand's face for the title and headings, when it differs from the body's. */
+  headings?: Family;
+  /** The document title in a brand's color. */
+  titleColor?: Color;
+  /** A brand's text and page colors; black on white when absent. */
+  ink?: Color;
+  background?: Color;
+  /** Running heads and feet; mid grey when absent. */
+  mutedColor?: Color;
   /** Character protrusion and font expansion in justified paragraphs (layout/microtype.ts); off when absent. */
   microtype?: MicrotypeOptions | false;
 }
@@ -248,6 +258,29 @@ function baseTheme(name: string): Theme {
   };
 }
 
+/** The theme in a brand's colors and faces. The document's own fonts go on after it. */
+export function brandedTheme(t: Theme, brand: Brand): Theme {
+  const c = brand.colors;
+  const f = brand.fonts.families;
+  const out: Theme = {
+    ...t,
+    headingColor: brandRgb(c.primary),
+    titleColor: brandRgb(c.primary),
+    linkColor: brandRgb(c.link),
+    ruleColor: brandRgb(t.name === "article" ? c.primary : c.rule),
+    codeBackground: brandRgb(c.surface),
+    calloutBackground: brandRgb(c.surface),
+    calloutRule: brandRgb(c.accent),
+    mutedColor: brandRgb(c.muted),
+    ink: brandRgb(c.text),
+  };
+  if (c.background !== "#ffffff") out.background = brandRgb(c.background);
+  if (f?.body) t.bodySans ? (out.sans = f.body) : (out.serif = f.body);
+  if (f?.heading && f.heading !== f.body) out.headings = f.heading;
+  if (f?.mono) out.mono = f.mono.regular;
+  return out;
+}
+
 /** Text-style switches inside a paragraph. */
 export interface InlineState {
   bold: boolean;
@@ -257,6 +290,8 @@ export interface InlineState {
   size: number;
   color?: Color;
   smallCaps: boolean;
+  /** Set in the theme's heading face, when it has one. */
+  heading?: boolean;
 }
 
 const fallbackCache = new Map<string, Font | null>();
@@ -280,7 +315,7 @@ export function textStyle(t: Theme, s: InlineState): TextStyle {
   let primary: Font;
   if (s.mono) primary = t.mono;
   else {
-    const fam = s.sans || t.bodySans ? t.sans : t.serif;
+    const fam = (s.heading && t.headings) || (s.sans || t.bodySans ? t.sans : t.serif);
     primary = s.bold ? (s.italic ? fam.boldItalic : fam.bold) : s.italic ? fam.italic : fam.regular;
   }
   const stack = [primary, s.bold ? t.serif.bold : t.serif.regular, bundledFont("Main", s.bold ? "Bold" : "Regular"), bundledFont("AMS", "Regular")];

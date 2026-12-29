@@ -69,7 +69,44 @@ function documentFamilies(extra: Record<string, unknown>, policy: ImagePolicy, d
   return found;
 }
 
+/** One family as `mainfont` takes it, for a brand's fonts; undefined (reported as FONT002) when it cannot be used. */
+export function documentFamily(key: string, value: unknown, policy: ImagePolicy, diagnostics: Diagnostics): Family | undefined {
+  return new FontLoader(policy, diagnostics).family(key, value, undefined);
+}
+
 const woffCache = new Map<string, string>();
+
+/** A family's @font-face rules, added to `rules`, and the font-family value that uses it. */
+export function familyCss(name: string, fam: Family, rules: string[]): string {
+  const seen = new Set<Font>();
+  const styles: [Font, number, string][] = [
+    [fam.regular, 400, "normal"],
+    [fam.bold, 700, "normal"],
+    [fam.italic, 400, "italic"],
+    [fam.boldItalic, 700, "italic"],
+  ];
+  let embedded = false;
+  for (const [font, weight, style] of styles) {
+    const file = fileOf.get(font);
+    if (!file || fontDataSkippedNow()) continue;
+    if (seen.has(font)) continue; // one file, one rule; the browser derives a missing bold or italic
+    seen.add(font);
+    let data = woffCache.get(file);
+    const ext = extname(file).toLowerCase();
+    const format = ext === ".woff2" ? "woff2" : "woff";
+    if (data === undefined) {
+      const bytes = new Uint8Array(readFileSync(file));
+      data = Buffer.from(ext === ".woff" || ext === ".woff2" ? bytes : toWoff(bytes)).toString("base64");
+      // A few font files at a time: each is the whole font, base64 encoded.
+      if (woffCache.size >= 16) woffCache.delete(woffCache.keys().next().value!);
+      woffCache.set(file, data);
+    }
+    rules.push(`@font-face{font-family:"${name}";font-weight:${weight};font-style:${style};src:url(data:font/${format};base64,${data}) format("${format}")}`);
+    embedded = true;
+  }
+  const family = JSON.stringify(fam.regular.familyName);
+  return embedded ? `"${name}", ${family}` : family;
+}
 
 /**
  * CSS for HTML output: @font-face rules embedding the document's font files (TrueType and
@@ -81,37 +118,7 @@ export function documentFontCss(extra: Record<string, unknown> | undefined, poli
   if (!extra || !FONT_KEYS.some((k) => extra[k] !== undefined)) return "";
   const found = documentFamilies(extra, policy, diagnostics);
   const rules: string[] = [];
-  const stack = (key: string, fam: Family): string => {
-    const name = `tw-${key}`;
-    const seen = new Set<Font>();
-    const styles: [Font, number, string][] = [
-      [fam.regular, 400, "normal"],
-      [fam.bold, 700, "normal"],
-      [fam.italic, 400, "italic"],
-      [fam.boldItalic, 700, "italic"],
-    ];
-    let embedded = false;
-    for (const [font, weight, style] of styles) {
-      const file = fileOf.get(font);
-      if (!file || fontDataSkippedNow()) continue;
-      if (seen.has(font)) continue; // one file, one rule; the browser derives a missing bold or italic
-      seen.add(font);
-      let data = woffCache.get(file);
-      const ext = extname(file).toLowerCase();
-      const format = ext === ".woff2" ? "woff2" : "woff";
-      if (data === undefined) {
-        const bytes = new Uint8Array(readFileSync(file));
-        data = Buffer.from(ext === ".woff" || ext === ".woff2" ? bytes : toWoff(bytes)).toString("base64");
-        // A few font files at a time: each is the whole font, base64 encoded.
-        if (woffCache.size >= 16) woffCache.delete(woffCache.keys().next().value!);
-        woffCache.set(file, data);
-      }
-      rules.push(`@font-face{font-family:"${name}";font-weight:${weight};font-style:${style};src:url(data:font/${format};base64,${data}) format("${format}")}`);
-      embedded = true;
-    }
-    const family = JSON.stringify(fam.regular.familyName);
-    return embedded ? `"${name}", ${family}` : family;
-  };
+  const stack = (key: string, fam: Family): string => familyCss(`tw-${key}`, fam, rules);
   const main = found.get("mainfont");
   const sans = found.get("sansfont");
   const mono = found.get("monofont");

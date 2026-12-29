@@ -1,0 +1,55 @@
+# A brand: one file with a company's look, used the same way for PDF, HTML, Word and PowerPoint.
+# Save it as brands/<name>.yaml next to your documents, then write  brand: <name>  in a
+# document's front matter, or pass  --brand <name>.
+#
+# Everything is optional. What you leave out is worked out from the main color, and
+# `texwright check` says so when a color would be hard to read. Keep colors in quotes:
+# YAML reads an unquoted # as a comment.
+
+name: Your Company
+
+colors:
+  primary: "#1f3a5f"        # headings, table rules, title slides
+  accent: "#c2571a"         # bullets, callout bars
+  # secondary: "#5a7690"
+  # text: "#1d232a"
+  # background: "#ffffff"
+  # muted: "#56606b"        # captions, running heads, footers
+  # surface: "#f1f4f7"      # panels, code, banded rows
+  # rule: "#c9d1d9"
+  # link: "#0b57d0"
+  # on-primary: "#ffffff"   # text on the main color
+  # chart: ["#1f5a94", "#c2571a", "#2e7d5b", "#7a4fa3"]
+
+# A family name (font files in this folder or its fonts/ folder first, then installed
+# fonts), a file such as fonts/Inter-Regular.ttf, or {regular: ..., bold: ..., italic: ...}.
+# fonts:
+#   heading: Poppins
+#   body: Inter
+#   mono: JetBrains Mono
+
+# SVG, PNG or JPEG, relative to this file. `dark` is used on dark backgrounds.
+# logo:
+#   file: logo.svg
+#   dark: logo-white.svg
+#   alt: Your Company
+#   width: 1.25in
+
+# Used when a document doesn't set its own.
+document:
+  theme: modern             # article, modern, compact
+  papersize: letter
+  margin: 1in
+  # fontsize: 11pt
+  # header: Confidential
+  # footer: Your Company
+  page-numbers: right       # center, right, none
+
+slides:
+  size: "16:9"              # or "4:3"
+  title-size: 32            # points
+  body-size: 20
+  min-size: 14              # text is never made smaller than this to fit
+  title-style: dark         # title and section slides: dark (on the main color) or light
+  numbers: true
+  # footer: Your Company
