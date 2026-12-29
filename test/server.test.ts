@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { after, before, describe, it } from "node:test";
 import { type ServeOptions, createHttpServer, safeName } from "../src/server.js";
+import { germanWord } from "./wordkit.js";
 
 interface Answer {
   status: number;
@@ -64,6 +65,14 @@ describe("REST API", () => {
     assert.equal(b.headers["content-type"], "application/pdf");
     assert.equal(b.headers["x-texwright-errors"], "0");
     assert.equal(b.bytes.subarray(0, 5).toString(), "%PDF-");
+  });
+
+  it("takes a Word file in base64 and gives Markdown with its pictures", async () => {
+    const r = (await call(port, "/v1/render", { source: Buffer.from(germanWord()).toString("base64"), format: "docx", to: "md" })).json();
+    assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+    assert.match(Buffer.from(r.file.base64, "base64").toString("utf8"), /^# Einleitung$/m);
+    assert.deepEqual(Object.keys(r.files), ["output-media/image1.png"]);
+    assert.equal((await call(port, "/v1/repair", { source: "UEs=", format: "docx" })).status, 400);
   });
 
   it("uses files sent with the request, text and binary, in folders", async () => {

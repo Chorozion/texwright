@@ -42,6 +42,10 @@ Add `slides: true` to the front matter or ask for `.pptx`. A `#` heading starts 
 
 If they have a PowerPoint or Word template, turn it into a brand once: `import_brand` or `texwright brand template.pptx -o brands/acme.yaml`. Then write `brand: acme` in the front matter. Every format uses it.
 
+## Changing a Word file
+
+Turn it into Markdown (`texwright report.docx -t md`), edit the text, and write it back into the original: `texwright report.md -o new.docx --template report.docx` (MCP `template` on `render_document`). Styles, page setup, headers and footers stay. DOCX002 lists what the Markdown could not hold, such as comments; tell the person.
+
 ## Before handing it over
 
 Say which files you made, how many pages or slides, and any warning that is left. If something could not be fixed, say that too.

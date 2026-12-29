@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Word files are read: `texwright report.docx -t md` writes Markdown with the pictures beside it, and PDF, HTML, PowerPoint and JSON work too. Headings, lists, tables with merged cells, captions, references, footnotes, formulas, charts, code and page setup come across; what has no equivalent is DOCX002, with how many and where. Tracked changes are read as accepted (DOCX003).
+- Markdown is an output (`-t md`), from LaTeX and JSON as well as Word.
+- `--template original.docx` (MCP `template`) writes into another Word file: its styles, theme, lists, page setup, headers and footers stay, and only the text is new.
 - `texwright report doc.md` (MCP `quality_report`, API `quality()`) lays the document out, draws its pages and checks everything at once: pass or fail at a chosen strictness, a 0 to 100 score with the points each problem cost, and every finding with its page, box in points, source line and whether it was repaired, has an edit, or needs a person. `texwright schema report` prints the JSON's schema.
 - Tables choose their column widths from what must not break (words, numbers, dates, math). A table still too wide breaks long addresses and identifiers at their separators, then gets less padding, then smaller type down to 7 pt with hyphenation, then a page turned sideways. Long tables, captioned or not, continue on the next page with their header; `\multirow` cells no longer run into the next group.
 - Layout repair, on by default (`layout-repair: false`, `--no-layout-repair`): long tokens and formulas are broken, headings never end a page, one or two lines on a last page are pulled back, a callout longer than a page goes on in a second box. Each repair is reported as LAY007.

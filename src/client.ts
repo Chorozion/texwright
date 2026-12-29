@@ -28,7 +28,8 @@ export interface ClientOptions {
 }
 
 export interface DocumentOptions {
-  format?: "markdown" | "latex" | "json";
+  /** "docx" with the file in base64 as the source. */
+  format?: "markdown" | "latex" | "json" | "docx";
   /** Files the document uses, by relative name: text, or bytes. */
   files?: Record<string, string | Uint8Array>;
   brand?: string;
