@@ -31,6 +31,8 @@ const pdf = (source: string, extra: object = {}) => convert({ source, to: "pdf",
 const codes = (ds: { code: string; severity: string }[]) => ds.filter((d) => d.severity !== "info").map((d) => d.code);
 const ZW = "\u200b";
 
+const a11y = (source: string, extra: object = {}) => quality({ source, ...extra }).findings.filter((f) => f.code.startsWith("A11Y"));
+
 describe("breaks", () => {
   test("addresses, paths and identifiers break at their separators, never next to a stub", () => {
     assert.equal(breakableText("https://example.com/a/bcd/efgh", 2).split(ZW).join("|"), "https://|example.|com/|a/bcd/|efgh");
@@ -269,7 +271,6 @@ describe("the drawn page", () => {
 });
 
 describe("accessibility", () => {
-  const a11y = (source: string, extra: object = {}) => quality({ source, ...extra }).findings.filter((f) => f.code.startsWith("A11Y"));
   test("each check speaks, with its line", () => {
     const src = [
       "# One", "", "### Three", "", "#", "", "See [here](https://example.com) and [the user guide](https://example.com/guide).", "",
@@ -454,6 +455,24 @@ describe("tagged PDF", () => {
     assert.match(pages[0]!.artifacts, /Running head.*1/);
     assert.match(data, /\/Lang/);
     assert.doesNotMatch(data, /pdfuaid/, "no claim nobody has checked");
+  });
+  test("a title that is not printed names the file", async () => {
+    const letter = '---\npagetitle: "Letter to Acme"\nlang: en\n---\n\nDear Ann,\n';
+    const { pages, data } = await read(letter);
+    assert.deepEqual(pages[0]!.lines, ["P Dear Ann,"]);
+    assert.match(data, /\/Title \(Letter to Acme\)/);
+    assert.deepEqual(a11y(letter), []);
+    const html = String((await convert({ source: letter, to: "html" })).data);
+    assert.match(html, /<title>Letter to Acme<\/title>/);
+    assert.doesNotMatch(html.slice(html.indexOf("<body")), /Letter to Acme/);
+  });
+  test("names down the side of a table head their rows", async () => {
+    const memo = `${FM}| | |\n|:--|:--|\n| **To** | Ann |\n| **From** | Ben |\n`;
+    const { pages, data } = await read(memo);
+    assert.deepEqual(pages[0]!.lines.slice(1).map((l) => l.replace(/\s+/g, " ")), ["Table/TR/TH To", "Table/TR/TD Ann", "Table/TR/TH From", "Table/TR/TD Ben"]);
+    assert.equal(data.match(/\/Scope \/Row/g)?.length, 2);
+    assert.deepEqual(a11y(memo), []);
+    assert.equal(a11y(memo.replace("**From**", "From")).length, 1, "one plain name and it is a table without headers");
   });
   test("the header a long table repeats is read once", async () => {
     const rows = Array.from({ length: 90 }, (_, k) => `| r${k}x | value |`).join("\n");

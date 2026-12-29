@@ -1,6 +1,6 @@
 # texwright
 
-**Markdown and LaTeX to PDF for AI agents.** A TypeScript document engine with TeX-style mathematics, citations, cross-references, diagrams, footnotes, and a stdio Model Context Protocol (MCP) server. It also accepts a structured JSON document tree and writes self-contained HTML.
+**Markdown and LaTeX to PDF, Word, PowerPoint and HTML for AI agents.** A TypeScript document engine with TeX-style mathematics, citations, cross-references, diagrams, footnotes and slides, a report on what is wrong with the finished pages, and a Model Context Protocol (MCP) server. It also accepts a structured JSON document tree.
 
 No TeX installation. No browser. No runtime npm dependencies. Requires **Node.js 20+**.
 
@@ -27,6 +27,8 @@ These are actual page images rendered by texwright from the included Markdown so
 Also explore the [research showcase source](examples/showcase/showcase.md) and [PDF](examples/showcase/showcase.pdf), the [LaTeX article](examples/latex/article.tex) and [PDF](examples/latex/article.pdf), and the [architecture paper](paper/texwright.pdf).
 
 ## Install a ready-built release
+
+The published release is 0.3.4. Word and PowerPoint output, slides, brands, page repair, the quality report, the REST API and the client kits are newer than that: [build from source](#install-from-source) for them.
 
 Requires Node.js 20+. The versioned GitHub release includes the CLI, MCP server, fonts, themes, and templates. No compiler or source build is needed:
 
@@ -79,6 +81,7 @@ node dist/cli.mjs preview report.md --page 1
 ~~~
 
 After building, optionally run npm link to make the texwright command available on your PATH. The examples below use that command. Rebuild all documentation with npm run docs.
+
 ## Why another document tool
 
 Agent workflows benefit from precise source diagnostics, predictable dependencies, and page previews they can inspect. texwright brings parsing, mathematics, layout, and document output into one Node.js engine, with a repair loop that tools can drive directly.
@@ -88,7 +91,8 @@ texwright does the whole job in one small package:
 - **Its own engine.** Paragraphs are broken with the Knuth–Plass algorithm, math is laid out by the rules of Appendix G of *The TeXbook*, pages are built the way TeX builds them (footnotes at the foot of their page, figures that float, headings kept with their text), and the PDF is written directly with subset fonts. Everything runs on Node's standard library.
 - **LaTeX semantics where they matter.** `align` numbers each row and honours `\nonumber`; `\label`, `\ref`, `\eqref`, `\pageref` and `\cref` work in Markdown and LaTeX alike; `\newtheorem` counters are shared the way amsthm shares them; the table of contents and `\pageref` get exact page numbers from repeated layout passes, the way LaTeX's `.aux` file works.
 - **Diagnostics a program can act on.** Every problem has a stable code, a severity, a file, line and column, the offending line and a hint. An undefined reference suggests the nearest labels; an unknown citation key suggests the nearest keys; a formula that won't parse says where and why; a line that sticks into the margin says which paragraph. `--diagnostics json` gives one machine-readable report.
-- **Made for agents.** Diagnostics carry fixes in the shape of an edit (replace this text with that, here), and `texwright check --fix` applies the unambiguous ones. `--diagnostics compact` puts each problem on one line to save tokens. `texwright outline` tells an agent what is where in a long document without it reading the whole file. `texwright preview` draws the PDF's pages as PNG images with texwright's own rasterizer, so a model can look at what it made, and a PDF render reports the page every heading, figure and table landed on. `texwright mcp` offers all of this as tools (`render_document`, `preview_page`, `check_document`, `fix_document`, `repair_document`, `outline_document`, `new_document`, `get_schema`, `get_guide`). A document can also be emitted directly as JSON against a published schema (`texwright schema`). [AGENTS.md](AGENTS.md) is a full writing guide for people and models.
+- **Made for agents.** Diagnostics carry fixes in the shape of an edit (replace this text with that, here), and `texwright check --fix` applies the unambiguous ones. `--diagnostics compact` puts each problem on one line to save tokens. `texwright outline` tells an agent what is where in a long document without it reading the whole file. `texwright preview` draws the PDF's pages as PNG images with texwright's own rasterizer, so a model can look at what it made, and a PDF render reports the page every heading, figure and table landed on. `texwright mcp` offers all of this as tools. A document can also be emitted directly as JSON against a published schema (`texwright schema`). [AGENTS.md](AGENTS.md) is a full writing guide for people and models.
+- **Looks at its own pages.** Tables, long words and formulas are fitted to the page, headings stay with their text, and each such repair is reported. `texwright report` then draws the pages and gives one answer: pass or fail, a score, and every problem with its page and place, from overlapping text to a table without a header row.
 - **Reads what models write.** Models asked for a PDF reach for siunitx, mhchem and physics commands, `thebibliography`, `algorithmic`, the `letter` and `exam` classes, tcolorbox, pandoc's front matter and chat-style Markdown. texwright takes all of these as they are written. [bench/](bench/) holds 80 documents that models wrote for a PDF and the runner that measures how many come out clean on the first try.
 - **Safe with untrusted input.** Agent-written documents are untrusted, so raw HTML is sanitized, nothing is fetched from the network, every expansion mechanism has a budget, and images are read only from the document's folder unless you widen that explicitly.
 
@@ -130,8 +134,10 @@ LaTeX works too: `\documentclass{article}` documents with sections, figures, tab
 
 ## Output
 
-- **PDF**: set in Latin Modern (LaTeX's own Computer Modern, with ligatures and kerning) and hyphenated with TeX's patterns. Letter, A4, A5, Legal or B5, portrait or landscape, with page numbers, an optional running head, bookmarks, links and searchable text. Fonts are subset, so a typical paper is a hundred-odd KB. SVG figures are drawn as vectors, with gradients, transparency, masks, blend modes, text on paths and HTML labels, much as a browser draws them; a filter's blur or shadow becomes an image under the shape. PNG and JPEG images are embedded. Set `SOURCE_DATE_EPOCH` and the same input gives the same bytes.
+- **PDF**: set in Latin Modern (LaTeX's own Computer Modern, with ligatures and kerning) and hyphenated with TeX's patterns. Letter, A4, A5, Legal or B5, portrait or landscape, with page numbers, an optional running head, bookmarks, links and searchable text. Fonts are subset, so a typical paper is a hundred-odd KB. SVG figures are drawn as vectors, with gradients, transparency, masks, blend modes, text on paths and HTML labels, much as a browser draws them; a filter's blur or shadow becomes an image under the shape. PNG and JPEG images are embedded. The PDF is tagged for screen readers: headings, lists, tables with header cells, descriptions of figures and formulas, in reading order. Set `SOURCE_DATE_EPOCH` and the same input gives the same bytes.
 - **HTML**: one self-contained file with fonts and images embedded, math as MathML, and no scripts.
+- **Word**: `texwright paper.md -o paper.docx`. Headings are Word's own styles, equations are Word equations, tables and charts can be edited, and numbers, references and the table of contents are fields that Word updates.
+- **PowerPoint**: `texwright talk.md -o talk.pptx`. Text, tables and charts can be edited, each layout has its slide master and placeholders, and speaker notes go with their slides.
 - **JSON**: the document tree after numbering, for tooling.
 
 Three themes: `article` (the default, a LaTeX article look in Latin Modern), `modern` and `compact` (an installed sans-serif face). Layout lives in the document, in pandoc's front matter keys or LaTeX's class options, so an agent changes it by editing the file:
@@ -149,6 +155,48 @@ theme: modern
 ```
 
 `--css` adds your own CSS to HTML output.
+
+## Slides
+
+A document with `format: slides` in its front matter is a deck. Each `##` starts a slide, and texwright picks a layout from what is on it: a title, a statement, bullets, two or three columns, a picture beside text, a chart, a table, a quote.
+
+```markdown
+---
+title: Third quarter
+format: slides
+brand: slate
+---
+
+## Sales grew in every region
+
+- North up 12%
+- South up 7%
+
+::: notes
+Mention the new office here.
+:::
+```
+
+The deck is laid out by texwright before it is written, so text that does not fit is made smaller within the brand's limits or carried to another slide, and anything that still overflows or overlaps is reported (SLD001 to SLD006) with its slide. The same source gives a PDF, a PowerPoint file and pictures of the slides. `texwright new slides` writes a deck to start from.
+
+## Brands
+
+A brand is a YAML file with a company's colors, fonts, logo and footer. `brand: acme.yaml` in the front matter dresses reports, Word files, slides and charts in it, and texwright checks that its colors can be read on each other. `texwright brand company.pptx -o acme.yaml` makes one from the PowerPoint or Word template a company already has. `texwright new brand` writes one to fill in.
+
+## Charts
+
+A ```` ```chart ```` block is a chart in any output. In Word and PowerPoint it is a native chart whose numbers open in Excel.
+
+````markdown
+```chart
+type: column
+title: Sales by quarter
+x: [Q1, Q2, Q3]
+series:
+  North: [120, 132, 148]
+  South: [80, 84, 90]
+```
+````
 
 ## Diagrams and drawings
 
@@ -171,7 +219,7 @@ BibTeX (including biblatex dates and `journaltitle`, `@string`, accents and corp
 
 ## Using it from an AI agent
 
-texwright exposes ten MCP tools: render_document, preview_page, check_document, fix_document, repair_document, quality_report, outline_document, new_document, get_schema, and get_guide.
+texwright exposes 11 MCP tools: render_document, preview_page, check_document, fix_document, repair_document, quality_report, outline_document, new_document, import_brand, get_schema, and get_guide.
 
 Build from source, then configure an MCP client to start the local bundle with Node. Use absolute paths; this illustrates the common mcpServers format:
 
@@ -189,6 +237,8 @@ Build from source, then configure an MCP client to start the local bundle with N
 On Windows, JSON paths can use forward slashes (for example D:/texwright/dist/cli.mjs). See the [agent integration guide](docs/agent-guide.md) for tool arguments and the [generated MCP catalog](docs/reference/mcp-tools.json) for exact schemas.
 The server reads and writes only inside `--root` (default: the folder it starts in), and each request runs in its own worker thread with a time limit (`--timeout`, default 120 s), so a hostile document can't reach other files or stall the server. Agents that prefer a shell can use the CLI the same way: `texwright check doc.md --diagnostics json`, fix, repeat.
 
+Other programs can use `texwright serve`, a REST API that also speaks MCP over HTTP. It answers this computer only unless it is given a token. JavaScript and Python clients come with it; see [the API guide](docs/api.md).
+
 ## Library
 
 ```js
@@ -200,7 +250,7 @@ if (!res.ok) for (const d of res.diagnostics) console.error(`${d.line}:${d.col} 
 
 ## Limits
 
-texwright is not a TeX engine. It draws what documents use TikZ, pgfplots (2D and 3D), forest, circuitikz and PSTricks for, but not every package built on them: a picture it cannot draw at all is reported (LTX004), so export that figure as SVG or PNG. PSTricks' `psmatrix` is not supported. tikz-cd diagrams are drawn approximately, with straight arrows on a grid. PDF files can't yet be used as figures (IMG003). Hyphenation patterns are bundled for English only. Scripts that need complex shaping (Arabic, the Indic scripts) and right-to-left text aren't supported, and the PDF is not tagged for screen readers yet. In SVG figures, lighting, turbulence and displacement filters are left out (their input passes through), and HTML inside `foreignObject` is drawn as labels (text, fonts, colours, line breaks, centring) rather than with general CSS layout. Colour emoji come out in one colour.
+texwright is not a TeX engine. It draws what documents use TikZ, pgfplots (2D and 3D), forest, circuitikz and PSTricks for, but not every package built on them: a picture it cannot draw at all is reported (LTX004), so export that figure as SVG or PNG. PSTricks' `psmatrix` is not supported. tikz-cd diagrams are drawn approximately, with straight arrows on a grid. PDF files can't yet be used as figures (IMG003). Hyphenation patterns are bundled for English only. Scripts that need complex shaping (Arabic, the Indic scripts) and right-to-left text aren't supported. The PDF's tags have been read back with Poppler and PyMuPDF, and it makes no claim to PDF/UA. Word and PowerPoint files are checked against the rules of their format, and how Office lays them out can differ from texwright's own pages. In SVG figures, lighting, turbulence and displacement filters are left out (their input passes through), and HTML inside `foreignObject` is drawn as labels (text, fonts, colours, line breaks, centring) rather than with general CSS layout. Colour emoji come out in one colour.
 
 ## For LLMs and retrieval tools
 
@@ -212,7 +262,7 @@ All important instructions are ordinary Markdown; the page images have descripti
 
 **Can an LLM generate a PDF without LaTeX installed?** Yes. Give texwright Markdown, LaTeX source in its supported subset, or a JSON document tree; it performs typesetting itself.
 
-**Does this use a browser or a hosted rendering service?** No. PDF, HTML, diagram rendering, and page previews run locally in Node.js.
+**Does this use a browser or a hosted rendering service?** No. PDF, Word, PowerPoint, HTML, diagram rendering, and page previews run locally in Node.js.
 
 **How should an agent handle a failed render?** Read the diagnostics and exit status, apply safe fixes or revise the source, then render and inspect pages again. A PDF file can exist even when the render reports errors.
 

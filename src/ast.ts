@@ -216,6 +216,8 @@ export type Block =
 
 export interface Meta {
   title?: Inline[];
+  /** The document's title where it is not printed: file properties, browser tabs, screen readers. Pandoc's pagetitle. */
+  pageTitle?: string;
   subtitle?: Inline[];
   author?: Inline[][];
   /** Each author's affiliation, by position in `author` (null for none). */
@@ -262,6 +264,19 @@ export type InlineType = Inline["t"];
 
 export function emptyDocument(): Document {
   return { texwright: 1, meta: {}, blocks: [] };
+}
+
+/** The title for file properties, tabs and screen readers; empty when there is none. */
+export const documentTitle = (meta: Document["meta"]): string => meta.pageTitle?.trim() || plainText(meta.title).trim();
+
+/**
+ * Whether a table names its rows down the side and has no header row on top: every first cell is bold,
+ * the way the To, From and Date of a memo are.
+ */
+export function headedByRow(b: Extract<Block, { t: "Table" }>): boolean {
+  if (b.head.some((r) => r.some((c) => c.content.length))) return false;
+  const bold = (c: TableCell | undefined): boolean => !!c?.content.length && c.content.every((i) => i.t === "Strong" || i.t === "SoftBreak");
+  return b.body.length > 0 && b.body.every((r) => r.length > 1 && bold(r[0]) && !bold(r[1]));
 }
 
 /** Plain text of an inline run, for ids, PDF bookmarks and sorting. */

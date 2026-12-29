@@ -1,5 +1,6 @@
 ---
 title: "Course Name: Problem Set 1"
+lang: en
 author: [Your Name]
 date: today
 number-sections: false

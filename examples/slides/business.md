@@ -1,5 +1,6 @@
 ---
 title: Northwind Harbor Logistics
+lang: en
 subtitle: Third quarter review and plan for the winter season
 author:
   - Ada Marsh

@@ -1,5 +1,6 @@
 ---
 title: "Proposal: Project Name"
+lang: en
 author:
   - name: Your Name
     affiliation: Organization

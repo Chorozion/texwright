@@ -1,5 +1,6 @@
 ---
 title: "Your Name"
+lang: en
 subtitle: "Job title · city · email@example.com · +1 555 0100 · example.com"
 theme: compact
 max-pages: 1

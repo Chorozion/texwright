@@ -59,6 +59,7 @@ describe("front matter", () => {
       "    affiliation: Uni",
       "keywords: alpha, beta",
       "lang: en-GB",
+      "pagetitle: For the tab",
       "bibliography: refs.bib",
       "citation-style: author-year",
       "macros:",
@@ -81,6 +82,7 @@ describe("front matter", () => {
     assert.deepEqual(m.author, [[{ t: "Text", text: "Ann Lee" }], [{ t: "Text", text: "Bob Roe" }]]);
     assert.deepEqual(m.keywords, ["alpha", "beta"]);
     assert.equal(m.lang, "en-GB");
+    assert.equal(m.pageTitle, "For the tab");
     assert.deepEqual(m.bibliography, ["refs.bib"]);
     assert.equal(m.citationStyle, "author-year");
     assert.deepEqual(m.macros, { "\\R": "\\mathbb{R}", "\\N": "\\mathbb{N}" });

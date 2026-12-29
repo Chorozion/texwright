@@ -171,6 +171,9 @@ export function frontMatterMeta(fm: FrontMatter, firstLine: number, h: MetaHelpe
       case "keywords":
         meta.keywords = stringList(value, true);
         break;
+      case "pagetitle":
+        meta.pageTitle = scalarText(value);
+        break;
       case "lang":
         meta.lang = scalarText(value);
         break;
@@ -238,7 +241,7 @@ export function frontMatterMeta(fm: FrontMatter, firstLine: number, h: MetaHelpe
 }
 
 const KNOWN_KEYS = new Set([
-  "title", "subtitle", "date", "author", "authors", "affiliation", "institute", "abstract", "keywords", "lang", "bibliography", "citation-style", "citationStyle",
+  "title", "pagetitle", "subtitle", "date", "author", "authors", "affiliation", "institute", "abstract", "keywords", "lang", "bibliography", "citation-style", "citationStyle",
   "macros", "toc", "number-sections", "numberSections", "numbersections", "toc-depth", "tocDepth", "number-within", "numberWithin",
 ]);
 

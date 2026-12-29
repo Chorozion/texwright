@@ -90,10 +90,21 @@ describe("REST API", () => {
     assert.equal(fixed.fixed.length, 1);
   });
 
+  it("reports on the drawn pages", async () => {
+    const good = (await call(port, "/v1/report", { source: "---\ntitle: A\nlang: en\n---\n\n# One\n\nText." })).json();
+    assert.equal(good.ok, true);
+    assert.equal(good.report.score, 100);
+    const bad = (await call(port, "/v1/report", { source: "# One\n\nSee @fig:none.", strictness: "draft" })).json();
+    assert.equal(bad.ok, false);
+    assert.ok(bad.report.findings.some((f: { code: string; severity: string }) => f.code === "REF001" && f.severity === "error"));
+    assert.doesNotMatch(JSON.stringify(bad), /texwright-serve-/);
+    assert.equal((await call(port, "/v1/report", { source: "x", strictness: "hard" })).status, 400);
+  });
+
   it("describes itself", async () => {
     const api = (await call(port, "/v1/openapi.json")).json();
     assert.equal(api.openapi, "3.1.0");
-    for (const op of ["render", "check", "preview", "outline", "repair"]) assert.ok(api.paths[`/v1/${op}`].post.requestBody);
+    for (const op of ["render", "check", "preview", "outline", "report", "repair"]) assert.ok(api.paths[`/v1/${op}`].post.requestBody);
     assert.equal((await call(port, "/v1/health")).json().name, "texwright");
     assert.ok((await call(port, "/v1/templates")).json().length > 5);
     assert.match((await call(port, "/v1/templates/memo")).json().source, /^---/);

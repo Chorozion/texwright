@@ -3,6 +3,7 @@ title: "texwright"
 subtitle: "Technical documents, from an agent's first draft to the finished page"
 author: [Sophia, Xe5, Thomas Garren]
 date: "Version 0.3.4"
+lang: en
 theme: modern
 papersize: a4
 page-numbers: right
@@ -16,7 +17,7 @@ diagram-theme: neutral
 
 # A document engine for AI workflows {#sec:purpose}
 
-Write Markdown, LaTeX, or a structured JSON document. texwright resolves its equations, references, citations, figures, and footnotes, then writes a PDF or self-contained HTML file using its own typesetting engine.
+Write Markdown, LaTeX, or a structured JSON document. texwright resolves its equations, references, citations, figures, and footnotes, then writes a PDF, a Word or PowerPoint file that can be edited, or self-contained HTML, using its own typesetting engine.
 
 The same program checks the draft, suggests precise edits, and draws page previews. An agent can inspect both the source and the finished layout.
 
@@ -27,13 +28,15 @@ flowchart LR
   render --> inspect[Inspect pages]
 ~~~
 
-## Three ways to use it
+## Four ways to use it
 
 **Command line.** Run checks, render files, or watch a document while editing.
 
-**MCP server.** Give an agent nine tools for checking, repairing, rendering, inspecting, and creating documents.
+**MCP server.** Give an agent 11 tools for checking, repairing, rendering, judging, and creating documents.
 
 **JavaScript library.** Call the conversion API from a Node.js application.
+
+**REST API.** Run texwright serve and call it from the JavaScript or Python client, or anything that speaks HTTP.
 
 ::: note
 Node.js 20 or later is required. Rendering needs no TeX installation, browser, or runtime npm dependencies. Building from source uses development dependencies.
@@ -51,8 +54,11 @@ Node.js 20 or later is required. Rendering needs no TeX installation, browser, o
 | Research | BibTeX or CSL-JSON; numeric or author-year citations |
 | Figures | SVG, PNG, JPEG; diagrams authored as text |
 | Drawing languages | Mermaid, TikZ, pgfplots, forest, circuitikz, PSTricks |
-| Page design | Three themes, brand fonts, margins, running heads |
-| Automation | CLI, JavaScript API, stdio MCP, structured diagnostics |
+| Page design | Three themes, company brands, margins, running heads |
+| Slides | 12 layouts, notes, overflow and overlap checks |
+| Office | Word and PowerPoint with editable tables, charts, equations |
+| Accessibility | Tagged PDF; checks of headings, tables, links, contrast |
+| Automation | CLI, JavaScript, Python, REST, MCP, structured diagnostics |
 
 Table: Capabilities available in this source version. {#tbl:features}
 
@@ -66,6 +72,7 @@ flowchart TD
   ast --> refs[Numbering and citations]
   refs --> layout[Typesetting and layout]
   layout --> pdf[PDF and page previews]
+  refs --> office[Word and PowerPoint]
   refs --> html[HTML and JSON]
 ~~~
 
@@ -94,12 +101,13 @@ The repository is the installation source for this version. The unscoped npm pac
 
 ## Use diagnostics as the contract
 
-A successful check verifies the document before page layout. A render can still reveal an overflowing table, delayed figure, or missing glyph. Read the exit status and diagnostics, then inspect the page image. The presence of a PDF alone does not establish success.
+A successful check verifies the document before page layout. A render can still reveal a table that is too wide, a delayed figure, or a missing glyph. The report command draws the pages and looks for these. Read its verdict and the exit status, then look at the page image. The presence of a PDF alone does not establish success.
 
 ## Known boundaries
 
 - English hyphenation is bundled. Complex shaping and right-to-left scripts are not supported.
-- PDF output is not yet tagged for screen readers.
+- PDF output is tagged for screen readers and makes no claim to PDF/UA.
+- Office may lay out a Word or PowerPoint file a little differently from the PDF.
 - Remote images are not embedded in PDF. Keep SVG, PNG, or JPEG assets with the source.
 - Unsupported drawing features may be approximated with diagnostics.
 - Image and include access is restricted to the document folder unless explicitly widened.

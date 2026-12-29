@@ -4,7 +4,7 @@
  */
 
 import { buildDate } from "../util/clock.js";
-import { type Document, type Inline, type Pos, plainText } from "../ast.js";
+import { documentTitle, type Document, type Inline, type Pos, plainText } from "../ast.js";
 import { Diagnostics } from "../diagnostics.js";
 import { type AnchorInfo, type HNode, type Page, type PageMarks, buildPages, glue, hpack, kern, layoutUntilStable, shapeText, shipout } from "../layout/index.js";
 import type { HBox } from "../layout/types.js";
@@ -369,7 +369,7 @@ export function typesetPdf(input: PdfInput, o: PdfLayoutOptions): PdfResult {
   shipout(writer, pages, { ...ship, tagged: o.tagged !== false });
   const m = doc.meta;
   writer.setInfo({
-    title: m.title ? plainText(m.title) : undefined,
+    title: documentTitle(m) || undefined,
     author: m.author?.length ? m.author.map((a: Inline[]) => plainText(a)).join(", ") : undefined,
     keywords: m.keywords?.join(", "),
     subject: m.subtitle ? plainText(m.subtitle) : undefined,

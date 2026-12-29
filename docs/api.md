@@ -1,6 +1,7 @@
 ---
 title: "texwright over HTTP, from JavaScript and from Python"
 author: SOPHIA XT LLC
+lang: en
 theme: modern
 page-numbers: right
 number-sections: true
@@ -44,6 +45,7 @@ Table: Calls {#tbl:calls}
 | `POST /v1/check` | Diagnostics only |
 | `POST /v1/repair` | The corrected `source`, the fixes made, and the document when no errors are left |
 | `POST /v1/preview` | Pages or slides as PNG |
+| `POST /v1/report` | Pass or fail, a score, and each problem on the drawn pages with its place |
 | `POST /v1/outline` | Headings, figures, tables and references in order |
 | `GET /v1/templates/memo` | A starter document |
 | `GET /v1/health` | Whether it is up, and its version |

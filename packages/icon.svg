@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com). packages/icon.png is this file at 1024 px. -->
+  <rect width="1024" height="1024" fill="#0a1628"/>
+  <path d="M232 128 H640 L792 280 V896 H232 Z" fill="#f4f8fc"/>
+  <path d="M640 128 V280 H792 Z" fill="#9fb4c9"/>
+  <path d="M328 368 H696 V464 H560 V704 H464 V464 H328 Z" fill="#0095c8"/>
+  <path d="M328 760 H696 V784 H328 Z M328 816 H568 V840 H328 Z" fill="#0a1628"/>
+</svg>

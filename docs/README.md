@@ -5,8 +5,10 @@ These guides are written in Markdown and rendered by texwright itself. The PDF, 
 | Guide | What it covers | Read or download |
 |---|---|---|
 | Project overview | Capabilities, architecture, installation, boundaries | [Source](overview.md) · [PDF](overview.pdf) · [HTML](overview.html) |
-| Agent integration | Workflow, nine MCP tools, exact arguments, diagnostics | [Source](agent-guide.md) · [PDF](agent-guide.pdf) · [HTML](agent-guide.html) |
+| Agent integration | Workflow, 11 MCP tools, exact arguments, diagnostics | [Source](agent-guide.md) · [PDF](agent-guide.pdf) · [HTML](agent-guide.html) |
 | Visual cookbook | Numbered mathematics, tables, pgfplots, Mermaid | [Source](cookbook.md) · [PDF](cookbook.pdf) · [HTML](cookbook.html) |
+
+Also here: [the REST API with its JavaScript and Python clients](api.md).
 
 ## See the output
 

@@ -1,5 +1,6 @@
 ---
 title: "Lecture Notes: Topic"
+lang: en
 author: [Instructor Name]
 date: today
 number-sections: true

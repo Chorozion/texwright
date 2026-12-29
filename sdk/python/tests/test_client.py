@@ -55,6 +55,7 @@ class Client(unittest.TestCase):
         self.assertIn("@sec:intro.", self.tw.repair("# Intro {#sec:intro}\n\nSee @sec:intr.").source)
         self.assertEqual(self.tw.preview("# One", dpi=50).images[0].png[1:4], b"PNG")
         self.assertIsNotNone(self.tw.outline("# One").outline)
+        self.assertFalse(self.tw.report("# One\n\nSee @fig:none.").report["pass"])
         self.assertTrue(self.tw.template("memo").startswith("---"))
 
     def test_bad_requests_raise(self):

@@ -440,10 +440,10 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         },
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         try {
           const args = raw as InputArgs & { strictness?: "draft" | "standard" | "strict" };
-          const res = await runIsolated({ op: "quality", options: { ...baseOptions(args), to: "pdf", strictness: args.strictness } }, timeoutMs);
+          const res = await runIsolated({ op: "quality", options: { ...baseOptions(args), to: "pdf", strictness: args.strictness } }, timeoutMs, signal);
           if (!res.quality) return respond(res, args.compact);
           if (args.compact === false) return json(res.quality);
           return { content: [{ type: "text", text: formatReport(res.quality, args.path ?? "document") }] };

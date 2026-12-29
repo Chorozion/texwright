@@ -17,17 +17,20 @@ If tools named `check_document`, `render_document` and `repair_document` are ava
 2. Write the content. The syntax you need most is below; `get_guide` or `texwright guide --short` has the rest.
 3. Repair and render in one call: `repair_document` or `texwright repair report.md -o report.docx`. Safe fixes are applied to the file. What is left comes with a line number and a hint.
 4. Fix what is left in the source. Never hide a problem by deleting the content it points at.
-5. Look at the result: `preview_page` or `texwright preview report.md --page 1,2`. Check that nothing is cut off, that tables are readable and that figures are where the text expects them.
+5. Judge the pages: `quality_report` or `texwright report report.md`. It draws them and answers pass or fail with a score, and gives each problem its page and place: overflow, overlaps, blank pages, small text, missing descriptions. `repaired` findings need nothing.
+6. Look at the result yourself: `preview_page` or `texwright preview report.md --page 1,2`. Check what the report cannot, such as whether a figure shows the right thing.
 
 If the same diagnostic comes back twice, read its explanation (`texwright explain CODE`) instead of trying the same change again.
 
 ## Writing
 
-- Settings go in front matter: `title`, `author`, `date`, `theme` (article, modern, compact), `papersize`, `toc`, `brand`, `bibliography`.
+- Settings go in front matter: `title`, `author`, `date`, `lang` (en), `theme` (article, modern, compact), `papersize`, `toc`, `brand`, `bibliography`.
 - Math: `$a^2$` in a line, `$$ ... $$ {#eq:name}` on its own.
 - Labels and references: `# Results {#sec:results}`, then `@sec:results`. Figures use `#fig:`, tables `#tbl:`, equations `#eq:`.
 - Citations: `[@key]` with a `.bib` file in `bibliography`.
 - Table captions: a line `Table: Sales by region. {#tbl:sales}` under the table.
+- Charts: a ```` ```chart ```` block with `type: column`, `x: [Q1, Q2]` and `series: {North: [120, 132]}`. Word and PowerPoint get a chart that can be edited.
+- Pictures: `![What it shows](file.png)`. The words are read aloud to people who cannot see it.
 - Callouts: `> [!note]`, `> [!tip]`, `> [!warning]`.
 - Use only facts, numbers and sources you have. A made-up citation passes every check here.
 

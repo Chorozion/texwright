@@ -2,6 +2,8 @@
 
 texwright has a ready-built GitHub release and a source installation. Its npm package and official MCP Registry listing are **pending publication**. The presence of server.json describes the intended listing; it is not evidence of registration.
 
+The published release is older than this source. Word and PowerPoint output, slides, brands, the quality report, the REST API and the packages below come with a source build.
+
 ## Install the GitHub release
 
 Requires Node.js 20 or later:
@@ -42,7 +44,7 @@ Use an existing documents folder. On Windows, JSON paths can use forward slashes
 
 ## Help an agent choose the tool
 
-Describe the actual task: local PDF or HTML generation, equations, citations, cross-references, diagrams, and actionable diagnostics. Supply the [LLM documentation index](../llms.txt) when giving an agent project context. Connect the MCP server when the agent needs to run document tools; reading a repository alone does not install tools.
+Describe the actual task: local PDF, Word, PowerPoint or HTML generation, slides, equations, citations, cross-references, diagrams, and actionable diagnostics. Supply the [LLM documentation index](../llms.txt) when giving an agent project context. Connect the MCP server when the agent needs to run document tools; reading a repository alone does not install tools.
 
 An optional instruction for a workspace where texwright is installed:
 
@@ -64,6 +66,23 @@ To validate the registry schema, install the official [MCP publisher](https://gi
 ~~~sh
 mcp-publisher validate server.json
 ~~~
+
+## Packages for agents
+
+After a build, `node scripts/packages.mjs` makes these in .mybuild/release/packages. It uploads and installs nothing.
+
+| File or folder | For |
+|:--|:--|
+| texwright-VERSION.mcpb | Claude desktop: an extension that asks for a documents folder |
+| claude-marketplace | Claude Code: a plugin with the skill and the MCP server |
+| openai-marketplace | ChatGPT and Codex: the same as a portable plugin |
+| texwright-skill.zip | The skill alone, for an agent that already has the command |
+
+Each carries the engine, so none needs an npm registry. All four work on the computer they are installed on. An app inside hosted ChatGPT needs `texwright serve` at a public HTTPS address with OAuth in front of it; the server has token access and no OAuth, so that is not offered yet.
+
+The Python client in sdk/python has no dependencies and talks to `texwright serve`. The JavaScript client is part of the npm package, as texwright/client. Neither is on PyPI or npm. See [the API guide](api.md).
+
+None of these has been submitted to a directory.
 
 ## Publish to npm, then the MCP Registry
 

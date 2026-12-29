@@ -48,7 +48,7 @@ function make(tag: ElementTag): StructNode {
     case "table":
       return { role: "Table", up };
     case "cell":
-      return { role: tag.head ? "TH" : "TD", up, colspan: tag.colspan, rowspan: tag.rowspan };
+      return { role: tag.head || tag.side ? "TH" : "TD", up, colspan: tag.colspan, rowspan: tag.rowspan, ...(tag.side && !tag.head ? { scope: "row" as const } : {}) };
     case "image":
       return up ?? { role: "Div" };
     case "callout":
