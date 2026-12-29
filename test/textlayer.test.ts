@@ -160,9 +160,9 @@ describe("text layer: spaces between words", () => {
     const text = extract(bytes);
     assert.ok(text.includes("Carrier: Lone Star Overnight"), text);
     assert.ok(text.includes("Tracking: LSO 99812 3341"), text);
-    // No doubled spaces, no space at a line's end.
+    // No doubled spaces, and none at a line's end but where the paragraph goes on.
     assert.ok(!/ {2}/.test(text), text);
-    for (const l of lines(text)) assert.ok(!/ $/.test(l), JSON.stringify(l));
+    for (const l of lines(text)) assert.ok(!/ $/.test(l) || l === "Carrier: Lone Star Overnight ", JSON.stringify(l));
     const viaPdfjs = await pdfjsText(bytes);
     assert.ok(viaPdfjs.includes("Carrier: Lone Star Overnight"), viaPdfjs);
   });
@@ -190,12 +190,15 @@ describe("text layer: spaces between words", () => {
     assert.ok(body.length >= 6, text);
     assert.ok(body.some((l) => /\p{L}-$/u.test(l)), `some line ends in a hyphen:\n${text}`);
     for (const l of body) {
-      assert.ok(!/ {2}/.test(l) && !/^ | $/.test(l), JSON.stringify(l));
+      assert.ok(!/ {2}/.test(l) && !/^ /.test(l), JSON.stringify(l));
       assert.ok(!/ -$/.test(l), `no space before the hyphen: ${JSON.stringify(l)}`);
     }
     // Joined again (a hyphen at a line end joins the halves), the paragraph reads back word for word.
-    const joined = body.map((l, i) => (i < body.length - 1 && /\p{L}-$/u.test(l) ? l.slice(0, -1) : l + " ")).join("").trim();
-    assert.equal(joined, words);
+    const joined = body.map((l, i) => (i < body.length - 1 && /\p{L}-$/u.test(l) ? l.slice(0, -1) : l)).join("");
+    assert.equal(joined, words, "a line broken between words stores the space, for readers that follow the tags alone");
+    // Without tags the lines end at their last letter.
+    const plain = lines(extract(await render(md.replace("---\n", "---\ntagged: false\n"))));
+    assert.deepEqual(plain.filter((l) => / $/.test(l)), []);
   });
 
   test("a line with many short words", async () => {

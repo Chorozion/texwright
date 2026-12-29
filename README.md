@@ -171,7 +171,7 @@ BibTeX (including biblatex dates and `journaltitle`, `@string`, accents and corp
 
 ## Using it from an AI agent
 
-texwright exposes nine MCP tools: render_document, preview_page, check_document, fix_document, repair_document, outline_document, new_document, get_schema, and get_guide.
+texwright exposes ten MCP tools: render_document, preview_page, check_document, fix_document, repair_document, quality_report, outline_document, new_document, get_schema, and get_guide.
 
 Build from source, then configure an MCP client to start the local bundle with Node. Use absolute paths; this illustrates the common mcpServers format:
 

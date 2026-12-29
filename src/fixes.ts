@@ -65,7 +65,8 @@ export function closestFix(bad: string, candidates: Iterable<string>, maxDistanc
   if (best === undefined || !better(bestS, secondS)) return undefined;
   // A change of letter case on top of another edit ("\Call" to "\cal") names a different command
   // more often than it fixes a typo, so only same-case near misses count as safe.
-  const safe = bestS[0] === 0 || (bestS[0] <= 2 && bestS[1] === bestS[0] && bad.length >= 4);
+  // Two edits in a short name are a guess: "\\nwith" is as near "\\Switch" as anything.
+  const safe = bestS[0] === 0 || (bestS[1] === bestS[0] && (bestS[0] === 1 ? bad.length >= 4 : bestS[0] === 2 && bad.length >= 8));
   return { replacement: best, safe };
 }
 

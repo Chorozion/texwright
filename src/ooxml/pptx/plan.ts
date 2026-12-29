@@ -303,7 +303,8 @@ export function planDeck(scene: DeckScene, colors: DeckColors): DeckPlan {
 
   const m = footers(usual, [2, 3, 4]);
   const content = layouts.get("content")!;
-  const pick = (role: BoxRole): Placeholder => content.placeholders.find((p) => p.role === role)!;
+  // sx! The layout may have lost its body above, in a deck whose content slides hold pictures alone; the master has one always.
+  const pick = (role: BoxRole): Placeholder => content.placeholders.find((p) => p.role === role) ?? make("content", SPECS.content.find((p) => p.role === role)!, "");
   const title: Placeholder = { ...pick("title"), type: "title" };
   // A deck of dark content slides on a light brand: the master stays in the brand's own colours.
   if (content.flipped) title.levels = single({ ...title.levels[0]!, color: primary });

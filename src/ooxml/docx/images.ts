@@ -10,9 +10,11 @@
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type Inline, plainText } from "../../ast.js";
-import type { BrandLogo } from "../../brand.js";
+import { type BrandLogo, brandRgb } from "../../brand.js";
 import type { ChartSpec } from "../../chart.js";
+import { chartColors } from "../../charts/colors.js";
 import type { Diagnostics } from "../../diagnostics.js";
+import { contrast } from "../../lint.js";
 import { isJpeg, parseJpeg } from "../../pdf/jpeg.js";
 import { isPng } from "../../pdf/png.js";
 import { svgToDrawing } from "../../svg/index.js";
@@ -95,8 +97,8 @@ export class Images {
     private readonly chartStyle: ChartStyle,
   ) {}
 
-  /** The picture for an image, or undefined when it cannot be shown (reported). */
-  load(i: ImageNode, bounds: ImageBounds): Picture | undefined {
+  /** The picture for an image, or undefined when it cannot be shown (reported). `sizeOnly` leaves an SVG undrawn. */
+  load(i: ImageNode, bounds: ImageBounds, sizeOnly = false): Picture | undefined {
     const d = this.diagnostics;
     const res = resolveImage(i.src, this.policy, d, i.pos);
     let bytes: Uint8Array | undefined;
@@ -117,7 +119,7 @@ export class Images {
       return undefined;
     }
     const want = { w: dimension(i.width, bounds), h: dimension(i.height, bounds) };
-    if (mime === "image/svg+xml") return this.svg(bytes, i, name, res.path, want, bounds);
+    if (mime === "image/svg+xml") return this.svg(bytes, i, name, res.path, want, bounds, sizeOnly);
     let r: ReturnType<typeof raster>;
     try {
       r = raster(bytes);
@@ -132,7 +134,7 @@ export class Images {
     return { bytes, ext: r.ext, ...fit(r.width * 0.75, r.height * 0.75, want, bounds) };
   }
 
-  private svg(bytes: Uint8Array, i: ImageNode, name: string, path: string | undefined, want: { w?: number; h?: number }, bounds: ImageBounds): Picture | undefined {
+  private svg(bytes: Uint8Array, i: ImageNode, name: string, path: string | undefined, want: { w?: number; h?: number }, bounds: ImageBounds, sizeOnly: boolean): Picture | undefined {
     const d = this.diagnostics;
     const text = new TextDecoder().decode(bytes);
     const policy = path ? { ...this.policy, baseDir: dirname(path) } : this.policy;
@@ -153,6 +155,7 @@ export class Images {
       d.add("IMG001", `${name} could not be drawn: ${(e as Error).message}`, i.pos);
       return undefined;
     }
+    if (sizeOnly) return { bytes, ext: "png", ...size };
     const png = svgToPng(bytes, size.width, size.height, 200, read);
     if (!png) {
       d.add("IMG001", `${name} could not be drawn`, i.pos);
@@ -169,7 +172,9 @@ export class Images {
   chart(i: ImageNode, spec: ChartSpec, p: Picture, id: number, rels: Rels, alt: string): string | undefined {
     let made: ReturnType<typeof chartParts>;
     try {
-      made = chartParts(spec, this.chartStyle);
+      const c = this.chartStyle;
+      // The colors of the picture in PDF and HTML, told apart the same way.
+      made = chartParts(spec, { ...c, colors: chartColors(spec, c.colors, contrast(brandRgb(c.background), [1, 1, 1]) > 4.5) });
     } catch (e) {
       this.diagnostics.add("OFF002", `The chart "${(alt || spec.title || "").slice(0, 60)}" is a picture in Word: ${(e as Error).message.split("\n")[0]}`, i.pos);
       return undefined;

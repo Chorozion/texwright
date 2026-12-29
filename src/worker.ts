@@ -3,7 +3,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { parentPort } from "node:worker_threads";
-import { type ConvertOptions, check, convert, fixDocument, outline, preview } from "./index.js";
+import { type ConvertOptions, check, convert, fixDocument, outline, preview, quality } from "./index.js";
 import { type IsolatedRequest, type IsolatedResult, type WorkerMemory, type WorkerRequest, type WorkerResponse, WORKER_LIMIT_BYTES } from "./isolate.js";
 import { clearCaches } from "./util/lru.js";
 
@@ -39,6 +39,10 @@ async function run(req: IsolatedRequest): Promise<IsolatedResult> {
     const res = preview(req.options);
     return { ok: res.ok, diagnostics: res.diagnostics, pageCount: res.pageCount, pages: res.pages, placement: res.placement };
   }
+  if (req.op === "quality") {
+    const report = quality(req.options);
+    return { ok: report.pass, diagnostics: [], quality: report };
+  }
   const res = await convert(req.options as ConvertOptions);
   return { ok: res.ok, diagnostics: res.diagnostics, output: res.output, stats: res.stats, ...(res.placement ? { placement: res.placement } : {}), ...(res.media ? { media: res.media.map((m) => m.path) } : {}) };
 }
@@ -69,17 +73,28 @@ function memory(): number {
   return used;
 }
 
+/** Once, when the bundle had no code cache yet: a host that never runs the command line would otherwise start slowly every time. */
+function saveCodeCache(): void {
+  const cache = (globalThis as Record<symbol, { save?: () => void } | undefined>)[Symbol.for("texwright.codeCache")];
+  if (!cache?.save) return;
+  cache.save();
+  cache.save = undefined;
+}
+
 parentPort?.on("message", ({ id, req }: WorkerRequest) => {
   run(req).then(
     (result) => {
       parentPort?.postMessage({ id, result } satisfies WorkerResponse);
       // After the answer, so that the caller does not wait for the collection.
-      setImmediate(() => parentPort?.postMessage({ memory: memory() } satisfies WorkerMemory));
+      setImmediate(() => {
+        parentPort?.postMessage({ memory: memory() } satisfies WorkerMemory);
+        saveCodeCache();
+      });
     },
     (e: Error) =>
       parentPort?.postMessage({
         id,
-        result: { ok: false, diagnostics: [{ code: "INT001", severity: "error", message: `Internal error: ${e.message}` }] },
+        result: { ok: false, diagnostics: [{ code: "INT001", severity: "error", message: `texwright failed on this document: ${e.message.split("\n")[0]}`, hint: "This is a bug in texwright, not in your document. Please report it with the input" }] },
       } satisfies WorkerResponse),
   );
 });

@@ -871,11 +871,16 @@ on("microtypesetup", (p, _sink, tok) => {
   x.microtype = typeof x.microtype === "string" && x.microtype ? `${x.microtype},${arg}` : arg;
 });
 
-on("numberwithin", (p, _sink, tok) => {
+on("numberwithin counterwithin", (p, _sink, tok) => {
+  p.consumeStar();
   p.readOptRaw();
   const what = p.readArgRaw(tok);
   const within = p.readArgRaw(tok);
-  if (what?.text.trim() === "equation" && /^(section|chapter)$/.test(within?.text.trim() ?? "")) p.meta.numberWithin = 1;
+  const counter = what?.text.trim() ?? "";
+  if (/^(equation|figure|table)$/.test(counter) && /^(section|chapter)$/.test(within?.text.trim() ?? "")) {
+    p.meta.numberWithin = 1;
+    p.meta.numberWithinFor = [...new Set([...(p.meta.numberWithinFor ?? []), counter])];
+  }
 });
 
 // ------------------------------------------------------------ bibliography
@@ -1210,6 +1215,14 @@ function argCount(p: Parser, tok: Token, o: { text: string } | undefined): numbe
   return 0;
 }
 
+// \fontsize{12}{14}\selectfont: sizes come from the theme and the size commands (\large).
+on("fontsize", (p, _sink, tok) => {
+  p.readArgRaw(tok);
+  p.readArgRaw(tok);
+  p.warnOnce("LTX007", tok, "\\fontsize is not applied; the text keeps its size", "Use \\small, \\large or \\Large, or set fontsize for the whole document");
+});
+on("selectfont", () => {});
+
 on("newcommand renewcommand providecommand DeclareRobustCommand", (p, _sink, tok) => {
   p.consumeStar();
   const name = macroName(p, tok);
@@ -1220,6 +1233,11 @@ on("newcommand renewcommand providecommand DeclareRobustCommand", (p, _sink, tok
   const body = p.readArgRaw(tok);
   if (!body) return;
   const mode = tok.value === "renewcommand" ? "renew" : tok.value === "providecommand" ? "provide" : "new";
+  // LaTeX: "Illegal parameter number in definition". \newcommand inside a body has ##1, or #1 of its own.
+  if (!/##|\\(re|provide)?newcommand|\\def\b/.test(body.text)) {
+    const high = Math.max(0, ...Array.from(body.text.matchAll(/(?<!\\)#([1-9])/g), (m) => Number(m[1])));
+    if (high > nargs) p.diag("LTX005", `${name} uses #${high} but takes ${nargs ? `only ${nargs}` : "no"} argument${nargs === 1 ? "" : "s"}, so #${high} is dropped`, tok, `Write \\${tok.value}{${name}}[${high}]{...}`);
+  }
   p.defineMacro(name, d ? { nargs, dflt: d.text, body: body.text } : { nargs, body: body.text }, mode, tok);
 });
 
@@ -1825,7 +1843,8 @@ on("endinput", (p) => {
 
 on("begin", (p, sink, tok) => beginEnv(p, sink, tok, p.cmdStart));
 
-on("item", (p, sink) => {
+on("item", (p, sink, tok) => {
+  p.diag("LTX005", "\\item outside a list; it is set as ordinary text", tok, "Put the items inside \\begin{itemize} ... \\end{itemize} (or enumerate)");
   const label = p.parseOptInlines();
   if (!label) return;
   for (const x of label) p.emit(sink, x);

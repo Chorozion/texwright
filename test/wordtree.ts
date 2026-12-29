@@ -7,6 +7,7 @@
  *   - formulas are compared as the equations Word stores, not as TeX
  *   - Plain and Para, a left-aligned and an unaligned column, heading levels against the highest
  *   - pictures get a size and lose their address; draw the diagrams of both trees first
+ *   - speaker notes, raw HTML
  *   - ids that no label or link asks for
  *
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
@@ -102,7 +103,7 @@ export function asWord(doc: Document): unknown {
           break;
         case "Image":
           if (i.attr?.attrs?.chart) add({ m: "", chart: chart(i.attr.attrs.chart) });
-          else add({ m: "", image: plainText(i.alt).replace(/\s+/g, " ").trim(), ...(i.title ? { title: i.title } : {}) });
+          else add({ m: "", image: plainText(i.alt).replace(/\\[A-Za-z]+|[^\p{L}\p{N}]/gu, ""), ...(i.title ? { title: i.title } : {}) });
           break;
         case "Note":
           if (i.blocks.length) add({ m: "", note: blocks(i.blocks) });
@@ -205,6 +206,8 @@ export function asWord(doc: Document): unknown {
       }
       case "Div": {
         const c = b.attr.classes ?? [];
+        // Speaker notes are not part of the text.
+        if (c.includes("notes")) return [];
         if (!c.length) return blocks(b.blocks);
         if (c.includes("hrule") && !b.blocks.length) return [{ t: "HorizontalRule" }];
         const title = b.attr.attrs?.title;
@@ -230,6 +233,7 @@ export function asWord(doc: Document): unknown {
   const top0 = doc.blocks[0]?.t === "TOC";
   return {
     title: runs(m.title ?? []),
+    pageTitle: m.title ? undefined : m.pageTitle,
     subtitle: runs(m.subtitle ?? []),
     author: (m.author ?? []).map((a) => runs(a)),
     date: runs(m.date ?? []),

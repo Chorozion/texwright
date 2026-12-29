@@ -62,7 +62,7 @@ for (let round = 0; round <= runs; round++) commands.forEach(([, args], k) => {
 commands.forEach(([name], k) => (results[name] = Math.round(median(times[k]))));
 
 // Import time of the bundle alone, measured inside the process.
-const importScript = `import { enableCompileCache } from "node:module"; enableCompileCache?.(); globalThis[Symbol.for("texwright.codeCache")] = "read"; const t = performance.now(); await import(${JSON.stringify(pathToFileURL(bundle).href)}); process.stdout.write(String(performance.now() - t));`;
+const importScript = `const t = performance.now(); await import(${JSON.stringify(pathToFileURL(bundle).href)}); process.stdout.write(String(performance.now() - t));`;
 const importTimes = [];
 for (let k = 0; k <= runs; k++) {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", importScript], { encoding: "utf8" });

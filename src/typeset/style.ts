@@ -8,7 +8,7 @@
  * available, falling back to the bundled fonts.
  */
 
-import { type Font, bundledFont, fallbackFor, findSystemFont } from "../font/index.js";
+import { type BundledStyle, type Font, bundledFont, fallbackFor, findSystemFont } from "../font/index.js";
 import type { FontResolver, MicrotypeOptions, TextStyle } from "../layout/index.js";
 import type { Color } from "../layout/types.js";
 import { type Brand, brandRgb } from "../brand.js";
@@ -59,6 +59,11 @@ export function geometry(paper: string, landscape: boolean, margin: string): Geo
   const parts = margin.split(/[,\s]+/).filter(Boolean).map((p) => lengthPt(p, 72));
   const [top, right = top!, bottom = top!, left = right] = parts.length === 2 ? [parts[0]!, parts[1]!, parts[0]!, parts[1]!] : parts.length ? parts : [72];
   return { pageWidth: w, pageHeight: h, top: top!, right, bottom, left, textWidth: w - left - right, textHeight: h - top! - bottom };
+}
+
+/** The same page turned: a landscape page with the same margins, for a table too wide for the column. */
+export function sideways(g: Geometry): Geometry {
+  return { ...g, pageWidth: g.pageHeight, pageHeight: g.pageWidth, textWidth: g.pageHeight - g.left - g.right, textHeight: g.pageWidth - g.top - g.bottom };
 }
 
 /** One family's faces. */
@@ -117,20 +122,33 @@ export interface Theme {
   microtype?: MicrotypeOptions | false;
 }
 
-function bundledFamily(): Family {
-  return {
-    regular: bundledFont("LMRoman", "Regular"),
-    bold: bundledFont("LMRoman", "Bold"),
-    italic: bundledFont("LMRoman", "Italic"),
-    boldItalic: bundledFont("LMRoman", "BoldItalic"),
-  };
+/**
+ * A bundled family whose files are opened when a face is first used: a short document uses two or
+ * three of the eight a theme names. One object per family for the life of the process, because
+ * cache keys tell class instances apart by identity (fingerprint in cache.ts).
+ */
+class BundledFaces implements Family {
+  constructor(
+    private readonly family: "LMRoman" | "SansSerif",
+    private readonly slanted: BundledStyle,
+  ) {}
+  get regular(): Font {
+    return bundledFont(this.family, "Regular");
+  }
+  get bold(): Font {
+    return bundledFont(this.family, "Bold");
+  }
+  get italic(): Font {
+    return bundledFont(this.family, "Italic");
+  }
+  get boldItalic(): Font {
+    return bundledFont(this.family, this.slanted);
+  }
 }
 
-function bundledSans(): Family {
-  const regular = bundledFont("SansSerif", "Regular");
-  const bold = bundledFont("SansSerif", "Bold");
-  return { regular, bold, italic: bundledFont("SansSerif", "Italic"), boldItalic: bold };
-}
+const SERIF = new BundledFaces("LMRoman", "BoldItalic");
+/** The bundled sans has no bold italic; its bold stands in. */
+const SANS = new BundledFaces("SansSerif", "Bold");
 
 /** An installed sans family by preference, else the bundled sans. */
 function systemSans(): Family {
@@ -142,7 +160,7 @@ function systemSans(): Family {
     const boldItalic = findSystemFont(name, { bold: true, italic: true }) ?? bold;
     return { regular, bold, italic, boldItalic };
   }
-  return bundledSans();
+  return SANS;
 }
 
 function systemMono(): Font {
@@ -186,7 +204,7 @@ export function theme(name: string, fontSize?: number): Theme {
 }
 
 function baseTheme(name: string): Theme {
-  const serif = bundledFamily();
+  const serif = SERIF;
   if (name === "modern" || name === "compact") {
     const compact = name === "compact";
     const size = compact ? 9.5 : 10.5;
@@ -227,7 +245,7 @@ function baseTheme(name: string): Theme {
   return {
     name: "article",
     serif,
-    sans: bundledSans(),
+    sans: SANS,
     mono: bundledFont("LMMono", "Regular"),
     size: 11,
     baselineSkip: 13.6,
@@ -318,7 +336,9 @@ export function textStyle(t: Theme, s: InlineState): TextStyle {
     const fam = (s.heading && t.headings) || (s.sans || t.bodySans ? t.sans : t.serif);
     primary = s.bold ? (s.italic ? fam.boldItalic : fam.bold) : s.italic ? fam.italic : fam.regular;
   }
-  const stack = [primary, s.bold ? t.serif.bold : t.serif.regular, bundledFont("Main", s.bold ? "Bold" : "Regular"), bundledFont("AMS", "Regular")];
+  const bold = s.bold;
+  // The fallbacks are opened only when a character gets as far as them.
+  const stack = [primary, () => (bold ? t.serif.bold : t.serif.regular), () => bundledFont("Main", bold ? "Bold" : "Regular"), () => bundledFont("AMS", "Regular")];
   return {
     fonts: stack,
     size: s.size,

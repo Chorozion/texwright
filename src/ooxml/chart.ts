@@ -13,6 +13,8 @@
  */
 
 import type { ChartSeries, ChartSpec } from "../chart.js";
+import { chartColors } from "../charts/colors.js";
+import { parseColor } from "../svg/color.js";
 import { XLSX_TYPE, type CellValue, columnName, numberFormat, numberText, writeXlsx } from "./xlsx.js";
 import { XML_HEAD, el, xmlText } from "./xml.js";
 
@@ -169,13 +171,13 @@ function isDark(hex: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18;
 }
 
-/** Series colour n: past the end of the list the colours come round again, lighter. */
-function seriesColor(style: ChartStyle, n: number, own?: string): string {
-  if (own && /^#[0-9a-f]{6}$/i.test(own)) return own.toLowerCase();
-  const list = style.colors.length ? style.colors : ["#4472c4"];
-  const base = list[n % list.length]!;
-  const round = Math.min(3, Math.floor(n / list.length));
-  return round ? `#${channels(base).map((v) => Math.round(v + (255 - v) * 0.25 * round).toString(16).padStart(2, "0")).join("")}` : base;
+/** The colours the drawn chart has (src/charts), one per series or slice, as "#rrggbb": the same chart looks the same in a PDF. */
+function markColors(spec: ChartSpec, style: ChartStyle): string[] {
+  return chartColors(spec, style.colors.length ? style.colors : undefined).map((c) => {
+    const rgb = parseColor(c);
+    if (!rgb || rgb === "currentColor") return "#4472c4";
+    return `#${[rgb.r, rgb.g, rgb.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
+  });
 }
 
 /** Text that is readable on a filled mark. */
@@ -244,8 +246,9 @@ function seriesHead(s: DrawnSeries, spPr: string): string {
 }
 
 function roundPlot(spec: ChartSpec, style: ChartStyle, data: Data, drawn: DrawnSeries[], format: string): string {
+  const colors = markColors(spec, style);
   const doughnut = spec.kind === "doughnut";
-  const slices = Array.from({ length: data.rows }, (_, i) => seriesColor(style, i));
+  const slices = Array.from({ length: data.rows }, (_, i) => colors[i % colors.length] ?? "#4472c4");
   const ser = drawn.map((s) => {
     // Slices differ in colour, not series; a gap in the background colour keeps them apart.
     const points = slices.map((c, i) => el("c:dPt", null, val("c:idx", i), val("c:bubble3D", 0), el("c:spPr", null, fill(style, c), line(style, style.background, 1.5)))).join("");
@@ -262,6 +265,7 @@ function axisPlot(spec: ChartSpec, style: ChartStyle, data: Data, format: string
   const { kind } = spec;
   const scatter = kind === "scatter";
   const horizontal = kind === "bar";
+  const colors = markColors(spec, style);
   const stacked = !scatter && kind !== "line" && spec.stacked ? (spec.stacked === "percent" ? "percentStacked" : "stacked") : undefined;
   const axes = val("c:axId", CATEGORY_AXIS) + val("c:axId", VALUE_AXIS);
   // Only columns can share their axes with a line; PowerPoint has no such pair for horizontal bars.
@@ -273,7 +277,7 @@ function axisPlot(spec: ChartSpec, style: ChartStyle, data: Data, format: string
 
   if (others.length && !scatter) {
     const ser = others.map((s) => {
-      const c = seriesColor(style, s.index, s.spec.color);
+      const c = colors[s.index]!;
       // Area charts take no label position at all; stacked bars only one inside.
       const label = labels(style, !!spec.labels, format, kind === "area" ? undefined : stacked ? "ctr" : "outEnd", stacked || kind === "area" ? { color: onFill(style, c) } : {});
       // Areas that lie over each other let the ones behind show through.
@@ -287,14 +291,14 @@ function axisPlot(spec: ChartSpec, style: ChartStyle, data: Data, format: string
   }
   if (lines.length) {
     const ser = lines.map((s) => {
-      const c = seriesColor(style, s.index, s.spec.color);
+      const c = colors[s.index]!;
       return el("c:ser", null, seriesHead(s, line(style, c, 2.25, true)), marker(style, c, data.rows > 40 ? 0 : 6), labels(style, !!spec.labels, format, "t"), strings("c:cat", data.first, data.rows), numbers("c:val", s.y, data.rows, format), val("c:smooth", 0));
     });
     out += el("c:lineChart", null, val("c:grouping", "standard"), val("c:varyColors", 0), ...ser, off, val("c:marker", 1), axes);
   }
   if (scatter) {
     const ser = others.map((s) => {
-      const c = seriesColor(style, s.index, s.spec.color);
+      const c = colors[s.index]!;
       return el("c:ser", null, seriesHead(s, NO_LINE), marker(style, c, 7), labels(style, !!spec.labels, format, "t"), numbers("c:xVal", s.x, data.rows, "General"), numbers("c:yVal", s.y, data.rows, format), val("c:smooth", 0));
     });
     out += el("c:scatterChart", null, val("c:scatterStyle", "lineMarker"), val("c:varyColors", 0), ...ser, off, axes);

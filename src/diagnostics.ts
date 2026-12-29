@@ -57,10 +57,14 @@ export const CODES = {
   IO001: { severity: "error", summary: "Input file not found or unreadable" },
   IO002: { severity: "error", summary: "Included file not found (\\input, \\include)" },
   IO003: { severity: "error", summary: "Include cycle" },
+  IO004: { severity: "error", summary: "Output file could not be written" },
+  IO005: { severity: "warning", summary: "Text file is not UTF-8; it was read as Windows-1252 (Latin-1)" },
+  IO006: { severity: "warning", summary: "Document is empty" },
   OPT001: { severity: "warning", summary: "Invalid option or metadata value; the default is used" },
   PREV001: { severity: "warning", summary: "Something in a page preview could not be drawn exactly" },
   OPT002: { severity: "warning", summary: "Unknown front-matter key that looks like a typo" },
   // parsing
+  SRC001: { severity: "warning", summary: "Source mangled or mixed on its way here (escaped twice, wrapped in a code fence, Markdown in LaTeX)" },
   YAML001: { severity: "error", summary: "Front matter is not valid YAML" },
   MD001: { severity: "warning", summary: "Markdown construct could not be interpreted as intended" },
   MD002: { severity: "warning", summary: "A $ that opens math never closes, so the formula is shown as text" },
@@ -81,7 +85,7 @@ export const CODES = {
   REF001: { severity: "error", summary: "Reference to an undefined label" },
   REF002: { severity: "error", summary: "Label defined more than once" },
   REF003: { severity: "warning", summary: "Reference prefix does not match the label's kind" },
-  REF004: { severity: "info", summary: "Page reference resolved only in PDF output" },
+  REF004: { severity: "info", summary: "Page reference resolved only in PDF, Word and PowerPoint output" },
   // citations
   CITE001: { severity: "error", summary: "Citation key not found in any bibliography" },
   CITE002: { severity: "error", summary: "Citations used but no bibliography given" },
@@ -107,8 +111,22 @@ export const CODES = {
   LAY004: { severity: "warning", summary: "Figure or table placed more than two pages after its first reference" },
   LAY005: { severity: "info", summary: "Paragraph line left alone at the top or bottom of a page (widow or orphan)" },
   LAY006: { severity: "warning", summary: "Table, image or display wider than the text column" },
+  LAY007: { severity: "info", summary: "Layout repaired automatically (switch off with layout-repair: false)" },
+  LAY008: { severity: "warning", summary: "Two elements on a page overlap" },
+  VIS001: { severity: "warning", summary: "Ink in the page margin, seen in the drawn page" },
+  VIS002: { severity: "warning", summary: "Blank or nearly empty page inside the document" },
+  VIS003: { severity: "warning", summary: "Text drawn over other text or over a picture" },
+  VIS004: { severity: "warning", summary: "A character the fonts cannot draw (an empty box or a gap on the page)" },
+  VIS005: { severity: "warning", summary: "Text drawn too small or too faint to read" },
   A11Y001: { severity: "warning", summary: "Image with no alt text and no caption" },
   A11Y002: { severity: "warning", summary: "Text colour contrast below 4.5:1 against its background" },
+  A11Y003: { severity: "warning", summary: "Heading level skipped" },
+  A11Y004: { severity: "warning", summary: "Document has no title or no language" },
+  A11Y005: { severity: "warning", summary: "Table without a header row" },
+  A11Y006: { severity: "warning", summary: "Link whose text does not say where it goes" },
+  A11Y007: { severity: "warning", summary: "Empty heading" },
+  A11Y008: { severity: "warning", summary: "Meaning conveyed by color alone" },
+  A11Y009: { severity: "warning", summary: "Text too small to read comfortably" },
   HTML001: { severity: "warning", summary: "Raw HTML was sanitized" },
   PDF001: { severity: "error", summary: "PDF could not be written" },
   PDF002: { severity: "warning", summary: "Page numbers did not settle after the maximum number of passes" },
@@ -129,6 +147,7 @@ export const CODES = {
   OFF002: { severity: "warning", summary: "Something Word or PowerPoint cannot show as written; the nearest equivalent is used" },
   // limits
   TIME001: { severity: "error", summary: "Processing took longer than the time limit and was stopped" },
+  MEM001: { severity: "error", summary: "Processing needed more memory than there is and was stopped" },
   PATH001: { severity: "error", summary: "Path outside the allowed workspace" },
   INT001: { severity: "error", summary: "Internal error in texwright (please report it with the input)" },
 } as const satisfies Record<string, { severity: Severity; summary: string }>;
@@ -152,9 +171,24 @@ export class Diagnostics {
   /** Reports past MAX_PER_CODE, by code: how many, and the most severe severity among them. */
   private overflow = new Map<string, { count: number; severity: Severity }>();
 
-  /** The registered source of a file, as lines. */
-  sourceLines(file: string): readonly string[] | undefined {
-    return this.sources.get(file);
+  /** The registered source of a file, as lines; without a name, of a document given as text. */
+  sourceLines(file: string | undefined): readonly string[] | undefined {
+    if (file !== undefined) return this.sources.get(file);
+    if (!this.main || this.main.file !== undefined) return undefined;
+    return (this.main.lines ??= this.main.text.split(/\r?\n/));
+  }
+
+  /** The document's own text and name, for reports from stages that know only what is wrong, not where. */
+  private main: { text: string; file: string | undefined; lines?: string[] } | undefined;
+
+  setDocument(text: string, file: string | undefined): void {
+    this.main = { text, file };
+  }
+
+  /** Where `what` first stands in the document's source; undefined when it is not there as written. */
+  find(what: string): Pos | undefined {
+    const at = this.main ? this.main.text.indexOf(what) : -1;
+    return at < 0 ? undefined : offsetToPos(this.main!.text, at, this.main!.file);
   }
 
   registerSource(file: string, text: string): void {

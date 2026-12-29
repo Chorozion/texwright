@@ -10,6 +10,7 @@
  */
 
 import type { Brand } from "../../brand.js";
+import { seriesColors } from "../../charts/colors.js";
 import { el } from "../xml.js";
 import { pct } from "./units.js";
 
@@ -149,6 +150,11 @@ export function deckColors(brand: Brand): DeckColors {
     [c.onPrimary, [normal.bg1, normal.tx1]],
     [c.surface, [normal.bg1]],
   ]);
+  // Charts move the lightness of some series colors to tell them apart; those stay tied to their accent.
+  if (c.chart.length) seriesColors(c.chart, 12).forEach((x, i) => {
+    const at = accents.indexOf(c.chart[i % c.chart.length]!);
+    if (at >= 0 && !shades.has(x)) shades.set(x, [`accent${at + 1}` as Slot]);
+  });
   return { scheme, normal, flipped, shades };
 }
 

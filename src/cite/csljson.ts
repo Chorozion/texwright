@@ -7,6 +7,7 @@
 
 import type { Pos } from "../ast.js";
 import { Diagnostics, offsetToPos } from "../diagnostics.js";
+import { jsonOffsets, jsonProblem } from "../util/jsonpos.js";
 import { parseDateString } from "./dates.js";
 import { setEntrySource } from "./source.js";
 import type { BibEntry, DateParts, Name } from "./types.js";
@@ -26,9 +27,10 @@ export function parseCslJson(text: string, ctx: { file?: string; diagnostics: Di
   try {
     data = JSON.parse(text);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    diagnostics.add("CITE003", `Bibliography is not valid JSON: ${message}`, jsonErrorPos(text, message, file) ?? where, {
-      hint: "CSL-JSON is an array of objects such as [{\"id\": \"doe2020\", \"type\": \"book\", \"title\": \"...\"}].",
+    const p = jsonProblem(text);
+    diagnostics.add("CITE003", `Bibliography is not valid JSON: ${p?.message ?? (err as Error).message}`, p ? offsetToPos(text, p.offset, file) : where, {
+      fix: p?.fix,
+      hint: p?.hint ?? "CSL-JSON is an array of objects such as [{\"id\": \"doe2020\", \"type\": \"book\", \"title\": \"...\"}].",
     });
     return [];
   }
@@ -39,25 +41,33 @@ export function parseCslJson(text: string, ctx: { file?: string; diagnostics: Di
   }
   const entries: BibEntry[] = [];
   const seen = new Set<string>();
+  /** Where an item stands in the file; worked out only for one that is reported. */
+  const at = (index: number): Pos | { file?: string } | undefined => {
+    const path = `${Array.isArray(data) ? "" : "items"}[${index}]`;
+    const offset = jsonOffsets(text, [path]).get(path);
+    return offset === undefined ? where : offsetToPos(text, offset, file);
+  };
+  let reported = 0;
+  const report = (index: number, message: string, extra?: { hint?: string; severity?: "warning" }) => diagnostics.add("CITE003", message, ++reported > 20 ? where : at(index), extra);
   items.forEach((item: unknown, index: number) => {
     const label = `CSL-JSON item ${index + 1}`;
     if (!isObject(item)) {
-      diagnostics.add("CITE003", `${label} is not an object`, where);
+      report(index, `${label} is not an object`);
       return;
     }
     if (typeof item.id !== "string" && typeof item.id !== "number") {
-      diagnostics.add("CITE003", `${label} has no "id"`, where, { hint: "Every item needs an id; it is the citation key." });
+      report(index, `${label} has no "id"`, { hint: "Every item needs an id; it is the citation key." });
       return;
     }
     const id = String(item.id);
     if (seen.has(id)) {
-      diagnostics.add("CITE003", `Duplicate CSL-JSON id "${id}"; the first item is kept`, where, { severity: "warning" });
+      report(index, `Duplicate CSL-JSON id "${id}"; the first item is kept`, { severity: "warning" });
       return;
     }
     seen.add(id);
     let type = item.type;
     if (typeof type !== "string" || type === "") {
-      diagnostics.add("CITE003", `CSL-JSON item "${id}" has no "type"; using "document"`, where, { severity: "warning" });
+      report(index, `CSL-JSON item "${id}" has no "type"; using "document"`, { severity: "warning" });
       type = "document";
     }
     const entry = normalize({ ...item, id, type: type as string });
@@ -100,12 +110,4 @@ function normalizeName(v: unknown): Name | undefined {
   const name: Name = {};
   for (const part of NAME_PARTS) if (typeof v[part] === "string" && v[part] !== "") name[part] = v[part] as string;
   return Object.keys(name).length > 0 ? name : undefined;
-}
-
-/** Node reports "... at position 42 (line 3 column 5)"; older versions only the position. */
-function jsonErrorPos(text: string, message: string, file: string | undefined): Pos | undefined {
-  const lc = /line (\d+) column (\d+)/.exec(message);
-  if (lc) return file ? { file, line: Number(lc[1]), col: Number(lc[2]) } : { line: Number(lc[1]), col: Number(lc[2]) };
-  const at = /position (\d+)/.exec(message);
-  return at ? offsetToPos(text, Number(at[1]), file) : undefined;
 }

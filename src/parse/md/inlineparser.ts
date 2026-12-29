@@ -911,6 +911,17 @@ export class InlineParser {
    */
   private unclosedDollar(pos: number, to: number): void {
     const s = this.src;
+    if (s[pos + 1] === " ") {
+      // "$ x = 1 $": both signs are there, but a space after the first keeps it from opening math.
+      const m = /^\$ +([^$\n]*[\\^_=<>][^$\n]*?) *\$(?!\d)/.exec(s.slice(pos, Math.min(to, pos + 500)));
+      if (m && !/`/.test(m[1]!)) {
+        this.host.warn(`"${m[0].length > 40 ? `${m[0].slice(0, 39)}…` : m[0]}" is shown as text, not math: there is a space after the $`, this.posAt(pos), "Write the $ directly before and after the formula", {
+          code: "MD002",
+          fix: { old: m[0], new: `$${m[1]}$`, safe: true },
+        });
+      }
+      return;
+    }
     if (!/[A-Za-z\\]/.test(s[pos + 1] ?? "")) return;
     // The formula runs to the first word of two or more letters that is not a command's name, or the line's end.
     let end = pos + 1;

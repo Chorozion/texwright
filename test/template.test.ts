@@ -86,6 +86,12 @@ describe("brands from templates", () => {
     assert.deepEqual(made.notes, []);
   });
 
+  it("a title layout that swaps light and dark is a dark one", () => {
+    const layout = (over: string) => brandFromTemplate(slides({ "ppt/slideLayouts/slideLayout1.xml": `<p:sldLayout ${NS} type="title"><p:cSld/>${over}</p:sldLayout>` }), "a.potx").yaml;
+    assert.match(layout('<p:clrMapOvr><a:overrideClrMapping bg1="dk2" tx1="lt1" bg2="dk1" tx2="lt2"/></p:clrMapOvr>'), /title-style: dark/);
+    assert.match(layout("<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"), /title-style: light/);
+  });
+
   it("Word: page, styles, header, logo, and no page number in the footer text", () => {
     const { brand, problems } = load(brandFromTemplate(word(), "acme.dotx"));
     assert.deepEqual(problems, []);

@@ -82,7 +82,7 @@ export function loose(value: unknown): unknown {
   if (v.t === "Span" && JSON.stringify(v.attr) === '{"classes":["noindent"]}') return null;
   const out: Loose = {};
   for (const key of Object.keys(v)) {
-    if (["pos", "counter", "withinSection", "alt", "tight", "env", "id", "extra"].includes(key) || (key === "attr" && v.t !== "Span")) continue;
+    if (["pos", "counter", "withinSection", "alt", "tight", "env", "id", "extra", "numberWithinFor"].includes(key) || (key === "attr" && v.t !== "Span")) continue;
     const x = loose(v[key]);
     if (!(Array.isArray(x) && !x.length)) out[key] = x;
   }

@@ -213,7 +213,7 @@ export type Mark =
   | { t: "link-end" }
   | { t: "outline"; title: string; level: number; dest: string } // a PDF bookmark
   | { t: "footnote"; content: VBox } // inserted at the foot of the page that holds this mark
-  | { t: "float"; content: VBox; placement: "here" | "top" | "bottom" | "page" } // figures/tables
+  | { t: "float"; content: VBox; placement: "here" | "top" | "bottom" | "page"; sideways?: boolean } // figures/tables; sideways: on a landscape page of its own
   | { t: "struct"; tag: string; open: boolean }; // tagged-PDF structure, optional
 
 export interface HBox {
@@ -226,6 +226,8 @@ export interface HBox {
   glueSet?: { ratio: number; order: GlueOrder; sign: "stretch" | "shrink" | "none" };
   /** Vertical shift (down) when inside an HBox; horizontal shift (right) when inside a VBox. */
   shift?: number;
+  /** A line that was broken at a space: a tagged PDF stores one here, or the words on either side read as one. */
+  brokeAtSpace?: boolean;
 }
 
 export interface VBox {

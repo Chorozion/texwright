@@ -1,8 +1,8 @@
 /** The MCP server, driven by the official MCP client over stdio, as an agent would use it. */
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -38,7 +38,7 @@ describe("mcp server", () => {
 
   test("lists its tools", async () => {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["check_document", "fix_document", "get_guide", "get_schema", "import_brand", "new_document", "outline_document", "preview_page", "render_document", "repair_document"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["check_document", "fix_document", "get_guide", "get_schema", "import_brand", "new_document", "outline_document", "preview_page", "quality_report", "render_document", "repair_document"]);
     const render = tools.find((t) => t.name === "render_document")!;
     assert.ok((render.inputSchema.properties as Record<string, unknown>).source);
   });
@@ -72,9 +72,7 @@ describe("mcp server", () => {
   test("new_document hands out templates and writes them inside the workspace only", async () => {
     const text = ((await client.callTool({ name: "new_document", arguments: { kind: "memo" } })) as { content: { text: string }[] }).content[0]!.text;
     assert.match(text, /^---\ntitle: "Memo/);
-    const wrote = JSON.parse(((await client.callTool({ name: "new_document", arguments: { kind: "paper", path: "drafts/paper.md" } })) as { content: { text: string }[] }).content[0]!.text);
-    assert.equal(wrote.ok, false, "the drafts folder does not exist yet");
-    mkdirSync(join(work, "drafts"));
+    // The drafts folder does not exist yet: it is made.
     const ok = JSON.parse(((await client.callTool({ name: "new_document", arguments: { kind: "paper", path: "drafts/paper.md" } })) as { content: { text: string }[] }).content[0]!.text);
     assert.equal(ok.ok, true, JSON.stringify(ok));
     assert.ok(existsSync(join(work, "drafts", "refs.bib")));
@@ -207,14 +205,14 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     const { tools } = (await call(server, { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} })).result;
     assert.deepEqual(
       tools.map((t: { name: string }) => t.name),
-      ["render_document", "preview_page", "check_document", "fix_document", "repair_document", "outline_document", "get_schema", "get_guide", "import_brand", "new_document"],
+      ["render_document", "preview_page", "check_document", "fix_document", "repair_document", "quality_report", "outline_document", "get_schema", "get_guide", "import_brand", "new_document"],
     );
     for (const t of tools) {
       assert.equal(t.inputSchema.type, "object");
       assert.ok(t.title && t.description && t.annotations, t.name);
     }
     const { description: _, ...to } = tools[0].inputSchema.properties.to;
-    assert.deepEqual(to, { type: "string", enum: ["pdf", "html", "docx", "pptx", "json"], default: "pdf" });
+    assert.deepEqual(to, { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"], default: "pdf" });
     assert.deepEqual(tools[0].annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(Object.keys(tools.find((t: { name: string }) => t.name === "check_document").inputSchema.properties), ["source", "path", "format", "base_dir", "files", "bibliography", "citation_style", "brand", "slides", "strict", "compact"]);
     assert.deepEqual(tools[1].annotations, { readOnlyHint: true, openWorldHint: false });
@@ -264,7 +262,7 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     assert.equal(res.result.isError, true);
     const body = JSON.parse(res.result.content[0].text);
     assert.equal(body.ok, false);
-    assert.equal(body.error, 'Invalid arguments for check_document: source: expected a string, got the number 5; format: must be one of "markdown", "latex", "json"; got "bogus"');
+    assert.equal(body.error, 'Invalid arguments for check_document: source: expected a string, got the number 5; format: must be one of "markdown", "latex", "json", "docx"; got "bogus"');
   });
 
   test("tools answer through the raw protocol", async () => {
@@ -315,6 +313,55 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     assert.equal(await pending, undefined);
     assert.equal(await server.handleLine(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 999 } })), undefined);
     assert.deepEqual(await call(server, { jsonrpc: "2.0", id: 43, method: "ping" }), { jsonrpc: "2.0", id: 43, result: {} });
+  });
+
+  test("a cancelled render is stopped, writes nothing and leaves no folder or worker behind", async () => {
+    const server = createMcpServer({ root: rawRoot });
+    const source = "A paragraph with $x^2$ in it.\n\n".repeat(20_000);
+    const started = Date.now();
+    const pending = server.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "render_document", arguments: { source, output_path: "cancelled.pdf" } } }));
+    await new Promise((r) => setTimeout(r, 300));
+    await server.handleLine(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }));
+    assert.equal(await pending, undefined);
+    assert.ok(Date.now() - started < 5000, "the worker was stopped, not waited for");
+    assert.deepEqual(readdirSync(rawRoot).filter((f) => f.startsWith("cancelled") || f.endsWith(".tmp")), []);
+  });
+
+  test("many requests at once are all answered, each with its own result", async () => {
+    const server = createMcpServer({ root: rawRoot });
+    const replies = await Promise.all(
+      Array.from({ length: 24 }, (_, k) => call(server, { jsonrpc: "2.0", id: k, method: "tools/call", params: { name: "check_document", arguments: { source: `See @sec:missing-${k}.` } } })),
+    );
+    replies.forEach((r, k) => {
+      assert.equal(r.id, k);
+      assert.match(r.result.content[0].text, new RegExp(`missing-${k}\\\\"`));
+    });
+  });
+
+  test("an argument by another name is pointed out, not dropped", async () => {
+    const server = createMcpServer({ root: rawRoot });
+    const r = await call(server, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_document", arguments: { content: "# Hi" } } });
+    assert.match(r.result.content[0].text, /unknown argument \\"content\\"; did you mean \\"source\\"/);
+    // An empty source is a document (an empty one), not a missing argument.
+    const empty = await call(server, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_document", arguments: { source: "" } } });
+    assert.match(empty.result.content[0].text, /IO006/);
+    writeFileSync(join(rawRoot, "file.pdf"), "x");
+    const under = await call(server, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "render_document", arguments: { source: "Hi", output_path: "file.pdf/x.pdf" } } });
+    assert.match(under.result.content[0].text, /is a file, not a folder/);
+    const why = await call(server, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_guide", arguments: { code: "ref001" } } });
+    assert.match(why.result.content[0].text, /^REF001 \(error\)/);
+  });
+
+  test("a client that sends its requests and closes its end still gets every answer", () => {
+    const lines = [
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"raw","version":"1"}}}',
+      '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_document","arguments":{"source":"See @sec:none."}}}',
+      '{"jsonrpc":"2.0","id":3,"method":"ping"}',
+    ];
+    // No line end after the last one.
+    const r = spawnSync(process.execPath, [cli, "mcp", "--root", rawRoot], { input: lines.join("\n"), encoding: "utf8", timeout: 30_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.trim().split("\n").map((l) => JSON.parse(l).id).sort(), [1, 2, 3]);
   });
 
   test("over stdio: one reply per line, errors included, the server keeps going", async () => {

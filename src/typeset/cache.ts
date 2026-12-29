@@ -150,8 +150,12 @@ export function cloneBoxes<T>(value: T, count?: { n: number }): T {
     }
     const proto = Object.getPrototypeOf(v);
     if (proto !== Object.prototype && proto !== null) return v;
-    const out: Record<string, unknown> = {};
-    for (const key in v) out[key] = walk((v as Record<string, unknown>)[key], depth + 1);
+    // Copied whole, then only what holds something is looked into: boxes are mostly numbers.
+    const out = { ...v } as Record<string, unknown>;
+    for (const key in out) {
+      const x = out[key];
+      if (typeof x === "string" || (typeof x === "object" && x !== null)) out[key] = walk(x, depth + 1);
+    }
     return out;
   };
   const out = walk(value, 0) as T;

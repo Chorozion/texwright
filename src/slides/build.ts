@@ -14,9 +14,10 @@
 import { type Attr, type Block, type Inline, type Pos, plainText } from "../ast.js";
 import type { Brand } from "../brand.js";
 import { closestFix } from "../fixes.js";
+import { place as placeFinding } from "../quality/findings.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { WriteContext } from "../write/html.js";
-import { mix, readable } from "./color.js";
+import { contrastOf, mix, readable } from "./color.js";
 import { type ColumnSpec, type ColumnsItem, Converter, type Item, type Palette, type ParaSpec, type PictureItem, type Span, type TextItem, paletteOf } from "./content.js";
 import { facesOf } from "./faces.js";
 import { Flow, type Scale, type Stack, anchorsIn, notesIn } from "./flow.js";
@@ -166,10 +167,19 @@ function framesOf(ctx: WriteContext): Frame[] {
     }
     cur!.blocks.push(b);
   }
+  // A list of contents on a slide of its own is the agenda, titled or not.
+  for (const f of frames) if (f.kind === "content" && !f.title && f.blocks.length && f.blocks.every((b) => b.t === "TOC" || has(b, "notes")) && f.blocks.some((b) => b.t === "TOC")) f.title = [{ t: "Text", text: "Agenda" }];
   const extra = ctx.doc.meta.extra?.["reference-section-title"];
   const placed = (list: readonly Block[]): boolean => list.some((b) => b.t === "Bibliography" || (b.t === "Div" && placed(b.blocks)));
   if (ctx.citations.bibliography.length && !placed(ctx.doc.blocks)) frames.push({ kind: "content", title: [{ t: "Text", text: typeof extra === "string" ? extra : "References" }], blocks: [{ t: "Bibliography" }], made: "references", anchors: [] });
   return frames;
+}
+
+/** The theme the document gives its diagrams, or the dark one on a dark slide. */
+function chartTheme(extra: Record<string, unknown> | undefined, brand: Brand): string | undefined {
+  const asked = extra?.["diagram-theme"] ?? extra?.["mermaid-theme"] ?? extra?.diagramTheme;
+  if (typeof asked === "string") return asked;
+  return contrastOf("#ffffff", brand.colors.background) > contrastOf("#000000", brand.colors.background) ? "dark" : undefined;
 }
 
 export function buildScene(ctx: WriteContext, images: ImagePolicy, brand: Brand): DeckScene {
@@ -200,7 +210,7 @@ class Builder {
     this.M = narrow ? 40 : 48;
     this.colors = paletteOf(brand.colors);
     this.measurer = new Measurer(facesOf(brand, images, ctx.diagnostics), ctx.macros, (cp) => this.missingChar(cp));
-    this.flow = new Flow(this.measurer, brand, this.colors, (n) => this.noteHeight(n));
+    this.flow = new Flow(this.measurer, brand, this.colors, (n) => this.noteHeight(n), chartTheme(ctx.doc.meta.extra, brand));
     this.conv = new Converter(ctx, images, this.colors);
   }
 
@@ -484,8 +494,11 @@ class Builder {
     const at = items.findIndex((i) => i.k === "picture");
     if (at < 0 || items.filter((i) => i.k === "picture").length > 1 || items.length < 2) return undefined;
     const p = items[at] as PictureItem;
-    const aspect = p.pictures.reduce((a, q) => a + q.natural[0] / q.natural[1], 0);
     const rest = items.filter((_, k) => k !== at);
+    // A chart is drawn to fit, so its text decides: a list goes beside it, a sentence stands over or under it.
+    const lines = rest.reduce((a, i) => a + (i.k === "text" ? i.paras.length : 2), 0);
+    const chart = p.pictures.length === 1 && !!p.pictures[0]!.chart && !p.pictures[0]!.width && lines >= 2;
+    const aspect = chart ? 1 : p.pictures.reduce((a, q) => a + q.natural[0] / q.natural[1], 0);
     if (!forced && (aspect > 1.9 || p.pictures.length > 1 || !rest.every((i) => i.k === "text" || i.k === "math" || i.k === "panel"))) return undefined;
     const text: ColumnSpec = { items: rest, share: aspect < 0.8 ? 0.6 : 0.5 };
     const media: ColumnSpec = { items: [p], share: 1 - text.share! };
@@ -573,7 +586,7 @@ class Builder {
     const height = room * FILL;
     const { flow } = this;
     let told = 1;
-    const place = (stack: Stack, page: readonly Item[], nth: number, scale: Scale): boolean => {
+    const place = (stack: Stack, page: readonly Item[], nth: number, scale: Scale, layout: SlideLayoutName): boolean => {
       const h = nth > 1 ? this.heading(s, true) : head;
       const boxes = this.placed(stack, h.top, layout);
       const title = this.plain(s.title);
@@ -596,18 +609,23 @@ class Builder {
 
     const near = flow.fit(items, w, height, SOFT_FLOOR);
     if (near && !near.stack.wide) {
-      place(near.stack, items, 1, near.scale);
+      place(near.stack, items, 1, near.scale, layout);
+      return;
+    }
+    if (flow.cramped(items, w)) {
+      // Under each other, a table gets the whole width.
+      this.fill(s, flow.uncolumned(items), "content");
       return;
     }
     const any = flow.fit(items, w, height);
     const two = flow.twoColumns(items, w, height, any && !any.stack.wide ? any.scale.text + 0.001 : 0);
     if (two) {
       if (layout === "content") layout = "two-column";
-      place(two.stack, [two.item], 1, two.scale);
+      place(two.stack, [two.item], 1, two.scale, layout);
       return;
     }
     if (any) {
-      place(any.stack, items, 1, any.scale);
+      place(any.stack, items, 1, any.scale, layout);
       return;
     }
     // More slides, at full size unless slightly smaller text saves one.
@@ -636,18 +654,20 @@ class Builder {
         used = f?.scale ?? list[list.length - 1]!;
         stack = f?.stack ?? flow.stack(page, w, each, used);
       }
-      placedAll = place(stack, page, k + 1, used);
+      // What is left of one column goes on across the whole slide.
+      const kept = page.some((i) => i.k === "columns") || !["two-column", "comparison", "image-text"].includes(layout);
+      placedAll = place(stack, page, k + 1, used, kept ? layout : "content");
     });
     const n = this.slides.length - start;
     if (n > 0) {
       const name = this.plain(s.title);
-      this.ctx.diagnostics.add("SLD004", `Slide ${start}${name ? ` "${short(name)}"` : ""} has more than fits; it continues on ${n} more slide${n === 1 ? "" : "s"} (${start + 1}${n > 1 ? ` to ${start + n}` : ""})`, s.pos, { hint: "Cut the text, or give each part its own heading so every slide has its own title" });
+      placeFinding(this.ctx.diagnostics.add("SLD004", `Slide ${start}${name ? ` "${short(name)}"` : ""} has more than fits; it continues on ${n} more slide${n === 1 ? "" : "s"} (${start + 1}${n > 1 ? ` to ${start + n}` : ""})`, s.pos, { hint: "Cut the text, or give each part its own heading so every slide has its own title" }), { slide: start });
     }
   }
 
   private shrunk(slide: SlideScene, scale: Scale, pos: Pos | undefined): void {
     const size = Math.max(this.flow.min, Math.round(this.brand.slides.bodySize * scale.text * 2) / 2);
-    this.ctx.diagnostics.add("SLD005", `Slide ${slide.number}${slide.title ? ` "${short(slide.title)}"` : ""}: text set at ${size} pt instead of ${this.brand.slides.bodySize} pt to fit`, pos, { hint: "Cut a line or two, or split the slide with another heading, to get the full size back" });
+    placeFinding(this.ctx.diagnostics.add("SLD005", `Slide ${slide.number}${slide.title ? ` "${short(slide.title)}"` : ""}: text set at ${size} pt instead of ${this.brand.slides.bodySize} pt to fit`, pos, { hint: "Cut a line or two, or split the slide with another heading, to get the full size back" }), { slide: slide.number });
   }
 
   /** A stack's boxes on the slide. A picture alone is centred; text alone takes the whole region. */

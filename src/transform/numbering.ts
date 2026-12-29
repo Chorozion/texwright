@@ -54,6 +54,8 @@ const DEFAULT_NAMES: Record<LabelKind | "appendix" | "chapter", string> = {
   chapter: "Chapter",
 };
 
+const KIND_NAMES: Record<LabelKind, string> = { sec: "a section", fig: "a figure", tbl: "a table", eq: "an equation", thm: "a theorem", lst: "a listing" };
+
 const PREFIX_KIND: Record<string, LabelKind> = {
   sec: "sec",
   ch: "sec",
@@ -85,12 +87,18 @@ function letters(n: number, upper = true): string {
   return s;
 }
 
+/** Whether a counter's numbers carry the section's, as in 2.3. */
+export function numbersWithin(doc: Document, counter: string): boolean {
+  return !!doc.meta.numberWithin && (!doc.meta.numberWithinFor || doc.meta.numberWithinFor.includes(counter));
+}
+
 export function numberDocument(doc: Document, diagnostics: Diagnostics): Numbering {
   const names = { ...DEFAULT_NAMES, ...namesFromMeta(doc) };
   const labels = new Map<string, LabelInfo>();
   const ids = new Set<string>();
   const numberSections = doc.meta.numberSections ?? false;
-  const within = doc.meta.numberWithin ?? 0;
+  /** Whether a counter starts again in each section. */
+  const within = (key: string): boolean => numbersWithin(doc, key);
 
   // Smallest heading level among numbered headings: a document whose top headings are ## numbers them 1, 2, 3.
   let topLevel = 6;
@@ -104,7 +112,7 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
   /** Counters numbered within sections on their own (\newtheorem{x}{X}[section]). */
   const withinSectionKeys = new Set<string>();
 
-  const next = (key: string, withinSection = !!within): string => {
+  const next = (key: string, withinSection = within(key)): string => {
     if (withinSection) withinSectionKeys.add(key);
     const n = (counters.get(key) ?? 0) + 1;
     counters.set(key, n);
@@ -123,7 +131,7 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
     const existing = labels.get(label);
     if (existing) {
       diagnostics.add("REF002", `Label "${label}" is defined more than once`, info.pos, {
-        hint: existing.pos?.line ? `First defined at line ${existing.pos.line}` : undefined,
+        hint: `Give this one another name${existing.pos?.line ? `; the first is at line ${existing.pos.line}` : ""}. References go to the first`,
       });
       return;
     }
@@ -167,7 +175,7 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
           }
           if (b.level === topLevel) {
             topSection = number ?? "";
-            for (const key of counters.keys()) if (within || withinSectionKeys.has(key)) counters.set(key, 0);
+            for (const key of counters.keys()) if (withinSectionKeys.has(key)) counters.set(key, 0);
           }
           b.id = uniqueId(b.id ?? (b.label ? slugify(b.label) : slugify(plainText(b.content))));
           register(b.label, {
@@ -216,7 +224,8 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
           const display = b.name ?? b.kind.charAt(0).toUpperCase() + b.kind.slice(1);
           b.name = display;
           if (b.numbered) {
-            number = next(`thm:${b.counter ?? b.kind}`, b.withinSection || !!within);
+            const key = `thm:${b.counter ?? b.kind}`;
+            number = next(key, b.withinSection || within(key));
             b.number = number;
           }
           b.id = uniqueId(b.id ?? (b.label ? slugify(b.label) : `${slugify(b.kind)}-${number ?? ids.size}`));
@@ -413,7 +422,7 @@ function resolveMathRefs(doc: Document, labels: Map<string, LabelInfo>, diagnost
       const info = labels.get(key);
       if (!info) {
         const fix = closestFix(key, labels.keys());
-        diagnostics.add("REF001", `Reference to undefined label "${key}"`, pos, { fix: fix && { old: key, new: fix.replacement, safe: fix.safe } });
+        diagnostics.add("REF001", `Reference to undefined label "${key}"`, pos, { hint: labelsHint(labels), fix: fix && { old: key, new: fix.replacement, safe: fix.safe } });
       }
       const style = cmd === "eqref" ? "eq" : cmd === "ref" ? "number" : "auto";
       return `\\text{${(refText(info, style) ?? "??").replace(/[{}\\$&#^_%~]/g, "")}}`;
@@ -467,6 +476,13 @@ export function allInlines(doc: Document, fn: (i: Inline) => void): void {
   forEachInline(doc.blocks, fn);
 }
 
+/** The labels there are, for a reference that is near none of them. */
+function labelsHint(labels: Map<string, LabelInfo>): string {
+  if (!labels.size) return "No labels are defined in this document";
+  const names = [...labels.keys()];
+  return `Labels in this document: ${names.slice(0, 8).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}`;
+}
+
 function checkReferences(doc: Document, labels: Map<string, LabelInfo>, diagnostics: Diagnostics): void {
   allInlines(doc, (i) => {
     if (i.t !== "Ref") return;
@@ -475,7 +491,7 @@ function checkReferences(doc: Document, labels: Map<string, LabelInfo>, diagnost
       const near = closest(i.label, [...labels.keys()], 3);
       const fix = closestFix(i.label, labels.keys());
       diagnostics.add("REF001", `Reference to undefined label "${i.label}"`, i.pos, {
-        hint: near.length ? `Did you mean ${near.map((n) => `"${n}"`).join(", ")}?` : labels.size ? undefined : "No labels are defined in this document",
+        hint: near.length ? `Did you mean ${near.map((n) => `"${n}"`).join(", ")}?` : labels.size ? labelsHint(labels) : "No labels are defined in this document; add one where it should point, such as {#sec:name} after a heading or \\label{sec:name} in LaTeX",
         fix: fix && { old: i.label, new: fix.replacement, safe: fix.safe },
       });
       return;
@@ -483,7 +499,10 @@ function checkReferences(doc: Document, labels: Map<string, LabelInfo>, diagnost
     const prefix = /^([A-Za-z]+):/.exec(i.label)?.[1]?.toLowerCase();
     const expected = prefix ? PREFIX_KIND[prefix] : undefined;
     if (expected && expected !== info.kind) {
-      diagnostics.add("REF003", `Label "${i.label}" looks like a ${expected} label but is attached to a ${info.kind}`, i.pos);
+      const wants = KIND_NAMES[expected];
+      diagnostics.add("REF003", `Label "${i.label}" looks like the label of ${wants} but is on ${KIND_NAMES[info.kind]}`, i.pos, {
+        hint: expected === "fig" || expected === "tbl" ? `In LaTeX, put \\label after \\caption; otherwise move the label to ${wants}, or rename it` : `Move the label to ${wants}, or rename it`,
+      });
     }
   });
 }

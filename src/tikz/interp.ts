@@ -334,6 +334,13 @@ export class Interp implements OptionHost {
     }
   }
 
+  /** The rest of a drawing command, saying so when its `;` is missing. */
+  private pathText(name: string, sc: Scanner): string {
+    const stmt = sc.statement(true);
+    if (sc.unended) this.warnOnce(`semicolon:${this.off}`, `\\${name} has no ; at its end`, "End every drawing command with ;");
+    return stmt;
+  }
+
   private command(name: string, sc: Scanner, g: GS, at: (i: number) => number, start: number): void {
     switch (name) {
       case "draw":
@@ -345,7 +352,7 @@ export class Interp implements OptionHost {
       case "clip":
       case "useasboundingbox":
       case "pattern": {
-        const stmt = sc.statement();
+        const stmt = this.pathText(name, sc);
         this.path(name, this.expand(stmt), g);
         if (this.pendingClip) {
           g.clips = [...g.clips, this.pendingClip];
@@ -355,7 +362,7 @@ export class Interp implements OptionHost {
       }
       case "node":
       case "coordinate": {
-        const stmt = sc.statement();
+        const stmt = this.pathText(name, sc);
         this.path("path", `${name} ${this.expand(stmt)}`, g);
         return;
       }

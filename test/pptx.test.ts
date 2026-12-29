@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -15,12 +15,15 @@ import { type Brand, documentBrand } from "../src/brand.js";
 import { Diagnostics } from "../src/diagnostics.js";
 import { brandFromTemplate } from "../src/ooxml/template.js";
 import { SLIDE_LAYOUTS, type DeckScene, type SlideBox, type SlidePara, type TextBox } from "../src/slides/types.js";
+import { chartColors } from "../src/charts/colors.js";
+import { omml } from "../src/math/omml.js";
 import { writePptx } from "../src/ooxml/pptx/index.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
 import { type El, OfficePackage, unzip } from "./pptx-read.js";
-import { type DeckOptions, PNG, brandOf, context, item, numbered, para, richDeck, run, text } from "./pptx-scene.js";
+import { type DeckOptions, CHARTS, PNG, brandOf, context, item, numbered, para, richDeck, run, text } from "./pptx-scene.js";
 import { distinct, validatePptx } from "./pptx-validate.js";
-import { type Shown, type ShownPara, drawSlide, slideShapes } from "./pptx-view.js";
+import { build } from "./slides-kit.js";
+import { type Shown, type ShownPara, drawSlide, slideShapes, themeColor } from "./pptx-view.js";
 
 const DARK: DeckOptions = { brand: { colors: { background: "#10161d", surface: "#1c2630", text: "#e8edf2", muted: "#9aa7b4", rule: "#3a4653", primary: "#1f6feb", link: "#6cb6ff", accent: "#ffb454" } } };
 const DECKS: Record<string, DeckOptions> = { "16:9": {}, "4:3": { size: "4:3" }, dark: DARK, "no logo": { logo: false }, "a company's brand": { full: brandFile(resolve("examples/brand/brands"), "larkfield.yaml") } };
@@ -67,38 +70,53 @@ for (const name of Object.keys(DECKS)) {
 
   test(`a deck of everything (${name}) reads back as its scene`, () => {
     const { scene, pkg } = deck(name);
-    scene.slides.forEach((s, i) => {
-      const { shapes, background, width, height } = slideShapes(pkg, pkg.slides()[i]!, i + 1);
-      const at = `slide ${i + 1}`;
-      assert.deepEqual([width, height], [scene.width, scene.height]);
-      assert.ok(near(background, s.background), `${at}: background ${background}, not ${s.background}`);
-      const left = [...shapes];
-      for (const b of s.boxes) {
-        const k = left.findIndex((x) => matches(x, b));
-        assert.ok(k >= 0, `${at}: ${b.id} (${[b.x, b.y, b.w, b.h]}) not found in ${JSON.stringify(left.map((x) => [x.kind, x.name, x.x, x.y, x.w, x.h]))}`);
-        const x = left.splice(k, 1)[0]!;
-        if (b.kind === "text") sameText(x.paras, b.paras, b.color, x.scale, `${at}: ${b.id}`);
-        if (b.kind === "table") {
-          assert.deepEqual(x.columns!.map(Math.round), b.columns.map(Math.round));
-          b.rows.forEach((r, y) => {
-            assert.ok(Math.abs(x.rows![y]!.height - r.height) < 1);
-            r.cells.forEach((c, j) => sameText(x.rows![y]!.cells[j]!.paras, c.paras, c.color ?? scene.brand.colors.text, 1, `${at}: cell ${y}/${j}`));
-          });
-        }
-        if (b.kind === "shape" && b.shape !== "line") assert.ok(near(x.fill ?? "", b.fill ?? ""), `${at}: ${b.id} is ${x.fill}, not ${b.fill}`);
-        if (b.kind === "image" && b.chart) assert.equal(x.kind, "chart");
+    sameDeck(scene, pkg);
+  });
+}
+
+for (const file of ["business.md", "standard.md", "technical.md", "overfull.md", "lecture.tex"]) {
+  test(`examples/slides/${file} is a valid deck that reads back as its scene`, () => {
+    const dir = resolve("examples/slides");
+    const { scene, ctx } = build(readFileSync(join(dir, file), "utf8"), { from: file.endsWith(".tex") ? "latex" : "markdown", dir, files: Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n), "utf8")])) });
+    const bytes = writePptx(scene, ctx);
+    assert.deepEqual(validatePptx(bytes), []);
+    sameDeck(scene, new OfficePackage(bytes));
+  });
+}
+
+/** Every box of the scene is on its slide once, in its place and with its text, and nothing else is. */
+function sameDeck(scene: DeckScene, pkg: OfficePackage): void {
+  scene.slides.forEach((s, i) => {
+    const { shapes, background, width, height } = slideShapes(pkg, pkg.slides()[i]!, i + 1);
+    const at = `slide ${i + 1}`;
+    assert.deepEqual([width, height], [scene.width, scene.height]);
+    assert.ok(near(background, s.background), `${at}: background ${background}, not ${s.background}`);
+    const left = [...shapes];
+    for (const b of s.boxes) {
+      const k = left.findIndex((x) => matches(x, b));
+      assert.ok(k >= 0, `${at}: ${b.id} (${[b.x, b.y, b.w, b.h]}) not found in ${JSON.stringify(left.map((x) => [x.kind, x.name, x.x, x.y, x.w, x.h]))}`);
+      const x = left.splice(k, 1)[0]!;
+      if (b.kind === "text") sameText(x.paras, b.paras, b.color, x.scale, `${at}: ${b.id}`);
+      if (b.kind === "table") {
+        assert.deepEqual(x.columns!.map(Math.round), b.columns.map(Math.round));
+        b.rows.forEach((r, y) => {
+          assert.ok(Math.abs(x.rows![y]!.height - r.height) < 1);
+          r.cells.forEach((c, j) => sameText(x.rows![y]!.cells[j]!.paras, c.paras, c.color ?? scene.brand.colors.text, 1, `${at}: cell ${y}/${j}`));
+        });
       }
-      // An equation's number is text of its own, at the right end of the equation's box.
-      for (const b of s.boxes) if (b.kind === "math" && b.number) assert.equal(left.splice(left.findIndex((x) => x.name === "Math number"), 1)[0]!.paras[0]!.runs[0]!.text, `(${b.number})`);
-      assert.deepEqual(left.map((x) => x.name), [], `${at}: shapes that the scene does not have`);
-    });
+      if (b.kind === "shape" && b.shape !== "line") assert.ok(near(x.fill ?? "", b.fill ?? ""), `${at}: ${b.id} is ${x.fill}, not ${b.fill}`);
+      if (b.kind === "image" && b.chart) assert.equal(x.kind, "chart");
+    }
+    // An equation's number is text of its own, at the right end of the equation's box.
+    for (const b of s.boxes) if (b.kind === "math" && b.number && !b.tags?.some(Boolean)) assert.equal(left.splice(left.findIndex((x) => / number$/.test(x.name) && !x.placeholder), 1)[0]!.paras[0]!.runs[0]!.text, `(${b.number})`);
+    assert.deepEqual(left.map((x) => x.name), [], `${at}: shapes that the scene does not have`);
   });
 }
 
 function matches(x: Shown, b: SlideBox): boolean {
   const kinds = { text: ["text", "shape"], table: ["table"], image: ["picture", "chart"], math: ["picture", "text"], shape: ["shape", "line"] }[b.kind];
-  // A formula without an equivalent is a picture of its own size, centered in the box.
-  if (b.kind === "math") return kinds.includes(x.kind) && x.x >= b.x - 1 && x.y >= b.y - 1 && x.x + x.w <= b.x + b.w + 1 && x.y + x.h <= b.y + b.h + 1;
+  // A formula without an equivalent is a picture of its own size, centered in the box, with a clear margin.
+  if (b.kind === "math") return kinds.includes(x.kind) && x.x >= b.x - 1 && x.x + x.w <= b.x + b.w + 1 && x.y >= b.y - b.size / 5 && x.y + x.h <= b.y + b.h + b.size / 5;
   return kinds.includes(x.kind) && [x.x - b.x, x.y - b.y, x.w - b.w, x.h - b.h].every((d) => Math.abs(d) < 1);
 }
 
@@ -110,8 +128,29 @@ function near(a: string, b: string): boolean {
 
 const ALIGN = { left: "l", center: "ctr", right: "r", justify: "just" };
 
-function sameText(got: ShownPara[], want: SlidePara[], color: string, scale: number, at: string): void {
-  // Lines of code are one paragraph with breaks in either.
+/** Code whose lines are paragraphs in the scene is one paragraph with breaks in the file. */
+function lines(got: ShownPara[], want: SlidePara[]): ShownPara[] {
+  const out: ShownPara[] = [];
+  for (const g of got) {
+    if (want[out.length]?.kind !== "code" || want[out.length]!.runs.some((r) => r.text.includes("\n"))) {
+      out.push(g);
+      continue;
+    }
+    let runs: ShownPara["runs"] = [];
+    for (const r of g.runs) {
+      if (!r.break) runs.push(r);
+      else {
+        out.push({ ...g, runs });
+        runs = [];
+      }
+    }
+    out.push({ ...g, runs });
+  }
+  return out;
+}
+
+function sameText(shown: ShownPara[], want: SlidePara[], color: string, scale: number, at: string): void {
+  const got = lines(shown, want);
   const flat = (runs: { text: string; lineBreak?: boolean; break?: boolean }[]): string => runs.map((r) => (r.lineBreak || r.break ? "\n" : r.text)).join("");
   assert.equal(got.map((p) => flat(p.runs)).join("\n"), want.map((p) => flat(p.runs)).join("\n"), at);
   want.forEach((p, i) => {
@@ -254,6 +293,25 @@ test("the brand comes back out of a deck written with it", () => {
   assert.equal(back.logo!.width, brand.logo!.width);
 });
 
+test("chart series have the colors of the drawn chart, tied to the theme", () => {
+  const { pkg, scene } = deck("a company's brand");
+  const kinds = Object.values(CHARTS);
+  const parts = pkg.slides().flatMap((s) => pkg.rels(s).filter((r) => r.type === "chart").map((r) => [s, r.target] as const));
+  assert.equal(parts.length, kinds.length);
+  parts.forEach(([s, part], n) => {
+    const spec = kinds[n]!;
+    const root = pkg.xml(part);
+    const round = spec.kind === "pie" || spec.kind === "doughnut";
+    const marks = round ? root.all("c:dPt") : root.all("c:ser");
+    const got = marks.map((e) => e.at("c:spPr/a:solidFill") ?? e.at("c:marker/c:spPr/a:solidFill") ?? e.at("c:spPr/a:ln/a:solidFill"));
+    const want = chartColors(spec, scene.brand.colors.chart);
+    assert.equal(got.length, want.length);
+    want.forEach((c, i) => assert.ok(near(themeColor(pkg, s, got[i]), c), `${spec.kind} ${i}: ${themeColor(pkg, s, got[i])}, not ${c}`));
+  });
+  const named = write({ ...small([]), slides: small([{ kind: "image", id: "media", role: "media", x: 0, y: 0, w: 400, h: 300, bytes: PNG, mime: "image/png", alt: "", chart: { kind: "column", categories: ["a"], series: [{ name: "s", values: [1], color: "rebeccapurple" }] } }]).slides });
+  assert.equal(named.pkg.xml("ppt/charts/chart1.xml").all("a:srgbClr")[0]?.attrs.val, "663399");
+});
+
 test("every slide has a name, and untitled ones say it in their main shape", () => {
   const { pkg } = deck("16:9");
   for (const s of pkg.slides()) {
@@ -265,21 +323,33 @@ test("every slide has a name, and untitled ones say it in their main shape", () 
 
 test("text: links, breaks, scripts, numbers that go on and start again", () => {
   const { pkg } = deck("16:9");
-  const s = slide(pkg, 3);
+  // Text with an equation in it is written twice, the second time for programs that have none: the first counts.
+  const all = (name: string): El[] => distinct(slide(pkg, 3)).flatMap((e) => e.all(name));
   const rels = pkg.rels(pkg.slides()[2]!);
-  const link = (t: string): El => s.all("a:r").find((r) => r.inner === t)!.at("a:rPr/a:hlinkClick")!;
+  const link = (t: string): El => all("a:r").find((r) => r.inner === t)!.at("a:rPr/a:hlinkClick")!;
   assert.equal(rels.find((r) => r.id === link("web link").attrs["r:id"])!.target, "https://example.com/p%C3%A4th?q=a%20b&r=%3C1%3E");
   assert.equal(link("link to slide 5").attrs.action, "ppaction://hlinksldjump");
   assert.equal(rels.find((r) => r.id === link("link to slide 5").attrs["r:id"])!.target, pkg.slides()[4]);
-  assert.equal(s.all("a:br").length, 1);
-  assert.deepEqual(s.all("a:rPr").map((e) => e.attrs.baseline).filter(Boolean).map((v) => Number(v) > 0), [false, true]);
-  assert.deepEqual(s.all("a:buAutoNum").map((e) => [e.attrs.type, e.attrs.startAt]), [["arabicPeriod", undefined], ["arabicPeriod", undefined], ["arabicPeriod", undefined], ["alphaLcParenR", "8"], ["alphaLcParenR", "8"]]);
-  assert.ok(s.all("a:rPr").some((e) => e.attrs.lang === "en-US"));
+  assert.equal(all("a:br").length, 1);
+  assert.deepEqual(all("a:rPr").map((e) => e.attrs.baseline).filter(Boolean).map((v) => Number(v) > 0), [false, true]);
+  assert.deepEqual(all("a:buAutoNum").map((e) => [e.attrs.type, e.attrs.startAt]), [["arabicPeriod", undefined], ["arabicPeriod", undefined], ["arabicPeriod", undefined], ["alphaLcParenR", "8"], ["alphaLcParenR", "8"]]);
+  assert.ok(all("a:rPr").some((e) => e.attrs.lang === "en-US"));
 });
 
 test("shrunken text is PowerPoint's own shrinking", () => {
   const s = slide(deck("16:9").pkg, 4);
   assert.equal(s.all("a:normAutofit").map((e) => e.attrs.fontScale).find(Boolean), "80000");
+});
+
+test("formulas are equations as soon as the converter has them, and pictures of themselves until then", () => {
+  const { pkg } = deck("16:9");
+  const native = omml("x", { display: true, macros: {}, diagnostics: new Diagnostics() }) !== undefined;
+  const s = slide(pkg, 22);
+  assert.equal(s.all("a14:m").length, native ? 1 : 0);
+  assert.equal(s.all("mc:Fallback").length, native ? 1 : 0);
+  const drawn = s.all("p:pic").map((e) => e.all("p:cNvPr")[0]!.attrs.descr);
+  assert.equal(drawn.length, 1);
+  assert.match(drawn[0]!, /√/);
 });
 
 test("speaker notes are notes pages", () => {

@@ -235,6 +235,8 @@ export interface Meta {
   numberSections?: boolean;
   /** Section depth that equation/figure numbers are prefixed with: 0 = plain "3", 1 = "2.3". */
   numberWithin?: 0 | 1;
+  /** The counters numberWithin applies to ("equation", "figure", "table", ...); all of them when absent. LaTeX's \numberwithin names one. */
+  numberWithinFor?: string[];
   /** Anything else from front matter, kept for templates and agents. */
   extra?: Record<string, unknown>;
 }

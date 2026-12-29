@@ -624,6 +624,7 @@ class MarkdownWriter {
       lines.push(yamlEntry(key, value));
     };
     if (meta.title?.length) put("title", text(meta.title));
+    if (meta.pageTitle) put("pagetitle", meta.pageTitle);
     if (meta.subtitle?.length) put("subtitle", text(meta.subtitle));
     if (meta.author?.length) {
       const names = meta.author.map(text);
@@ -649,6 +650,8 @@ class MarkdownWriter {
     if (meta.tocDepth !== undefined) put("toc-depth", meta.tocDepth);
     if (meta.numberSections !== undefined) put("number-sections", meta.numberSections);
     if (meta.numberWithin !== undefined) put("number-within", meta.numberWithin);
+    // Figures, tables, equations and code go together there.
+    if (meta.numberWithin && meta.numberWithinFor) this.lost(`that only ${meta.numberWithinFor.join(" and ")} numbers start again in each section`);
     for (const [k, v] of Object.entries(meta.extra ?? {})) if (v !== undefined) put(k, v);
     return lines.length ? `---\n${lines.join("\n")}\n---\n` : "";
   }

@@ -9,6 +9,7 @@
  */
 
 import type { PdfDocumentWriter, PdfPage } from "../pdf/api.js";
+import { Tagger } from "./tagger.js";
 import type { Color, DrawOp, Drawing, VBox } from "./types.js";
 import { Walker } from "./walk.js";
 
@@ -20,6 +21,8 @@ export interface ShipOptions {
   /** Color of text and rules that have none of their own (black), and of the page (left unpainted). */
   ink?: Color;
   background?: Color;
+  /** Say which element everything drawn belongs to (a tagged PDF), when the writer can take it. */
+  tagged?: boolean;
 }
 
 export type Shippable = VBox | { box: VBox; pageWidth?: number; pageHeight?: number; margins?: ShipOptions["margins"] };
@@ -105,26 +108,34 @@ export function shipPage(writer: PdfDocumentWriter, box: VBox, opts: ShipOptions
 export function makeWalker(writer: PdfDocumentWriter): { use(page: PdfPage, opts: ShipOptions): Walker; walker: Walker } {
   let page: PdfPage | null = null;
   let ink: Color | undefined;
+  let tagger: Tagger | undefined;
   let X = (x: number) => x;
   let Y = (y: number) => y;
   const walker = new Walker({
+    enter: (box) => tagger?.enter(box),
+    leave: (box) => tagger?.leave(box),
+    mark: (m) => tagger?.mark(m),
     glyphs(run, x, baseline, space) {
+      tagger?.text(run, space);
       page!.glyphs(run.font, run.size, X(x), Y(baseline), run.gids, run.advances, run.text, run.color ?? ink, run.yOffsets, undefined, run.hscale, space);
     },
     rule(x, top, width, height, color) {
+      tagger?.rule();
       page!.rect(X(x), Y(top + height), width, height, color ?? ink ?? [0, 0, 0]);
     },
     image(node, x, baseline) {
+      tagger?.picture(node, X(x), Y(baseline));
       page!.image(node.image, X(x), Y(baseline), node.width, node.height);
     },
     drawing(node, x, baseline) {
+      tagger?.picture(node, X(x), Y(baseline + node.depth));
       drawOps(page!, node, X(x), Y(baseline));
     },
     anchor(id, x, y) {
       page!.destination(id, X(x), Y(y));
     },
     link(target, x, top, width, height) {
-      page!.link(X(x), Y(top + height), width, height, target);
+      page!.link(X(x), Y(top + height), width, height, target, tagger?.target());
     },
     outline(title, level, dest) {
       writer.outline(title, level, dest);
@@ -135,6 +146,8 @@ export function makeWalker(writer: PdfDocumentWriter): { use(page: PdfPage, opts
     use(p, opts) {
       page = p;
       ink = opts.ink;
+      if (!opts.tagged || !p.belongs) tagger = undefined;
+      else tagger = tagger?.on(p) ?? new Tagger(p);
       const { top, left } = opts.margins;
       X = (x) => left + x;
       Y = (y) => opts.pageHeight - top - y;
@@ -152,7 +165,7 @@ export function shipout(writer: PdfDocumentWriter, pages: readonly Shippable[], 
   const out: PdfPage[] = [];
   for (const p of pages) {
     const o: ShipOptions =
-      "box" in p ? { pageWidth: p.pageWidth ?? opts.pageWidth, pageHeight: p.pageHeight ?? opts.pageHeight, margins: p.margins ?? opts.margins, ink: opts.ink, background: opts.background } : opts;
+      "box" in p ? { pageWidth: p.pageWidth ?? opts.pageWidth, pageHeight: p.pageHeight ?? opts.pageHeight, margins: p.margins ?? opts.margins, ink: opts.ink, background: opts.background, tagged: opts.tagged } : opts;
     out.push(shipPage(writer, "box" in p ? p.box : p, o, bound));
   }
   bound.walker.finish();

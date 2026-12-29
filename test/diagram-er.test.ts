@@ -32,6 +32,10 @@ describe("er diagrams: parsing", () => {
     );
   });
 
+  it("reads relations with no spaces around the symbols", () => {
+    assert.deepEqual(renderDiagram("erDiagram\nCUSTOMER||--o{ORDER:places\nORDER ||--|{LINE-ITEM : has", {}).errors, []);
+  });
+
   it("reads the word forms", () => {
     const { er, errors } = parse("erDiagram\n  CAR 1 to zero or more NAMED-DRIVER : allows\n  PERSON only one optionally to one or more CAR : owns");
     assert.deepEqual(errors, []);

@@ -6,6 +6,7 @@
  */
 
 import type { Font } from "../font/index.js";
+import type { StructNode } from "../layout/tags.js";
 import type { BlendMode, Color, ImageRef, Paint, PathCommand } from "../layout/types.js";
 
 export interface PdfInfo {
@@ -48,7 +49,14 @@ export interface PdfPage {
   transform(m: [number, number, number, number, number, number]): void;
   clip(d: PathCommand[], evenOdd?: boolean): void;
   /** A clickable area: an external URL or a named destination in this document. */
-  link(x: number, y: number, width: number, height: number, target: { url: string } | { dest: string }): void;
+  link(x: number, y: number, width: number, height: number, target: { url: string } | { dest: string }, owner?: StructNode): void;
+  /**
+   * What is drawn from now on belongs to: an element of the structure tree, or an artifact (a running
+   * head, a background) that is not read. A PDF where this is never called is untagged.
+   */
+  belongs?(to: StructNode | "Artifact" | "Header" | "Footer"): void;
+  /** Stores an undrawn space after the text shown last, where a line was broken between two words. */
+  lineSpace?(): void;
   /** A named destination at (x, y) on this page (top-left of the target's view). */
   destination(name: string, x: number, y: number): void;
 }

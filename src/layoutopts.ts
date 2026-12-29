@@ -8,13 +8,14 @@
  *   geometry: margin=2cm     margin: 1in          landscape: true
  *   page-numbers: right      header: Draft        footer: Internal
  *   max-pages: 1             (the layout is tightened to fit; see src/fit.ts)
+ *   layout-repair: false     (tables, long tokens and page breaks are left as they come)
  */
 
 import type { Meta, Pos } from "./ast.js";
 import type { Diagnostics } from "./diagnostics.js";
 import { closestFix } from "./fixes.js";
 import { listThemes } from "./write/assets.js";
-import { PAPER } from "./typeset/style.js";
+import { PAPER, lengthPt } from "./typeset/style.js";
 import { parseMicrotype } from "./layout/microtype.js";
 
 export type PaperName = "letter" | "a4" | "a5" | "legal" | "b5";
@@ -32,6 +33,11 @@ export interface LayoutOptions {
   fontSize?: number;
   /** Page limit the PDF is fitted to (src/fit.ts). */
   maxPages?: number;
+  /** Fit what does not fit without changing the text (default on). */
+  layoutRepair?: boolean;
+  tagged?: boolean;
+  /** Used where neither the options nor the document set them: what the repair loop tries (src/repair.ts). */
+  suggested?: { margin?: string; fontSize?: number };
 }
 
 const LENGTH = /^\s*\d+(?:\.\d+)?\s*(?:in|cm|mm|pt|px|pc)\s*$/i;
@@ -112,6 +118,10 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     });
   };
   const out: LayoutOptions = { ...opts };
+  if (opts.margin !== undefined && !opts.margin.split(/[,\s]+/).filter(Boolean).every((p) => LENGTH.test(p))) {
+    diagnostics.add("OPT001", `The margin ${JSON.stringify(opts.margin)} is not a length`, undefined, { hint: 'Give one length with its unit ("1in") or two to four, e.g. "1in,0.8in"' });
+    out.margin = undefined;
+  }
 
   const theme = text(x.theme);
   if (out.theme === undefined && theme) {
@@ -149,6 +159,19 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     out.landscape = l ?? g?.landscape ?? (classLandscape || undefined);
   }
 
+  if (out.margin !== undefined) {
+    // top, right, bottom, left as in CSS; at least an inch of text has to remain each way.
+    const v = out.margin.split(/[,\s]+/).filter(Boolean).map((p) => lengthPt(p, 72));
+    const [w, h] = PAPER[out.paper ?? "letter"] ?? PAPER.letter!;
+    const [width, height] = out.landscape ? [h, w] : [w, h];
+    const across = (v[1] ?? v[0]!) + (v[3] ?? v[1] ?? v[0]!);
+    const down = v[0]! + (v[2] ?? v[0]!);
+    if (width - across < 72 || height - down < 72) {
+      diagnostics.add("OPT001", `The margin ${JSON.stringify(out.margin)} leaves no room for text on the page; the default is used`, locate?.("margin") ?? locate?.("geometry"), { hint: `The page is ${(width / 72).toFixed(1)}in by ${(height / 72).toFixed(1)}in` });
+      out.margin = undefined;
+    }
+  }
+
   if (out.pageNumbers === undefined) {
     const raw = x["page-numbers"] ?? x.pageNumbers;
     if (raw !== undefined) {
@@ -171,6 +194,19 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     }
   }
 
+  if (out.layoutRepair === undefined) {
+    const raw = x["layout-repair"] ?? x.layoutRepair;
+    const v = raw === undefined ? undefined : flag(raw);
+    if (raw !== undefined && v === undefined) bad("layout-repair", raw, "Use true or false", ["true", "false"]);
+    out.layoutRepair = v;
+  }
+
+  if (out.tagged === undefined) {
+    const v = x.tagged === undefined ? undefined : flag(x.tagged);
+    if (x.tagged !== undefined && v === undefined) bad("tagged", x.tagged, "Use true or false", ["true", "false"]);
+    out.tagged = v;
+  }
+
   // Read by the typesetter (src/typeset/index.ts); only checked here.
   if (x.microtype !== undefined && parseMicrotype(x.microtype, undefined) === undefined) {
     bad("microtype", x.microtype, 'Use true or false, or options such as "protrusion=true, expansion=false"');
@@ -185,6 +221,8 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
       else bad("fontsize", raw, 'Use a size in points from 6 to 24, e.g. "12pt"');
     }
   }
+  out.margin ??= opts.suggested?.margin;
+  out.fontSize ??= opts.suggested?.fontSize;
   return out;
 }
 
@@ -192,7 +230,7 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
 /** The position of a top-level front-matter key in a Markdown file's source, for fixes to its value. */
 export function frontMatterLocator(diagnostics: Diagnostics, file: string | undefined): (key: string) => Pos | undefined {
   return (key) => {
-    const lines = diagnostics.sourceLines(file ?? "");
+    const lines = diagnostics.sourceLines(file);
     if (!lines || lines[0]?.trim() !== "---") return undefined;
     for (let i = 1; i < lines.length && i < 1000; i++) {
       const l = lines[i]!;

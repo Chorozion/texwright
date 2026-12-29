@@ -59,6 +59,7 @@
     "test": "npm run build && node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "bench": "npm run build && node bench/run.mjs",
+    "bench:suite": "npm run build && node bench/suite.mjs",
     "prepublishOnly": "npm test",
     "docs": "npm run build && node scripts/docs.mjs",
     "docs:check": "node scripts/docs.mjs --check",

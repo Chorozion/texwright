@@ -66,6 +66,14 @@ function yamlFix(lines: string[], index: number, message: string, firstLine: num
     // A " #" starts a comment, which quoting would pull into the value: then only the writer knows.
     return { old: value, new: quoted, safe: !/\s#/.test(value), line: firstLine + index, col: m[1]!.length + 1 };
   }
+  const quote = message.startsWith("Unclosed double-quoted") ? '"' : message.startsWith("Unclosed single-quoted") ? "'" : undefined;
+  if (quote) {
+    // The next line begins a key of its own, so the string was meant to end here.
+    const m = /^([ \t]*(?:-\s+)?[\w-]+[ \t]*:[ \t]+)(["'].*?)\s*$/.exec(text);
+    if (!m || m[2]![0] !== quote || m[2]!.slice(1).includes(quote)) return undefined;
+    const alone = index + 1 >= lines.length || /^[\w-]+[ \t]*:|^\s*$/.test(lines[index + 1]!);
+    return { old: m[2]!, new: m[2]! + quote, safe: alone, line: firstLine + index, col: m[1]!.length + 1 };
+  }
   if (message.startsWith("Tabs can't be used")) {
     // Every tab-indented line from here on, with each leading tab as two spaces.
     let end = index;
@@ -96,13 +104,16 @@ export function frontMatterMeta(fm: FrontMatter, firstLine: number, h: MetaHelpe
   if (parsed.error) {
     const line = Math.min(Math.max(parsed.error.line, 1), yamlLines.length);
     const fix = yamlFix(yamlLines, line - 1, parsed.error.message, firstLine);
-    h.report("YAML001", `Front matter is not valid YAML: ${parsed.error.message}`, firstLine + line - 1, parsed.error.col, fix ? { fix } : undefined);
+    h.report("YAML001", `Front matter is not valid YAML: ${parsed.error.message}`, firstLine + line - 1, parsed.error.col, {
+      hint: 'Put a value that has a colon, a quote, a # or a bracket in it in double quotes, as in title: "A: b"',
+      ...(fix ? { fix } : {}),
+    });
     return {};
   }
   const data: unknown = parsed.value;
   if (data === null || data === undefined) return {};
   if (typeof data !== "object" || Array.isArray(data)) {
-    h.report("YAML001", "Front matter must be a mapping of keys to values", firstLine, 1);
+    h.report("YAML001", "Front matter must be a mapping of keys to values", firstLine, 1, { hint: "Write one setting per line, as in title: My report" });
     return {};
   }
 
@@ -234,7 +245,7 @@ const KNOWN_KEYS = new Set([
 /** Keys the page layout reads (layoutopts.ts). */
 const LAYOUT_KEYS = new Set([
   "theme", "papersize", "paper", "geometry", "margin", "landscape", "classoption", "page-numbers", "pageNumbers", "header", "footer", "max-pages", "maxPages", "fontsize", "font-size",
-  "microtype",
+  "microtype", "brand", "slides", "slide-level", "aspectratio",
 ]);
 
 /** Keys of pandoc, Quarto, R Markdown and static-site tools: ignored without comment. */
@@ -243,7 +254,7 @@ const OTHER_TOOLS = new Set([
   "fontfamilyoptions", "colorlinks", "linkcolor", "urlcolor", "citecolor", "toccolor", "filecolor", "link-citations", "link-bibliography", "csl",
   "reference-section-title", "secnumdepth", "indent", "output", "format", "layout", "tags", "categories", "description", "draft", "slug", "permalink",
   "subject", "thanks", "nocite", "lof", "lot", "pagestyle", "toc-title", "title-meta", "author-meta", "date-meta", "abstract-title", "editor",
-  "engine", "pdf-engine", "references", "suppress-bibliography", "notes-after-punctuation", "hyperrefoptions", "aspectratio", "subtitle-meta",
+  "engine", "pdf-engine", "references", "suppress-bibliography", "notes-after-punctuation", "hyperrefoptions", "subtitle-meta",
   "titlepage", "version", "status", "license", "copyright", "id", "uuid", "category", "summary", "excerpt", "image", "cover", "weight", "type",
 ]);
 

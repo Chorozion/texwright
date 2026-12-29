@@ -166,8 +166,11 @@ export function coreProperties(pkg: OfficePackage, r: DocxReader): (name: string
   };
 }
 
-/** Keywords and language from the properties, where the text does not say. */
+/** Title, keywords and language from the properties, where the text does not say. */
 export function properties(of: (name: string) => string, r: DocxReader, meta: Meta): void {
+  // A title that no paragraph prints is for the properties of the next file too. Word puts file names there by itself.
+  const title = of("title").replace(/\s+/g, " ").slice(0, 500);
+  if (!meta.title && title && !/^(microsoft word - .*|untitled|document ?\d*|word document|.*\.(docx?|dotx?|odt|rtf))$/i.test(title)) meta.pageTitle = title;
   if (!meta.keywords && of("keywords")) meta.keywords = split(of("keywords"));
   const lang = of("language") || r.styles.lang;
   if (lang && /^[a-z]{2,3}([-_]\w{2,8})*$/i.test(lang)) {

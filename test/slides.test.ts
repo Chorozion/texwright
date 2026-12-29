@@ -6,14 +6,28 @@
  */
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { convert, preview } from "../src/index.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { type Inline, walkInlines } from "../src/ast.js";
+import { DEFAULT_BRAND } from "../src/brand.js";
+import { check, convert, preview } from "../src/index.js";
+import { buildDeck } from "../src/slides/index.js";
 import type { ImageBox, SlideScene, TableBox, TextBox } from "../src/slides/types.js";
-import { boxes, build, slideText, textOf } from "./slides-kit.js";
+import { boxes, build, fontless, slideText, textOf } from "./slides-kit.js";
 
 const layouts = (list: readonly SlideScene[]): string[] => list.map((s) => s.layout);
 const titles = (list: readonly SlideScene[]): string[] => list.map((s) => s.title);
-const svg = (w: number, h: number) => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#336699"/></svg>`).toString("base64")}`;
+
+const dir = mkdtempSync(join(tmpdir(), "tw-slides-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+/** A plain picture of a size, in the test's folder. */
+function svg(w: number, h: number): string {
+  const name = `p${w}x${h}.svg`;
+  writeFileSync(join(dir, name), `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#336699"/></svg>`);
+  return name;
+}
 
 describe("slides: where slides start", () => {
   it("front matter makes the title slide, level 1 a section, level 2 a slide", () => {
@@ -66,7 +80,7 @@ describe("slides: where slides start", () => {
 });
 
 describe("slides: layouts", () => {
-  const layoutOf = (md: string): string => build(md).slides[0]!.layout;
+  const layoutOf = (md: string): string => build(md, { dir }).slides[0]!.layout;
   const picture = `![A block](${svg(400, 300)})`;
 
   it("are chosen from the content", () => {
@@ -141,6 +155,43 @@ describe("slides: content", () => {
     const { slides } = build("## One\n\nSee [two](#two), [the web](https://example.org) and [nowhere](#nope).\n\n## Two\n\nText.\n");
     const links = (boxes(slides[0]!, "body")[0] as TextBox).paras[0]!.runs.flatMap((r) => (r.link ? [r.link] : []));
     assert.deepEqual(links, [{ slide: 2 }, { url: "https://example.org" }]);
+  });
+
+  it("page references name the slide", () => {
+    const { slides } = build("\\begin{frame}{A}See page~\\pageref{s:b}.\\end{frame}\\section{B}\\label{s:b}\\begin{frame}{C}x\\end{frame}", { from: "latex" });
+    const at = slides.find((s) => s.title === "B")!.number;
+    assert.match(slideText(slides.find((s) => s.title === "A")!), new RegExp(`See page.${at}\\.`));
+  });
+
+  it("a chart's picture carries its numbers and gets the chart layout", () => {
+    const spec = { kind: "column", categories: ["a", "b"], series: [{ name: "n", values: [1, 2] }] };
+    const { ctx } = build("## T\n\n```mermaid\nflowchart LR\n A --> B\n```\n");
+    // As the chart blocks will leave it: the SVG with the numbers in an attribute.
+    walkInlines(ctx.doc.blocks.flatMap((b) => (b.t === "Figure" ? b.content : [b])).flatMap((b) => ("content" in b ? (b.content as Inline[]) : [])), (i) => {
+      if (i.t === "Image") i.attr = { ...i.attr, attrs: { ...i.attr?.attrs, chart: JSON.stringify(spec) } };
+    });
+    const scene = buildDeck(ctx, { brand: fontless(DEFAULT_BRAND), images: { baseDir: dir, allowPaths: [], allowNet: false, embed: false } });
+    const image = scene.slides[0]!.boxes.find((b): b is ImageBox => b.kind === "image")!;
+    assert.deepEqual(image.chart, spec);
+    assert.equal(scene.slides[0]!.layout, "chart");
+  });
+
+  it("charts are drawn for their place, and stand beside a list", () => {
+    const chart = "```chart\ntype: column\nx: [A, B]\ndata: [3, 5]\n```\n";
+    const { slides, codes } = build(`## Alone\n\n${chart}\n## Listed\n\n${chart}\n- one\n- two\n`);
+    const [alone, listed] = slides.map((s) => s.boxes.find((b): b is ImageBox => b.kind === "image")!);
+    assert.equal(slides[0]!.layout, "chart");
+    assert.equal(slides[1]!.layout, "image-text");
+    assert.ok(alone!.w > 800, "fills the slide");
+    // Labels are 12 units high in the picture.
+    for (const b of [alone!, listed!]) assert.ok((12 * b.w) / b.natural![0] >= 12, `labels of ${((12 * b.w) / b.natural![0]).toFixed(1)} pt`);
+    assert.deepEqual(alone!.chart?.series[0]?.values, [3, 5]);
+    assert.deepEqual(codes, []);
+  });
+
+  it("a list of contents alone on a slide is titled", () => {
+    const { slides } = build("---\ntitle: T\n---\n\n[[toc]]\n\n# A\n\n## B\n\nx\n\n# C\n\n## D\n\ny\n");
+    assert.equal(slides[1]!.title, "Agenda");
   });
 
   it("toc makes an agenda of the sections, linked", () => {
@@ -262,8 +313,37 @@ describe("slides: content that does not fit", () => {
     assert.ok(!codes.includes("SLD001"));
   });
 
+  it("keeps columns side by side while two have something left, then goes on across the slide", () => {
+    const { slides, codes } = build(`## T\n\n:::: columns\n::: column\n### Short\n\nleft side\n:::\n::: column\n### Long\n\n${items(40)}\n:::\n::::\n`);
+    assert.ok(slides.length > 1);
+    assert.equal(slides[0]!.layout, "comparison");
+    assert.ok(boxes(slides[0]!, "left").length && boxes(slides[0]!, "right").length);
+    assert.equal(slides[1]!.layout, "content");
+    assert.match(slideText(slides[1]!), /Long/);
+    assert.deepEqual(codes.filter((c) => c === "SLD001" || c === "SLD002"), []);
+  });
+
+  it("gives a table the whole width when half a slide is too narrow for its words", () => {
+    const wide = "| antidisestablishment | counterrevolutionary | internationalization |\n|---|---|---|\n| a | b | c |";
+    const { slides, codes } = build(`## T\n\n:::: columns\n::: column\nSome text\n:::\n::: column\n${wide}\n:::\n::::\n`, { brand: { size: "4:3" } });
+    assert.deepEqual(codes.filter((c) => c === "SLD001"), []);
+    assert.ok(slides[0]!.boxes.find((b) => b.kind === "table")!.w > 600);
+  });
+
+  it("keeps a picture beside the start of a text that is too long", () => {
+    for (const size of ["16:9", "4:3"] as const) {
+      const { slides, codes } = build(`## T\n\n![A](${svg(400, 300)})\n\n${items(30)}\n`, { dir, brand: { size } });
+      assert.ok(slides.length > 1, size);
+      const [image] = boxes(slides[0]!, "media");
+      const text = slides[0]!.boxes.find((b) => b.role === "right" || b.role === "left")!;
+      assert.ok(image && (image.x + image.w <= text.x || text.x + text.w <= image.x), `${size}: beside`);
+      assert.equal(boxes(slides[1]!, "media").length, 0);
+      assert.deepEqual(codes.filter((c) => c === "SLD001" || c === "SLD002"), [], size);
+    }
+  });
+
   it("shrinks pictures to the room there is", () => {
-    const { slides, codes } = build(`## T\n\nA line.\n\n![x](${svg(900, 300)})\n\nAnother line.\n\n![y](${svg(900, 300)})\n`);
+    const { slides, codes } = build(`## T\n\nA line.\n\n![x](${svg(900, 300)})\n\nAnother line.\n\n![y](${svg(900, 300)})\n`, { dir });
     assert.equal(slides.length, 1);
     assert.deepEqual(codes, []);
     for (const b of boxes(slides[0]!, "media")) assert.ok(Math.abs((b as ImageBox).w / b.h - 3) < 0.01, "the picture was squeezed");
@@ -303,6 +383,14 @@ describe("slides: hostile input stays bounded", () => {
     timed(`## T\n\n${"lorem ipsum ".repeat(20_000)}\n`, 20_000);
     timed(`## T\n\n${"x".repeat(100_000)}\n`, 20_000);
     timed(`## T\n\n${"- a\n".repeat(20_000)}`, 20_000);
+  });
+
+  it("in one endless table cell and one endless table", () => {
+    const t = performance.now();
+    const cell = build(`## T\n\n| a | b |\n|---|---|\n| ${"text ".repeat(20000)} | d |\n`);
+    assert.ok(cell.codes.includes("SLD001"));
+    assert.ok(build(`## T\n\n| a | b |\n|---|---|\n${"| c | d |\n".repeat(20000)}`).slides.length <= 1000);
+    assert.ok(performance.now() - t < 30000);
   });
 
   it("in nesting", () => {
@@ -379,5 +467,35 @@ describe("slides: PDF and previews", () => {
       if (epoch === undefined) delete process.env.SOURCE_DATE_EPOCH;
       else process.env.SOURCE_DATE_EPOCH = epoch;
     }
+  });
+});
+
+describe("slides: the rest of the program", () => {
+  it("check lays the slides out, so what overflows is found there too", () => {
+    const wide = `---\nslides: true\n---\n\n## A\n\n${"W".repeat(600)}\n`;
+    assert.ok(check({ source: wide }).diagnostics.some((d) => d.code === "SLD001"));
+    assert.deepEqual(check({ source: wide.replace("slides: true", "slides: false") }).diagnostics.filter((d) => d.code.startsWith("SLD")), []);
+  });
+
+  it("check reports each problem once", () => {
+    const r = check({ source: "---\nslides: true\n---\n\n## A\n\n$\\frac{1$ and ![x](missing.png) and @fig-none\n" });
+    const seen = r.diagnostics.map((d) => `${d.code} ${d.line}:${d.col}`);
+    assert.deepEqual(seen, [...new Set(seen)]);
+    assert.ok(seen.length >= 2, seen.join());
+  });
+
+  it("speaker notes stay out of running pages, except where notes is only a name", async () => {
+    const body = "\n\n## A\n\nShown.\n\n::: {.columns}\n::: {.column}\n::: notes\nWhispered inside.\n:::\n:::\n:::\n\n::: notes\nWhispered.\n:::\n";
+    const html = async (source: string) => String((await convert({ source, to: "html" })).data);
+    const deck = await html(`---\nslides: true\n---${body}`);
+    assert.match(deck, /Shown/);
+    assert.doesNotMatch(deck, /Whispered/);
+    assert.match(await html(`Text${body}`), /Whispered\./);
+  });
+
+  it("knows its own front matter keys and catches a typo in them", () => {
+    const codes = (y: string) => check({ source: `---\n${y}\n---\n\n## A\n\nText\n` }).diagnostics.map((d) => `${d.message} ${d.hint ?? ""}`);
+    assert.deepEqual(codes("slides: true\nslide-level: 2\naspectratio: 43"), []);
+    assert.match(codes("slides: true\nslide-levl: 2").join(), /slide-level/);
   });
 });
