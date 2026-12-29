@@ -15,6 +15,7 @@ import { type Brand, documentBrand } from "../src/brand.js";
 import { Diagnostics } from "../src/diagnostics.js";
 import { brandFromTemplate } from "../src/ooxml/template.js";
 import { SLIDE_LAYOUTS, type DeckScene, type SlideBox, type SlidePara, type TextBox } from "../src/slides/types.js";
+import { omml } from "../src/math/omml.js";
 import { writePptx } from "../src/ooxml/pptx/index.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
 import { type El, OfficePackage, unzip } from "./pptx-read.js";
@@ -302,21 +303,33 @@ test("every slide has a name, and untitled ones say it in their main shape", () 
 
 test("text: links, breaks, scripts, numbers that go on and start again", () => {
   const { pkg } = deck("16:9");
-  const s = slide(pkg, 3);
+  // Text with an equation in it is written twice, the second time for programs that have none: the first counts.
+  const all = (name: string): El[] => distinct(slide(pkg, 3)).flatMap((e) => e.all(name));
   const rels = pkg.rels(pkg.slides()[2]!);
-  const link = (t: string): El => s.all("a:r").find((r) => r.inner === t)!.at("a:rPr/a:hlinkClick")!;
+  const link = (t: string): El => all("a:r").find((r) => r.inner === t)!.at("a:rPr/a:hlinkClick")!;
   assert.equal(rels.find((r) => r.id === link("web link").attrs["r:id"])!.target, "https://example.com/p%C3%A4th?q=a%20b&r=%3C1%3E");
   assert.equal(link("link to slide 5").attrs.action, "ppaction://hlinksldjump");
   assert.equal(rels.find((r) => r.id === link("link to slide 5").attrs["r:id"])!.target, pkg.slides()[4]);
-  assert.equal(s.all("a:br").length, 1);
-  assert.deepEqual(s.all("a:rPr").map((e) => e.attrs.baseline).filter(Boolean).map((v) => Number(v) > 0), [false, true]);
-  assert.deepEqual(s.all("a:buAutoNum").map((e) => [e.attrs.type, e.attrs.startAt]), [["arabicPeriod", undefined], ["arabicPeriod", undefined], ["arabicPeriod", undefined], ["alphaLcParenR", "8"], ["alphaLcParenR", "8"]]);
-  assert.ok(s.all("a:rPr").some((e) => e.attrs.lang === "en-US"));
+  assert.equal(all("a:br").length, 1);
+  assert.deepEqual(all("a:rPr").map((e) => e.attrs.baseline).filter(Boolean).map((v) => Number(v) > 0), [false, true]);
+  assert.deepEqual(all("a:buAutoNum").map((e) => [e.attrs.type, e.attrs.startAt]), [["arabicPeriod", undefined], ["arabicPeriod", undefined], ["arabicPeriod", undefined], ["alphaLcParenR", "8"], ["alphaLcParenR", "8"]]);
+  assert.ok(all("a:rPr").some((e) => e.attrs.lang === "en-US"));
 });
 
 test("shrunken text is PowerPoint's own shrinking", () => {
   const s = slide(deck("16:9").pkg, 4);
   assert.equal(s.all("a:normAutofit").map((e) => e.attrs.fontScale).find(Boolean), "80000");
+});
+
+test("formulas are equations as soon as the converter has them, and pictures of themselves until then", () => {
+  const { pkg } = deck("16:9");
+  const native = omml("x", { display: true, macros: {}, diagnostics: new Diagnostics() }) !== undefined;
+  const s = slide(pkg, 22);
+  assert.equal(s.all("a14:m").length, native ? 1 : 0);
+  assert.equal(s.all("mc:Fallback").length, native ? 1 : 0);
+  const drawn = s.all("p:pic").map((e) => e.all("p:cNvPr")[0]!.attrs.descr);
+  assert.equal(drawn.length, 1);
+  assert.match(drawn[0]!, /√/);
 });
 
 test("speaker notes are notes pages", () => {
