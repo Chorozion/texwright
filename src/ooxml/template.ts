@@ -267,14 +267,27 @@ function fromSlides(pkg: OfficePackage, main: string, root: XmlElement, file: st
 
   // Is the title slide dark? Its layout's background says.
   const titleLayout = layouts.find((l) => attr(pkg.xml(l), "type") === "title");
-  const ground = titleLayout && resolveColor(kid(pkg.xml(titleLayout), "cSld", "bg", "bgPr", "solidFill"), theme, map);
+  const ground = groundOf(titleLayout ? pkg.xml(titleLayout) : undefined, m, theme, map);
   if (ground) slides.push(`  title-style: ${ratio("#ffffff", ground) >= 4.5 ? "dark" : "light"}`);
   else if (deep(kid(titleLayout ? pkg.xml(titleLayout) : undefined, "cSld", "bg"), "blip").length) out.notes.push("The title slide has a picture behind it, which is not taken over.");
-  else slides.push("  title-style: light");
 
   const stem = stemOf(file);
   const logo = takeLogo(pkg, [master, ...(titleLayout ? [titleLayout] : []), ...layouts].flatMap((p) => pictures(pkg, p)), w * h, stem, out);
   return writeYaml(out, titleOf(file), file.replace(/^.*[\\/]/, ""), colors, theme, [logo, slides]);
+}
+
+/** What a layout's slides sit on: its own background, or the master's seen through the layout's color map. */
+function groundOf(layout: XmlElement | undefined, master: XmlElement, theme: Theme, map: ReadonlyMap<string, string>): string | undefined {
+  // Dark title slides are often the same background under a map that swaps the light and dark colors.
+  const swapped = kid(layout, "clrMapOvr", "overrideClrMapping");
+  const own = swapped ? new Map([...swapped.attrs]) : map;
+  for (const part of [layout, master]) {
+    const bg = kid(part, "cSld", "bg");
+    if (!bg) continue;
+    if (deep(bg, "blip").length) return undefined;
+    return resolveColor(kid(bg, "bgPr", "solidFill") ?? kid(bg, "bgRef"), theme, own);
+  }
+  return theme.colors.get(own.get("bg1") ?? "lt1");
 }
 
 // ------------------------------------------------------------------ Word
