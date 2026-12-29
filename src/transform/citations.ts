@@ -4,9 +4,9 @@
  */
 
 import { extname } from "node:path";
-import { type Document, type Inline, plainText } from "../ast.js";
+import { type Document, type Inline, type Pos, plainText } from "../ast.js";
 import { type BibEntry, createCiteProcessor, parseBibtex, parseCslJson } from "../cite/index.js";
-import type { Diagnostics } from "../diagnostics.js";
+import type { Diagnostics, FixSpec } from "../diagnostics.js";
 import type { CitationOutput } from "../write/html.js";
 import { allInlines } from "./numbering.js";
 
@@ -14,6 +14,10 @@ export interface BibSource {
   /** Name as given in the metadata, for diagnostics. */
   name: string;
   text: string | undefined;
+  /** For one that could not be read: where the document names it, and what there is instead. */
+  pos?: Pos;
+  hint?: string;
+  fix?: FixSpec;
 }
 
 export function processCitations(
@@ -36,7 +40,7 @@ export function processCitations(
   const entries: BibEntry[] = [...manual];
   for (const src of sources) {
     if (src.text === undefined) {
-      diagnostics.add("IO001", `Bibliography file not found: ${src.name}`, undefined, { hint: "Paths are relative to the input file" });
+      diagnostics.add("IO001", `Bibliography file not found: ${src.name}`, src.pos, { hint: src.hint ?? "Paths count from the document's folder", fix: src.fix });
       continue;
     }
     const json = extname(src.name).toLowerCase() === ".json" || /^\s*[[{]/.test(src.text);
@@ -46,7 +50,7 @@ export function processCitations(
 
   if (cites.length && !sources.length && !manual.length) {
     diagnostics.add("CITE002", `${cites.length} citation${cites.length > 1 ? "s" : ""} but no bibliography file`, cites[0]?.pos, {
-      hint: "Add `bibliography: refs.bib` to the front matter, \\bibliography{refs} to LaTeX, or pass --bibliography refs.bib",
+      hint: "Add `bibliography: refs.bib` to the front matter, \\bibliography{refs} to LaTeX, or pass --bibliography refs.bib. If @name is no citation, write \\@name",
     });
   }
 

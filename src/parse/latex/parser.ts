@@ -22,6 +22,10 @@ import { verbatimBlock } from "./envs.js";
 import { lex, type Frame, type Report, type Token } from "./lexer.js";
 import { blocksToInlines, firstLabel, isBlank, ligatures, normalizeInlines, trimInlines, trimMath } from "./text.js";
 
+/** Math commands with arguments, which cannot be set as math on their own as a symbol can. */
+const MATH_ONLY = new Set(["frac", "dfrac", "tfrac", "sqrt", "binom", "mathbb", "mathbf", "mathcal", "mathrm", "mathfrak", "operatorname", "overline", "hat", "bar", "vec", "tilde", "left", "right"]);
+/** Environments that are often written as commands. */
+const KNOWN_LISTS = new Set(["itemize", "enumerate", "description", "equation", "align", "figure", "table", "tabular", "abstract", "document", "theorem", "proof"]);
 const MAX_DEPTH = 50;
 const MAX_EXPANSIONS = 20000;
 /**
@@ -226,7 +230,11 @@ export class Parser {
     // The suggestion costs a fuzzy match over every known name: only for a warning that will be shown.
     if (!this.preamble && !this.warned.has(`LTX001\u0000${tok.src.frame.ctx.file ?? ""}\u0000${name}`)) {
       const near = suggestCommand(name, this.macros.keys());
-      const hint = near ? `Did you mean \\${near.replacement}? Otherwise define it with \\newcommand` : "Define it with \\newcommand, or use a supported command";
+      const hint = MATH_ONLY.has(name)
+        ? `\\${name} works only in math: put the formula between $ signs`
+        : KNOWN_LISTS.has(name)
+          ? `${name} is an environment: \\begin{${name}} ... \\end{${name}}`
+          : near ? `Did you mean \\${near.replacement}? Otherwise define it with \\newcommand` : "Define it with \\newcommand, or use a supported command";
       const fix = near && { old: `\\${name}`, new: `\\${near.replacement}`, safe: near.safe };
       this.warnOnce("LTX001", tok, `Unsupported command \\${name}; its arguments were kept as text`, hint, name, fix);
     }

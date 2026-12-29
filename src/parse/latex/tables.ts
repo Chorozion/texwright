@@ -146,6 +146,15 @@ function isEmptyCell(c: TableCell): boolean {
   return !c.content.length && !c.colspan && !c.rowspan && c.align === undefined;
 }
 
+/** Rows or columns a cell covers. LaTeX has no limit; a table wider than this is a slip of the key, and costs memory. */
+const MAX_SPAN = 1000;
+
+function span(p: Parser, tok: Token, n: number): number {
+  if (Number.isInteger(n) && n >= 1 && n <= MAX_SPAN) return n;
+  p.diag("LTX005", Number.isInteger(n) && n > MAX_SPAN ? `\\${tok.value} covers ${n} cells; the limit is ${MAX_SPAN}` : `\\${tok.value} needs a whole number of cells first`, tok, `Write \\${tok.value}{2}${tok.value === "multicolumn" ? "{c}" : "{*}"}{text}`);
+  return 1;
+}
+
 function parseCell(p: Parser): TableCell {
   p.skipWhite();
   const t = p.toks[Math.min(p.i, p.toks.length - 1)];
@@ -153,7 +162,7 @@ function parseCell(p: Parser): TableCell {
   let lead: TableCell["content"] = [];
   if (isCmd(p.toks[p.i], "multicolumn")) {
     p.i++;
-    const n = Number(p.readArgRaw(t)?.text.trim());
+    const n = span(p, t, Number(p.readArgRaw(t)?.text.trim()));
     const spec = parseColSpec(p.readArgRaw(t)?.text ?? "");
     lead = p.parseArgInlines(t);
     if (n > 1) cell.colspan = n;
@@ -161,7 +170,7 @@ function parseCell(p: Parser): TableCell {
   } else if (isCmd(p.toks[p.i], "multirow")) {
     p.i++;
     p.readOptRaw();
-    const n = Math.abs(Number(p.readArgRaw(t)?.text.trim()));
+    const n = span(p, t, Math.abs(Number(p.readArgRaw(t)?.text.trim())));
     p.readOptRaw();
     p.readArgRaw(t);
     p.readOptRaw();
@@ -226,7 +235,9 @@ function widerSpec(p: Parser, spec: { text: string; tok: Token } | undefined, ex
 export function tabular(p: Parser, sink: Sink, tok: Token, name: string): void {
   if (name !== "tabular" && name !== "longtable") p.readArgRaw(tok); // width of tabular*, tabularx, tabulary
   p.readOptRaw();
-  const specArg = p.readArgRaw(tok);
+  p.skipSpace();
+  if (p.toks[p.i]?.type !== "open") p.diag("LTX005", `\\begin{${name}} needs a column specification`, tok, `Write one letter per column, as in \\begin{${name}}{lcr}`);
+  const specArg = p.toks[p.i]?.type === "open" ? p.readArgRaw(tok) : undefined;
   const cols = parseColSpec(specArg?.text ?? "");
   // A longtable is its own float: it takes \caption and \label directly.
   const target: Target | null = name === "longtable" ? { kind: "table" } : null;
@@ -263,7 +274,7 @@ export function tabular(p: Parser, sink: Sink, tok: Token, name: string): void {
     // LaTeX stops with "Extra alignment tab"; here the row is kept and the problem reported.
     const width = cells.reduce((n, c) => n + (c.colspan ?? 1), 0);
     if (cols.length && width > cols.length && cells.slice(cols.length).some((c) => !isEmptyCell(c)))
-      p.diag("TBL001", `Table row has ${width} cells but the column spec has ${cols.length} columns`, t, `Remove the extra & or add a column to the spec`, widerSpec(p, specArg, width - cols.length));
+      p.diag("TBL001", `Table row has ${width} cells but the column spec has ${cols.length} column${cols.length === 1 ? "" : "s"}`, t, `Remove the extra & or add a column to the spec`, widerSpec(p, specArg, width - cols.length));
     if (!(cells.length === 1 && isEmptyCell(cells[0]))) rows.push(cells);
   }
   p.closeOpen(o);

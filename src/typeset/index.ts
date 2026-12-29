@@ -3,6 +3,7 @@
  * page references settle, and serializes the result. No browser involved.
  */
 
+import { buildDate } from "../util/clock.js";
 import { type Document, type Inline, type Pos, plainText } from "../ast.js";
 import { Diagnostics } from "../diagnostics.js";
 import { type AnchorInfo, type HNode, type Page, type PageMarks, buildPages, glue, hpack, kern, layoutUntilStable, shapeText, shipout } from "../layout/index.js";
@@ -101,22 +102,16 @@ class PageProbe extends Map<string, AnchorInfo> {
   }
 }
 
-/** The logo as an image the typesetter can load, at the brand's width or as large as the top margin leaves room for. */
 /** From the running head to the text. */
 const HEADER_SEP = 25;
 
+/** The logo as an image the typesetter can load, at the brand's width or as large as the top margin leaves room for. */
 function logoBox(brand: Brand, top: number): { src: string; width: number; height: number } | undefined {
   const onDark = contrast(brandRgb(brand.colors.background), [1, 1, 1]) > 4.5;
   const l = (onDark && brand.logoOnDark) || brand.logo;
   if (!l?.natural) return undefined;
   const height = Math.min(Math.max(10, Math.min(40, top - HEADER_SEP - 14)), (l.width * l.natural[1]) / l.natural[0]);
   return { src: `data:${l.mime};base64,${Buffer.from(l.bytes).toString("base64")}`, width: (height * l.natural[0]) / l.natural[1], height };
-}
-
-/** Fixed creation date for reproducible builds (SOURCE_DATE_EPOCH, in seconds), else now. */
-function buildDate(): Date {
-  const epoch = Number(process.env.SOURCE_DATE_EPOCH);
-  return Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date();
 }
 
 /** Pages laid out until their page references settle, ready to ship to a writer. */

@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { Meta, Pos } from "../ast.js";
 import { Diagnostics } from "../diagnostics.js";
+import { readIncluded } from "../util/textfile.js";
 
 export interface ParseContext {
   /** Name used in positions and diagnostics. */
@@ -37,13 +37,7 @@ export function fileContext(file: string | undefined, diagnostics = new Diagnost
     file,
     baseDir,
     diagnostics,
-    readFile(path: string) {
-      try {
-        return readFileSync(resolve(baseDir, path), "utf8");
-      } catch {
-        return undefined;
-      }
-    },
+    readFile: (path: string) => readIncluded(resolve(baseDir, path), path, diagnostics),
   };
 }
 

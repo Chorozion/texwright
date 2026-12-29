@@ -42,7 +42,9 @@ function randomDoc(pieces: string[], seed: number, length: number): string {
 function mustNotThrow(source: string, from: "markdown" | "latex" | "json"): void {
   try {
     const res = check({ source, from });
-    assert.ok(Array.isArray(res.diagnostics));
+    // check() reports a stage that threw instead of throwing on, so a crash shows as this code.
+    const crash = res.diagnostics.find((d) => d.code === "INT001" || d.code === "PDF001");
+    if (crash) throw new Error(crash.message);
   } catch (e) {
     const preview = JSON.stringify(source.slice(0, 300));
     assert.fail(`check() threw on ${from} input ${preview}...\n${(e as Error).stack}`);

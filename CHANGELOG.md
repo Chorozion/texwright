@@ -9,6 +9,17 @@
 - `texwright repair` looks at the drawn pages before and after, and tries a wider text area where the document sets none and something still sticks out.
 - PDFs are tagged: headings, paragraphs, lists, tables with header cells, figures with their descriptions, formulas with their source, links and notes, in reading order, with running heads and repeated table headers left out. `tagged: false` turns it off. Files grow by about a sixth. No PDF/UA claim is written.
 - Notes in tables were counted more than once when the table was measured, so note numbers skipped (1, 6, 7). Each note is counted once.
+- `npm run bench:suite` measures every output, the Word and PowerPoint packages, the quality scores, how many deliberate mistakes are caught and repaired, and times, and compares two runs. Its first run found that a code block left open before another one went unreported; it is MD001 now.
+- Every output is written to a temporary file in its folder and renamed into place, so a failed write, a time limit or a crash leaves the old file whole. A file that is locked by another program, write-protected, or a folder is IO004 with a plain message; missing output folders are made.
+- Documents, included files and bibliographies saved as UTF-16 or Windows-1252 are read as what they are (IO005 says when that was a guess), and fixes are written back in the same encoding. A PDF, Word file or picture given as input is refused by name instead of being typeset as noise.
+- An unexpected exception is a diagnostic (INT001) in the API, the command line and the MCP server, never a stack trace; `TEXWRIGHT_DEBUG=1` prints the trace.
+- MCP: a cancelled request stops its worker, many requests at once take turns, a client that closes its end still gets its answers, an argument by another name (`content` for `source`) is pointed out, and formula errors in a document passed as `source` have exact columns.
+- `texwright explain REF001` (MCP: `get_guide` with `code`) says what a code means, its usual cause, and shows an example before and after the repair.
+- SRC001 finds text mangled on its way through JSON (`\\frac`, a form feed and "rac", `\n` written out), a document wrapped in a code fence, and Markdown in LaTeX. Other mistakes that used to pass in silence are reported: a table without its row of dashes, `##Heading`, `$ x $`, a `%` that eats the rest of a formula, an unclosed code fence, front matter below the top, a stray `\item`, a `tabular` without columns, a missing `;` in TikZ, margins wider than the page, a damaged picture in `check`.
+- JSON documents: syntax errors and schema errors have a line and column, plain words, and a fix where one edit settles it.
+- `--version` starts about 20% faster, and long documents render about 20% faster (2,000 paragraphs, 1 MB of Markdown).
+- `SOURCE_DATE_EPOCH` also fixes `\today`, `date: today` and `\currenttime`, which printed the current day.
+
 - Keep the PDF verification dependency compatible with Node 20; all PDF readback tests still run on both supported CI runtimes.
 - Resolve the existing ancestors of new output paths before checking workspace containment. MCP document creation now works under directory aliases such as macOS temporary folders, while symlink escapes and dangling links remain blocked.
 - Use canonical paths in repair summaries so directory aliases do not turn local filenames into long relative paths.

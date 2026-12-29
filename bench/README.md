@@ -36,3 +36,23 @@ The held-out numbers are the ones to quote: 75% and 60% clean on the first try, 
 Diagnostics do not catch everything that looks wrong, so every page of A, B and C was also looked at with `texwright preview`. That found problems no diagnostic reported: a siunitx `S` table column read as several columns, the `\neq` slash drawn beside the equals sign, `$` amounts of money read as math, `\paragraph` headings numbered and set apart, `\hfill` ignored, and a tabularx column running into the margin. All are fixed.
 
 The corpus documents were written by Claude models. Results on other models' writing may differ; the runner works on any folder laid out the same way.
+
+## The whole suite
+
+`bench/run.mjs` asks one question, whether a document renders clean as PDF. `bench/suite.mjs` measures the rest in one run of about a minute:
+
+```
+npm run bench:suite
+node bench/suite.mjs --json before.json
+node bench/suite.mjs --compare before.json
+```
+
+- Every document as PDF, HTML and Word, and every sample deck in `examples/slides` as PowerPoint and as slides in PDF, with errors, warnings, size and time.
+- Word and PowerPoint packages checked against the rules in `test/docx-validator.ts` and `test/pptx-validate.ts`: parts, relationships, content types, element order. That shows a file is well formed. It does not show how Office draws it.
+- The quality report's score and codes for each.
+- One mistake at a time put into each document (a letter missing in a reference, a doubled letter in a citation key, a misspelt command, a brace or a code fence left open, a misspelt image name): how many are reported, and how many the safe fixes repair.
+- Median times for a cold start and for each kind of output.
+
+With `--compare` it lists every document and mistake that got better or worse, and exits with 1 when something got worse. Times are listed and never fail a run, because a busy machine moves them more than most changes do.
+
+The first run of the suite found that a code block left open before another one went unreported in 7 of 16 documents, with the text between them shown as code. That is reported now.

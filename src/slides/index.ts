@@ -9,6 +9,7 @@ import type { Brand } from "../brand.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { createPdfWriter } from "../pdf/writer.js";
 import { type RenderedPage, createRasterWriter } from "../raster/index.js";
+import { buildDate } from "../util/clock.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { WriteContext } from "../write/html.js";
 import { buildScene } from "./build.js";
@@ -60,12 +61,6 @@ export function buildDeck(ctx: WriteContext, o: DeckOptions): DeckScene {
 /** Overflow, collisions, text too small and poor contrast, as SLD and A11Y diagnostics. */
 export function checkDeck(scene: DeckScene, diagnostics: Diagnostics): void {
   checkScene(scene, diagnostics);
-}
-
-/** SOURCE_DATE_EPOCH fixes the date in the file, as for PDF pages. */
-function buildDate(): Date {
-  const epoch = Number(process.env.SOURCE_DATE_EPOCH);
-  return Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date();
 }
 
 /** The deck as a PDF, one page per slide. */
