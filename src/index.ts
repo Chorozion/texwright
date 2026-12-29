@@ -34,7 +34,7 @@ import { fitToPages } from "./fit.js";
 import { lintDocument } from "./lint.js";
 import { noteRead } from "./util/reads.js";
 import { type Brand, DEFAULT_BRAND, documentBrand, listBrands } from "./brand.js";
-import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck } from "./slides/index.js";
+import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck, withoutNotes } from "./slides/index.js";
 import { writeDocx } from "./ooxml/docx/index.js";
 import { writePptx } from "./ooxml/pptx/index.js";
 
@@ -532,9 +532,17 @@ export function check(opts: Omit<ConvertOptions, "to" | "output">): { ok: boolea
   // The text is thrown away, so what only the output needs is left out: images are found and checked but
   // not read and encoded, and the bundled fonts are not converted to WOFF. Neither raises diagnostics.
   const wctx: WriteContext = { doc: p.doc, numbering: p.numbering, citations: p.citations, macros: p.doc.meta.macros ?? {}, diagnostics: p.diagnostics, mathCache: new WeakMap() };
-  const { layout, branded } = lookOf(p, opts);
+  const { layout, brand, branded } = lookOf(p, opts);
   const html = { ...htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics), brand: branded };
-  withoutFontData(() => writeHtml(wctx, { ...html, images: { ...html.images, embed: false } }));
+  const images = { ...html.images, embed: false };
+  if (wantsDeck(opts, p.doc)) {
+    // Slides are laid out instead: what overflows or collides is only known then.
+    try {
+      deck(wctx, images, brand);
+    } catch (e) {
+      p.diagnostics.add("PDF001", `The slides could not be laid out: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
+    }
+  } else withoutFontData(() => writeHtml({ ...wctx, doc: withoutNotes(p.doc) }, { ...html, images }));
   return { ok: !p.diagnostics.hasErrors(opts.strict), diagnostics: p.diagnostics.sorted(), document: p.doc };
 }
 
@@ -546,9 +554,9 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   let data: string | Uint8Array | undefined;
   let placement: Placement[] | undefined;
 
-  if (opts.to !== "pdf" && opts.to !== "docx") {
+  if (opts.to === "html" || opts.to === "json") {
     allInlines(doc, (i) => {
-      if (i.t === "Ref" && i.style === "page") diagnostics.add("REF004", `Page reference to "${i.label}" has a number only in PDF output`, i.pos);
+      if (i.t === "Ref" && i.style === "page") diagnostics.add("REF004", `Page reference to "${i.label}" has a number only in PDF, Word and PowerPoint output`, i.pos);
     });
   }
   if (opts.to === "json") {
@@ -558,11 +566,11 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     const { layout, brand, branded } = lookOf(p, opts);
     const base = htmlOptions({ ...opts, theme: layout.theme }, p.baseDir, diagnostics);
     if (opts.to === "html") {
-      data = writeHtml(wctx, { ...base, brand: branded, footer: layout.footer });
+      data = writeHtml({ ...wctx, doc: withoutNotes(doc) }, { ...base, brand: branded, footer: layout.footer });
     } else if (opts.to === "docx" || opts.to === "pptx" || wantsDeck(opts, doc)) {
       try {
         const images = { ...base.images, embed: false };
-        if (opts.to === "docx") data = writeDocx(wctx, { images, brand, layout });
+        if (opts.to === "docx") data = writeDocx({ ...wctx, doc: withoutNotes(doc) }, { images, brand, layout });
         else {
           const scene = deck(wctx, images, brand);
           data = opts.to === "pptx" ? writePptx(scene, wctx) : deckPdf(scene, wctx);
@@ -621,7 +629,7 @@ function pdfSetup(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to"
   const { doc, diagnostics } = p;
   const { layout, branded } = lookOf(p, opts);
   const base = htmlOptions({ ...opts, to: "pdf", theme: layout.theme }, p.baseDir, diagnostics);
-  const input: PdfInput = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics };
+  const input: PdfInput = { doc: withoutNotes(doc), numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics };
   let pdfLayout: PdfLayoutOptions = {
     theme: base.theme,
     paper: layout.paper ?? "letter",

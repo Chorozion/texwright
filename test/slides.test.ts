@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { type Inline, walkInlines } from "../src/ast.js";
 import { DEFAULT_BRAND } from "../src/brand.js";
-import { convert, preview } from "../src/index.js";
+import { check, convert, preview } from "../src/index.js";
 import { buildDeck } from "../src/slides/index.js";
 import type { ImageBox, SlideScene, TableBox, TextBox } from "../src/slides/types.js";
 import { boxes, build, fontless, slideText, textOf } from "./slides-kit.js";
@@ -174,6 +174,19 @@ describe("slides: content", () => {
     const image = scene.slides[0]!.boxes.find((b): b is ImageBox => b.kind === "image")!;
     assert.deepEqual(image.chart, spec);
     assert.equal(scene.slides[0]!.layout, "chart");
+  });
+
+  it("charts are drawn for their place, and stand beside a list", () => {
+    const chart = "```chart\ntype: column\nx: [A, B]\ndata: [3, 5]\n```\n";
+    const { slides, codes } = build(`## Alone\n\n${chart}\n## Listed\n\n${chart}\n- one\n- two\n`);
+    const [alone, listed] = slides.map((s) => s.boxes.find((b): b is ImageBox => b.kind === "image")!);
+    assert.equal(slides[0]!.layout, "chart");
+    assert.equal(slides[1]!.layout, "image-text");
+    assert.ok(alone!.w > 800, "fills the slide");
+    // Labels are 12 units high in the picture.
+    for (const b of [alone!, listed!]) assert.ok((12 * b.w) / b.natural![0] >= 12, `labels of ${((12 * b.w) / b.natural![0]).toFixed(1)} pt`);
+    assert.deepEqual(alone!.chart?.series[0]?.values, [3, 5]);
+    assert.deepEqual(codes, []);
   });
 
   it("a list of contents alone on a slide is titled", () => {
@@ -372,6 +385,14 @@ describe("slides: hostile input stays bounded", () => {
     timed(`## T\n\n${"- a\n".repeat(20_000)}`, 20_000);
   });
 
+  it("in one endless table cell and one endless table", () => {
+    const t = performance.now();
+    const cell = build(`## T\n\n| a | b |\n|---|---|\n| ${"text ".repeat(20000)} | d |\n`);
+    assert.ok(cell.codes.includes("SLD001"));
+    assert.ok(build(`## T\n\n| a | b |\n|---|---|\n${"| c | d |\n".repeat(20000)}`).slides.length <= 1000);
+    assert.ok(performance.now() - t < 30000);
+  });
+
   it("in nesting", () => {
     timed(`## T\n\n${Array.from({ length: 60 }, (_, k) => `${"  ".repeat(k)}- level ${k}`).join("\n")}\n`, 10_000);
     timed(`## T\n\n${"> ".repeat(80)}deep\n`, 10_000);
@@ -446,5 +467,35 @@ describe("slides: PDF and previews", () => {
       if (epoch === undefined) delete process.env.SOURCE_DATE_EPOCH;
       else process.env.SOURCE_DATE_EPOCH = epoch;
     }
+  });
+});
+
+describe("slides: the rest of the program", () => {
+  it("check lays the slides out, so what overflows is found there too", () => {
+    const wide = `---\nslides: true\n---\n\n## A\n\n${"W".repeat(600)}\n`;
+    assert.ok(check({ source: wide }).diagnostics.some((d) => d.code === "SLD001"));
+    assert.deepEqual(check({ source: wide.replace("slides: true", "slides: false") }).diagnostics.filter((d) => d.code.startsWith("SLD")), []);
+  });
+
+  it("check reports each problem once", () => {
+    const r = check({ source: "---\nslides: true\n---\n\n## A\n\n$\\frac{1$ and ![x](missing.png) and @fig-none\n" });
+    const seen = r.diagnostics.map((d) => `${d.code} ${d.line}:${d.col}`);
+    assert.deepEqual(seen, [...new Set(seen)]);
+    assert.ok(seen.length >= 2, seen.join());
+  });
+
+  it("speaker notes stay out of running pages, except where notes is only a name", async () => {
+    const body = "\n\n## A\n\nShown.\n\n::: {.columns}\n::: {.column}\n::: notes\nWhispered inside.\n:::\n:::\n:::\n\n::: notes\nWhispered.\n:::\n";
+    const html = async (source: string) => String((await convert({ source, to: "html" })).data);
+    const deck = await html(`---\nslides: true\n---${body}`);
+    assert.match(deck, /Shown/);
+    assert.doesNotMatch(deck, /Whispered/);
+    assert.match(await html(`Text${body}`), /Whispered\./);
+  });
+
+  it("knows its own front matter keys and catches a typo in them", () => {
+    const codes = (y: string) => check({ source: `---\n${y}\n---\n\n## A\n\nText\n` }).diagnostics.map((d) => `${d.message} ${d.hint ?? ""}`);
+    assert.deepEqual(codes("slides: true\nslide-level: 2\naspectratio: 43"), []);
+    assert.match(codes("slides: true\nslide-levl: 2").join(), /slide-level/);
   });
 });

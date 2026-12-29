@@ -16,7 +16,7 @@ import type { Brand } from "../brand.js";
 import { closestFix } from "../fixes.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { WriteContext } from "../write/html.js";
-import { mix, readable } from "./color.js";
+import { contrastOf, mix, readable } from "./color.js";
 import { type ColumnSpec, type ColumnsItem, Converter, type Item, type Palette, type ParaSpec, type PictureItem, type Span, type TextItem, paletteOf } from "./content.js";
 import { facesOf } from "./faces.js";
 import { Flow, type Scale, type Stack, anchorsIn, notesIn } from "./flow.js";
@@ -174,6 +174,13 @@ function framesOf(ctx: WriteContext): Frame[] {
   return frames;
 }
 
+/** The theme the document gives its diagrams, or the dark one on a dark slide. */
+function chartTheme(extra: Record<string, unknown> | undefined, brand: Brand): string | undefined {
+  const asked = extra?.["diagram-theme"] ?? extra?.["mermaid-theme"] ?? extra?.diagramTheme;
+  if (typeof asked === "string") return asked;
+  return contrastOf("#ffffff", brand.colors.background) > contrastOf("#000000", brand.colors.background) ? "dark" : undefined;
+}
+
 export function buildScene(ctx: WriteContext, images: ImagePolicy, brand: Brand): DeckScene {
   return new Builder(ctx, images, brand).build();
 }
@@ -202,7 +209,7 @@ class Builder {
     this.M = narrow ? 40 : 48;
     this.colors = paletteOf(brand.colors);
     this.measurer = new Measurer(facesOf(brand, images, ctx.diagnostics), ctx.macros, (cp) => this.missingChar(cp));
-    this.flow = new Flow(this.measurer, brand, this.colors, (n) => this.noteHeight(n));
+    this.flow = new Flow(this.measurer, brand, this.colors, (n) => this.noteHeight(n), chartTheme(ctx.doc.meta.extra, brand));
     this.conv = new Converter(ctx, images, this.colors);
   }
 
@@ -486,8 +493,11 @@ class Builder {
     const at = items.findIndex((i) => i.k === "picture");
     if (at < 0 || items.filter((i) => i.k === "picture").length > 1 || items.length < 2) return undefined;
     const p = items[at] as PictureItem;
-    const aspect = p.pictures.reduce((a, q) => a + q.natural[0] / q.natural[1], 0);
     const rest = items.filter((_, k) => k !== at);
+    // A chart is drawn to fit, so its text decides: a list goes beside it, a sentence stands over or under it.
+    const lines = rest.reduce((a, i) => a + (i.k === "text" ? i.paras.length : 2), 0);
+    const chart = p.pictures.length === 1 && !!p.pictures[0]!.chart && !p.pictures[0]!.width && lines >= 2;
+    const aspect = chart ? 1 : p.pictures.reduce((a, q) => a + q.natural[0] / q.natural[1], 0);
     if (!forced && (aspect > 1.9 || p.pictures.length > 1 || !rest.every((i) => i.k === "text" || i.k === "math" || i.k === "panel"))) return undefined;
     const text: ColumnSpec = { items: rest, share: aspect < 0.8 ? 0.6 : 0.5 };
     const media: ColumnSpec = { items: [p], share: 1 - text.share! };

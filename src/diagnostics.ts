@@ -81,7 +81,7 @@ export const CODES = {
   REF001: { severity: "error", summary: "Reference to an undefined label" },
   REF002: { severity: "error", summary: "Label defined more than once" },
   REF003: { severity: "warning", summary: "Reference prefix does not match the label's kind" },
-  REF004: { severity: "info", summary: "Page reference resolved only in PDF output" },
+  REF004: { severity: "info", summary: "Page reference resolved only in PDF, Word and PowerPoint output" },
   // citations
   CITE001: { severity: "error", summary: "Citation key not found in any bibliography" },
   CITE002: { severity: "error", summary: "Citations used but no bibliography given" },

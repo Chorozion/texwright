@@ -44,13 +44,29 @@ The cost figure excludes the one-off crane repair in August.
 
 ## Containers by month {.chart}
 
-```mermaid
-xychart-beta
-  title "Containers handled, thousands"
-  x-axis [Apr, May, Jun, Jul, Aug, Sep]
-  y-axis "Thousands" 0 --> 18
-  bar [13.1, 13.8, 14.3, 15.2, 14.4, 17.3]
+```chart
+type: column
+yLabel: Containers, thousands
+labels: true
+x: [Apr, May, Jun, Jul, Aug, Sep]
+series:
+  2025: [11.9, 12.4, 13.0, 13.1, 12.7, 14.2]
+  2026: [13.1, 13.8, 14.3, 15.2, 14.4, 17.3]
 ```
+
+## Where the cost sits
+
+```chart
+type: doughnut
+format: "0%"
+x: [Labor, Fuel, Cranes, Storage, Other]
+series:
+  Share: [0.41, 0.22, 0.17, 0.12, 0.08]
+```
+
+- Labor is still the largest part, and the night shift added two points
+- Fuel fell with the shorter queue at the gate
+- Crane repairs are one-off costs
 
 ## A good quarter depends on a few hundred quiet decisions at the gate
 
