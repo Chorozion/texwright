@@ -15,6 +15,7 @@
  */
 
 import { decimalsFor, escLabel, formatNumber, MARGIN, measure, niceScale, paper, parseNumber, plainText, type Stmt, statementsOf, splitList, textAt, titleBlock, unknownStatement, baselineFor } from "./chartkit.js";
+import type { ChartSpec } from "../chart.js";
 import { labelSvg, n, svgDocument } from "./svg.js";
 import { layoutLabel } from "./text.js";
 import type { DiagramContext, DiagramError, Rendered } from "./types.js";
@@ -152,11 +153,39 @@ export function parseXyChart(src: string, errors: DiagramError[]): XyChart {
   return c;
 }
 
+/** The chart as data; undefined when it is empty, or more than a native chart should hold. */
+export function xySpec(c: XyChart, title: string | undefined): ChartSpec | undefined {
+  const count = c.categories?.length ?? Math.max(0, ...c.series.map((s) => s.values.length));
+  if (!count || !c.series.length || c.series.length > 64 || count * c.series.length > 20_000) return undefined;
+  const at = (i: number) => {
+    // A numeric x range is spread over the values, as in the drawing.
+    if (!c.xRange) return String(i + 1);
+    const [lo, hi] = [Math.min(...c.xRange), Math.max(...c.xRange)];
+    return String(Number((count > 1 ? lo + ((hi - lo) * i) / (count - 1) : lo).toPrecision(6)));
+  };
+  const lines = c.series.filter((s) => s.kind === "line").length;
+  const kind = lines === c.series.length ? "line" : c.horizontal && !lines ? "bar" : "column";
+  return {
+    kind,
+    ...(title ? { title } : {}),
+    categories: c.categories ?? Array.from({ length: count }, (_, i) => at(i)),
+    series: c.series.map((s, i) => ({
+      name: s.name ?? (c.series.length > 1 ? `${s.kind === "bar" ? "Bar" : "Line"} ${i + 1}` : ""),
+      values: Array.from({ length: count }, (_, k) => (Number.isFinite(s.values[k]) ? s.values[k] : null)),
+      ...(s.kind === "line" && kind === "column" ? { as: "line" as const } : {}),
+    })),
+    ...(c.xTitle ? { xLabel: c.xTitle } : {}),
+    ...(c.yTitle ? { yLabel: c.yTitle } : {}),
+    ...(c.yRange ? { yMin: Math.min(...c.yRange), yMax: Math.max(...c.yRange) } : {}),
+  };
+}
+
 export function renderXyChart(src: string, ctx: DiagramContext): Rendered {
   const th = ctx.theme;
   const c = parseXyChart(src, ctx.errors);
   if (c.title && !ctx.title) ctx.title = c.title;
   const title = c.title ?? ctx.title;
+  const chart = xySpec(c, title);
   const fs = th.fontSize;
   const small = Math.round(fs * 0.86 * 10) / 10;
   const bg = paper(th);
@@ -359,7 +388,7 @@ export function renderXyChart(src: string, ctx: DiagramContext): Rendered {
     else out.push(textAt(escLabel(catTitle), MARGIN, py0 - axisTitleH / 2 - 6, small, th.mutedText));
   }
 
-  return { svg: svgDocument(width, height, out.join(""), th, title), width, height };
+  return { svg: svgDocument(width, height, out.join(""), th, title), width, height, ...(chart ? { chart } : {}) };
 }
 
 function labelSvgTop(out: string[], lab: ReturnType<typeof layoutLabel>, cx: number, top: number, fill: string): void {
@@ -367,7 +396,7 @@ function labelSvgTop(out: string[], lab: ReturnType<typeof layoutLabel>, cx: num
 }
 
 /** A bar from v0 to v1 with its far end's corners rounded a little. */
-function barPath(P: (c: number, v: number) => [number, number], c0: number, w: number, v0: number, v1: number, H: boolean, color: string): string {
+export function barPath(P: (c: number, v: number) => [number, number], c0: number, w: number, v0: number, v1: number, H: boolean, color: string): string {
   const [ax, ay] = P(c0, v0);
   const [bx, by] = P(c0 + w, v1);
   const x = Math.min(ax, bx);
