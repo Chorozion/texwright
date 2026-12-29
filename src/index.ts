@@ -27,11 +27,16 @@ import { renderDocumentTikz } from "./transform/tikz.js";
 import { isInside, listThemes, themeCss, withoutFontData } from "./write/assets.js";
 import { type CitationOutput, type HtmlOptions, type WriteContext, writeHtml } from "./write/html.js";
 import { type LayoutOptions, documentLayout, frontMatterLocator, withBrandLayout } from "./layoutopts.js";
-import { type PdfInput, type PdfLayoutOptions, typesetPdf } from "./typeset/index.js";
+import { type PdfInput, type PdfLayoutOptions, layoutPages, typesetPdf } from "./typeset/index.js";
 import type { AnchorInfo } from "./layout/pagebuilder.js";
 import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
+import { shipout } from "./layout/index.js";
 import { lintDocument } from "./lint.js";
+import { checkAccessibility } from "./quality/accessibility.js";
+import { type Finding, findingOf } from "./quality/findings.js";
+import { type QualityReport, type Strictness, buildReport, withoutEchoes } from "./quality/report.js";
+import { type VisualResult, createVisualWriter } from "./quality/visual.js";
 import { noteRead } from "./util/reads.js";
 import { type Brand, DEFAULT_BRAND, documentBrand, listBrands } from "./brand.js";
 import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck, withoutNotes } from "./slides/index.js";
@@ -43,8 +48,10 @@ export type { Diagnostic, Severity } from "./diagnostics.js";
 export { CODES, Diagnostics, type Fix, formatCompact } from "./diagnostics.js";
 export { applyFixes } from "./fixes.js";
 export type { RenderedPage } from "./raster/index.js";
+export type { Finding, FindingPlace } from "./quality/findings.js";
+export { type QualityReport, type ReportFinding, type Strictness, formatReport } from "./quality/report.js";
 export { type Outline, type OutlineItem, formatOutline } from "./outline.js";
-export { documentJsonSchema, diagnosticJsonSchema } from "./schema.js";
+export { documentJsonSchema, diagnosticJsonSchema, qualityJsonSchema } from "./schema.js";
 export { listBrands, listThemes };
 export type { Brand } from "./brand.js";
 
@@ -87,6 +94,12 @@ export interface ConvertOptions {
   pageNumbers?: "center" | "right" | "none";
   header?: string;
   footer?: string;
+  /** Fit wide tables, long tokens and page breaks without changing the text (LAY007 says what was done). Default on. */
+  layoutRepair?: boolean;
+  /** Tag the PDF: headings, lists, tables, figures and reading order for assistive technology. Default on. */
+  tagged?: boolean;
+  /** Margins and body size used where neither these options nor the document set them. */
+  suggested?: { margin?: string; fontSize?: number };
 
   /** Allow remote images and stylesheets. Off by default. */
   allowNet?: boolean;
@@ -371,6 +384,9 @@ function layoutOptions(opts: Omit<ConvertOptions, "to" | "output">): LayoutOptio
     footer: opts.footer,
     fontSize: opts.fontSize,
     maxPages: opts.maxPages,
+    layoutRepair: opts.layoutRepair,
+    tagged: opts.tagged,
+    suggested: opts.suggested,
   };
 }
 
@@ -644,6 +660,8 @@ function pdfSetup(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to"
     footer: layout.footer,
     fontSize: layout.fontSize,
     ...(branded ? { brand: branded } : {}),
+    layoutRepair: layout.layoutRepair,
+    tagged: layout.tagged,
     images: { ...base.images, embed: false },
   };
   if (layout.maxPages) pdfLayout = fitToPages(input, pdfLayout, layout.maxPages, diagnostics);
@@ -721,6 +739,61 @@ export function preview(opts: PreviewOptions): PreviewResult {
     else diagnostics.add("PDF001", `The pages could not be drawn: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
   }
   return { ok: !diagnostics.hasErrors(opts.strict) && pages.length > 0, diagnostics: diagnostics.sorted(), pageCount, pages, placement };
+}
+
+export interface QualityOptions extends Omit<ConvertOptions, "to" | "output"> {
+  /** What passes: draft (no errors), standard (no errors, 80 points; the default) or strict (no errors or warnings). */
+  strictness?: Strictness;
+  /** Draw the pages and check the pixels too (default true). */
+  visual?: boolean;
+  /** Findings from other checkers, reported and scored with the rest. */
+  findings?: Finding[];
+}
+
+/** Every check there is, in one report: see src/quality/report.ts for its shape and its arithmetic. */
+export function quality(opts: QualityOptions): QualityReport {
+  const p = prepare(opts);
+  const { doc, diagnostics } = p;
+  let laid: ReturnType<typeof layoutPages> | undefined;
+  let visual: VisualResult | undefined;
+  let slides: QualityReport["pages"] | undefined;
+  const isSlides = wantsDeck(opts, doc);
+  try {
+    if (isSlides) {
+      const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
+      const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: !!opts.allowNet, embed: false };
+      const scene = deck(wctx, images, lookOf(p, opts).brand);
+      slides = scene.slides.map((s) => ({ page: s.number, width: scene.width, height: scene.height, findings: [] }));
+    } else {
+      const { input, pdfLayout } = pdfSetup(p, opts);
+      const writer = createVisualWriter();
+      laid = layoutPages(input, pdfLayout, writer, { elements: true });
+      if (opts.visual !== false) {
+        const { pages, ship } = laid;
+        writer.look(pages.length, (n) => ({ pageWidth: pages[n - 1]!.pageWidth ?? ship.pageWidth, pageHeight: pages[n - 1]!.pageHeight ?? ship.pageHeight, margins: pages[n - 1]!.margins ?? ship.margins, head: ship.head }));
+        shipout(writer, pages, ship);
+        visual = writer.result();
+      }
+    }
+  } catch (e) {
+    diagnostics.add("PDF001", `The pages could not be laid out: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
+  }
+  checkAccessibility(doc, diagnostics, laid?.inspection);
+  const found = diagnostics.sorted().map(findingOf);
+  return buildReport({
+    doc,
+    kind: isSlides ? "slides" : "pages",
+    file: opts.input && opts.input !== "-" ? opts.input : undefined,
+    strictness: opts.strictness ?? "standard",
+    findings: [...found, ...withoutEchoes(visual?.findings ?? [], found), ...(opts.findings ?? [])],
+    pages: slides ?? (laid?.pages ?? []).map((pg) => ({ page: pg.number, width: pg.pageWidth ?? laid!.ship.pageWidth, height: pg.pageHeight ?? laid!.ship.pageHeight })),
+    elements: laid?.inspection.elements ?? [],
+    sizes: laid?.inspection.sizes,
+    visual,
+    laidOut: !!(laid || slides),
+    labels: p.numbering.labels.size,
+    bibliography: p.citations.bibliography.length,
+  });
 }
 
 /** Default output path: the input name with the output extension. */

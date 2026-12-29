@@ -6,6 +6,7 @@
  *   check_document   source or path -> diagnostics only (fast), many with an applicable fix
  *   fix_document     path -> applies the safe fixes to the files, then checks again
  *   repair_document  path -> applies every safe fix to a fixed point, renders if clean, short report
+ *   quality_report   source or path -> score, pass or fail, and every finding with its page and box
  *   outline_document source or path -> headings, figures, tables, equations, citations, with lines
  *   new_document     kind -> a complete starter document (paper, report, cv, ...), optionally written to a file
  *   import_brand     a company's PowerPoint or Word template -> a brand file and its logo
@@ -37,7 +38,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { type ConvertOptions, type OutputFormat, defaultOutput, documentJsonSchema, formatCompact, formatOutline, listThemes } from "./index.js";
+import { type ConvertOptions, type OutputFormat, defaultOutput, documentJsonSchema, formatCompact, formatOutline, formatReport, listThemes } from "./index.js";
 import { type IsolatedResult, runIsolated, warmUpIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
 import { type JsonSchema, validate } from "./util/validate.js";
@@ -371,6 +372,34 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       },
     },
     // ---------------------------------------------------------------- end of repair_document
+    // ---------------------------------------------------------------- quality_report (src/quality)
+    {
+      name: "quality_report",
+      title: "Quality report",
+      description:
+        "Lay the document out, draw its pages and check everything at once: structure, references, math, layout (overflow, overlaps, blank pages), typography, tables, images and accessibility. Returns a pass or fail at the chosen strictness, a 0 to 100 score with the points each problem cost, and per finding its code, page, box in points, source line, and whether the layout already repaired it, an edit fixes it (`fix`), or it needs a look. Use it before handing a document over. With `compact` (default true) the report is short text lines; `compact: false` gives the JSON described by `texwright schema report`. Writes nothing.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...Object.fromEntries(Object.entries(INPUT_PROPERTIES).filter(([k]) => k !== "strict" && k !== "compact")),
+          strictness: { type: "string", enum: ["draft", "standard", "strict"], description: "draft: no errors. standard (default): no errors, at least 80 points and nothing cut off by the edge of the page. strict: no errors and no warnings" },
+          compact: { type: "boolean", description: "Short text lines instead of JSON (default true)" },
+        },
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      async run(raw) {
+        try {
+          const args = raw as InputArgs & { strictness?: "draft" | "standard" | "strict" };
+          const res = await runIsolated({ op: "quality", options: { ...baseOptions(args), to: "pdf", strictness: args.strictness } }, timeoutMs);
+          if (!res.quality) return respond(res, args.compact);
+          if (args.compact === false) return json(res.quality);
+          return { content: [{ type: "text", text: formatReport(res.quality, args.path ?? "document") }] };
+        } catch (e) {
+          return failure(e);
+        }
+      },
+    },
+    // ---------------------------------------------------------------- end of quality_report
     {
       name: "outline_document",
       title: "Outline a document",

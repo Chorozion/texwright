@@ -61,6 +61,11 @@ export function geometry(paper: string, landscape: boolean, margin: string): Geo
   return { pageWidth: w, pageHeight: h, top: top!, right, bottom, left, textWidth: w - left - right, textHeight: h - top! - bottom };
 }
 
+/** The same page turned: a landscape page with the same margins, for a table too wide for the column. */
+export function sideways(g: Geometry): Geometry {
+  return { ...g, pageWidth: g.pageHeight, pageHeight: g.pageWidth, textWidth: g.pageHeight - g.left - g.right, textHeight: g.pageWidth - g.top - g.bottom };
+}
+
 /** One family's faces. */
 export interface Family {
   regular: Font;

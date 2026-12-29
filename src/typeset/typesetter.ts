@@ -9,7 +9,7 @@
 
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type Block, type CiteNode, type Document, type Inline, type Pos, type TableCell, hasQedHere, listLabel, plainText } from "../ast.js";
+import { type Block, type CiteNode, type Document, type Inline, type Pos, hasQedHere, listLabel, plainText } from "../ast.js";
 import type { Diagnostics } from "../diagnostics.js";
 import {
   type AnchorInfo,
@@ -19,15 +19,25 @@ import {
   type LineBreakResult,
   VListBuilder,
   breakParagraph,
+  type ElementKind,
+  type ElementTag,
+  type StructNode,
+  type Splitter,
   glue,
   hpack,
   kern,
+  markOverfull,
   penalty,
+  setSplitter,
+  splittable,
   shapeText,
+  nodeOf,
+  setStruct,
+  tagBox,
   vpack,
 } from "../layout/index.js";
 import { inkWidth } from "../lint.js";
-import type { Color, DrawOp, Drawing, Glue, HBox, HNode, Mark, Rule, VBox, VNode } from "../layout/types.js";
+import type { Color, DrawOp, Drawing, Glue, HBox, HNode, Mark, VBox, VNode } from "../layout/types.js";
 import { typesetMath } from "../math/index.js";
 import type { PdfDocumentWriter } from "../pdf/api.js";
 import { isEmbeddedImage, svgToDrawing } from "../svg/index.js";
@@ -36,7 +46,9 @@ import { type LabelInfo, type Numbering, refText } from "../transform/numbering.
 import { type Token, tokenize } from "../util/highlight.js";
 import { type ImagePolicy, resolveImage } from "../write/assets.js";
 import type { CitationOutput } from "../write/html.js";
-import { type Geometry, type InlineState, type Theme, lengthPt, textStyle } from "./style.js";
+import { breakable } from "./breaks.js";
+import { type Geometry, type InlineState, type Theme, lengthPt, sideways, textStyle } from "./style.js";
+import { type TableHost, setTable } from "./table.js";
 import type { TextStyle } from "../layout/index.js";
 import type { MathOptions, MathResult } from "../math/api.js";
 import { type CacheEvent, Lru, type Recorder, cloneBoxes, fingerprint, keyOf, recorderFor, replayDiagnostics, shapeId } from "./cache.js";
@@ -85,6 +97,20 @@ export interface TypesetContext {
   pages?: ReadonlyMap<string, AnchorInfo>;
   /** Image cache shared across passes. */
   imageCache: Map<string, HNode | null>;
+  /** Fit what does not fit (tables, long tokens, displays, page breaks) without changing the text. Default on. */
+  repair?: boolean;
+  /** What was fitted, and what could not be, in this pass. */
+  repairs?: LayoutNote[];
+  problems?: LayoutNote[];
+}
+
+/** Something layout did or could not do, tied to the element it concerns (which knows its page once pages are built). */
+export interface LayoutNote {
+  message: string;
+  pos?: Pos;
+  tag?: ElementTag;
+  /** Points. */
+  measured?: number;
 }
 
 interface Env {
@@ -102,6 +128,9 @@ interface ParOptions {
   tail?: HNode[];
 }
 
+/** A broken paragraph, noting whether long tokens had to be broken for it to fit. */
+type BrokenLines = LineBreakResult & { tokensBroken?: boolean };
+
 function blankState(t: Theme, size = t.size): InlineState {
   return { bold: false, italic: false, mono: false, sans: false, size, smallCaps: false };
 }
@@ -109,8 +138,6 @@ function blankState(t: Theme, size = t.size): InlineState {
 export class Typesetter {
   private noteCounter = 0;
   private afterHeading = false;
-  private readonly overfullReported = new Set<string>();
-
   private readonly missing = new Set<number>();
   private hyphenatorCache: { points(word: string): number[] } | null | undefined;
 
@@ -126,8 +153,50 @@ export class Typesetter {
     return this.hyphenatorCache ?? undefined;
   }
 
+  private readonly repair: boolean;
+  /** The document's own vertical list, where pages can break. */
+  private main: VListBuilder | undefined;
+  /** What the paragraphs being set belong to, for the layout checks. */
+  private element: ElementKind = "text";
+
   constructor(private readonly ctx: TypesetContext) {
     this.recorder = recorderFor(ctx.diagnostics);
+    this.repair = ctx.repair !== false;
+  }
+
+  /** Notes a repair made to the layout (reported once the pages are final). */
+  private note(message: string, pos: Pos | undefined, tag?: ElementTag): void {
+    this.ctx.repairs?.push({ message, pos, tag });
+  }
+
+  /** The element of the PDF's structure tree that what is being set is in. */
+  private group: StructNode | undefined;
+
+  /** Runs `fn` with everything set placed in `node`, itself in the element around it. */
+  private within<T>(node: StructNode, fn: () => T): T {
+    const saved = this.group;
+    node.up ??= saved;
+    this.group = node;
+    try {
+      return fn();
+    } finally {
+      this.group = saved;
+    }
+  }
+
+  /** Runs `fn` with paragraphs counted as part of another kind of element. */
+  private as<T>(kind: ElementKind, fn: () => T): T {
+    const saved = this.element;
+    this.element = kind;
+    try {
+      return fn();
+    } finally {
+      this.element = saved;
+    }
+  }
+
+  private captionLines(inlines: Inline[], env: Env, pos: Pos | undefined): LineBreakResult {
+    return this.as("caption", () => this.paragraphLines(inlines, blankState(this.ctx.theme, this.ctx.theme.captionSize), env, { indent: 0, align: "center" }, pos));
   }
 
   /** The text style for a state, reporting characters no font has (once each). */
@@ -161,7 +230,7 @@ export class Typesetter {
       // Everything in the metadata but what only the title block shows (and the macros, keyed where formulas use them).
       const { title, subtitle, author, affiliation, date, abstract, keywords, macros, ...rest } = m;
       void [title, subtitle, author, affiliation, date, abstract, keywords, macros];
-      this.contextKey = `${shapeId(this.ctx.theme)}\u0001${keyOf(fingerprint(rest))}\u0001${this.ctx.geometry.textWidth}`;
+      this.contextKey = `${shapeId(this.ctx.theme)}\u0001${keyOf(fingerprint(rest))}\u0001${this.ctx.geometry.textWidth}\u0001${this.repair ? 1 : 0}`;
     }
     return this.contextKey;
   }
@@ -295,8 +364,9 @@ export class Typesetter {
   document(): VNode[] {
     const t = this.ctx.theme;
     const vb = new VListBuilder({ baselineSkip: t.baselineSkip, lineSkip: 1, lineSkipLimit: 0 });
+    this.main = vb;
     const env: Env = { width: this.ctx.geometry.textWidth, shift: 0 };
-    this.titleBlock(vb, env);
+    this.as("title", () => this.titleBlock(vb, env));
     const meta = this.ctx.doc.meta;
     const hasToc = this.ctx.doc.blocks.some((b) => b.t === "TOC");
     if (meta.toc && !hasToc) this.toc(vb, env);
@@ -394,7 +464,7 @@ export class Typesetter {
       const inner: Env = { width: env.width - 2 * t.listIndent * 0.9, shift: env.shift + t.listIndent * 0.9 };
       centered([{ t: "Text", text: "Abstract" }], t.smallSize, true);
       vb.glue(4);
-      this.withSize(t.smallSize, () => this.blocks(m.abstract!, vb, inner, { noIndentFirst: true }));
+      this.withSize(t.smallSize, () => this.as("text", () => this.blocks(m.abstract!, vb, inner, { noIndentFirst: true })));
       if (m.keywords?.length) {
         vb.glue(4);
         const res = this.paragraphLines(
@@ -499,24 +569,29 @@ export class Typesetter {
       case "BlockQuote": {
         const inner: Env = { width: env.width - 2 * t.listIndent, shift: env.shift + t.listIndent };
         this.vspace(vb, glue(6, 2));
-        this.blocks(b.blocks, vb, inner, { noIndentFirst: true });
+        this.within({ role: "BlockQuote" }, () => this.blocks(b.blocks, vb, inner, { noIndentFirst: true }));
         this.vspace(vb, glue(6, 2));
         return;
       }
       case "List":
         this.list(b, vb, env);
         return;
-      case "DefList":
+      case "DefList": {
+        const listed: StructNode = { role: "L", numbering: "None", up: this.group };
         for (const it of b.items) {
+          const item: StructNode = { role: "LI", up: listed };
           this.vspace(vb, glue(t.itemSep + 2, 1));
-          vb.paragraph(this.paragraphLines(it.term, { ...state, bold: true }, env, { indent: 0, align: "ragged" }, b.pos), { interlinePenalty: INF_PENALTY });
+          vb.paragraph(this.within({ role: "Lbl", up: item }, () => this.paragraphLines(it.term, { ...state, bold: true }, env, { indent: 0, align: "ragged" }, b.pos)), { interlinePenalty: INF_PENALTY });
           // A term never ends a page apart from its definition.
           vb.penalty(INF_PENALTY);
-          for (const d of it.defs) this.blocks(d, vb, { width: env.width - t.listIndent, shift: env.shift + t.listIndent }, { noIndentFirst: true });
+          this.within({ role: "LBody", up: item }, () => {
+            for (const d of it.defs) this.blocks(d, vb, { width: env.width - t.listIndent, shift: env.shift + t.listIndent }, { noIndentFirst: true });
+          });
         }
         this.vspace(vb, glue(t.itemSep, 1));
         this.afterHeading = false;
         return;
+      }
       case "Table":
         this.table(b, vb, env);
         return;
@@ -583,6 +658,8 @@ export class Typesetter {
     return box;
   }
 
+  private headingLevel = 1;
+
   private heading(b: Extract<Block, { t: "Heading" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
     let top = 6;
@@ -601,7 +678,8 @@ export class Typesetter {
     }
     this.addPenalty(vb, level === 0 ? -300 : -200);
     this.vspace(vb, glue(t.headingAbove[level]!, 3, 1));
-    const res = this.paragraphLines(content, state, env, { indent: 0, align: "ragged", prefix, inlinePrefix: true } as ParOptions, b.pos);
+    this.headingLevel = level + 1;
+    const res = this.as("heading", () => this.paragraphLines(content, state, env, { indent: 0, align: "ragged", prefix, inlinePrefix: true } as ParOptions, b.pos));
     vb.paragraph(res, { interlinePenalty: INF_PENALTY, clubPenalty: INF_PENALTY, widowPenalty: INF_PENALTY });
     vb.penalty(INF_PENALTY);
     this.vspace(vb, glue(t.headingBelow[level]!, 1));
@@ -611,23 +689,27 @@ export class Typesetter {
   // ---------------------------------------------------------------- paragraphs
 
   /** Shape inlines and break them into lines. */
-  paragraphLines(inlines: Inline[], state: InlineState, env: Env, opts: ParOptions & { inlinePrefix?: boolean } = {}, pos?: Pos): LineBreakResult {
+  paragraphLines(inlines: Inline[], state: InlineState, env: Env, opts: ParOptions & { inlinePrefix?: boolean } = {}, pos?: Pos): BrokenLines {
     // `list` (the broken list itself) is left out: nothing reads it, and it would double what is cached.
     const res = this.cached(paragraphCache, this.paragraphKey(inlines, state, env, opts, pos), pos, () => ({ ...this.breakLines(inlines, state, env, opts), list: [] }));
-    const worst = Math.max(0, ...res.overfull.map((o) => o.amount));
-    if (worst > 1) {
-      const key = `${pos?.line ?? ""}:${pos?.col ?? ""}`;
-      if (!this.overfullReported.has(key)) {
-        this.overfullReported.add(key);
-        this.ctx.diagnostics.add("LAY001", `A line sticks out of the text area by ${worst.toFixed(1)}pt`, pos, {
-          hint: "A long word, URL or formula that cannot be broken; allow a break (shorter link text, \\allowbreak) or rephrase",
-        });
-      }
-    }
+    const tag: ElementTag = { kind: this.element, pos, up: this.group, ...(this.element === "heading" ? { level: this.headingLevel } : {}) };
+    for (const l of res.lines) tagBox(l, tag);
+    for (const o of res.overfull) if (o.amount > 1) markOverfull(res.lines[o.line]!, o.amount);
+    if (res.tokensBroken) this.note("Long address, path or identifier broken over two lines", pos, tag);
     return res;
   }
 
-  private breakLines(inlines: Inline[], state: InlineState, env: Env, opts: ParOptions): LineBreakResult {
+  private breakLines(inlines: Inline[], state: InlineState, env: Env, opts: ParOptions): BrokenLines {
+    const res = this.breakOnce(inlines, state, env, opts);
+    const over = (r: LineBreakResult) => r.overfull.reduce((a, o) => a + (o.amount > 1 ? o.amount : 0), 0);
+    const worst = over(res);
+    if (!this.repair || !worst) return res;
+    // A word sticks out: addresses, paths, identifiers and hashes may break at their separators.
+    const again = this.breakOnce(breakable(inlines, 2), state, env, opts);
+    return over(again) < worst - 1 ? { ...again, tokensBroken: true } : res;
+  }
+
+  private breakOnce(inlines: Inline[], state: InlineState, env: Env, opts: ParOptions): LineBreakResult {
     const t = this.ctx.theme;
     const list: HNode[] = [];
     // Inside center or flushright, paragraphs follow the block's alignment and lose their indent.
@@ -749,7 +831,9 @@ export class Typesetter {
         const box = res.box;
         // As in TeX, an inline formula joins the paragraph: its glue stretches with the line, and the
         // penalties after relations (500) and binary operators (700) are places the line may break.
-        if (res.ok && !box.shift && !box.glueSet) {
+        // In a table cell a short formula stays in one piece, like a word.
+        if (this.wholeMath && box.width < this.ctx.geometry.textWidth * 0.35) out.push(box);
+        else if (res.ok && !box.shift && !box.glueSet) {
           // Glue inside a formula is never a breakpoint in TeX (auto-breaking is off between the math nodes);
           // a penalty of 10000 in front of it says the same to the line breaker.
           for (const n of box.children) {
@@ -794,11 +878,13 @@ export class Typesetter {
         return;
       }
       case "Note": {
-        const n = ++this.noteCounter;
+        // A cell or an overfull paragraph is set more than once while its widths are worked out; its note is one note.
+        let n = this.noteNumbers.get(i);
+        if (n === undefined) this.noteNumbers.set(i, (n = ++this.noteCounter));
         const mark: HNode[] = [];
         this.inlines([{ t: "Superscript", content: [{ t: "Text", text: String(n) }] }], { ...state, color: t.linkColor }, mark);
         out.push(...mark);
-        out.push({ t: "footnote", content: this.footnote(n, i.blocks) });
+        out.push({ t: "footnote", content: this.footnote(n, i.blocks, i.pos) });
         return;
       }
       case "Span":
@@ -853,7 +939,7 @@ export class Typesetter {
     }
   }
 
-  private footnote(n: number, blocks: Block[]): VBox {
+  private footnote(n: number, blocks: Block[], pos: Pos | undefined): VBox {
     const t = this.ctx.theme;
     const size = t.footnoteSize;
     const env: Env = { width: this.ctx.geometry.textWidth, shift: 0 };
@@ -862,13 +948,15 @@ export class Typesetter {
     this.inlines([{ t: "Superscript", content: [{ t: "Text", text: String(n) }] }], blankState(t, size), label);
     const savedAfter = this.afterHeading;
     this.withSize(size, () => {
-      blocks.forEach((b, k) => {
-        if (k === 0 && (b.t === "Para" || b.t === "Plain")) {
-          vb.paragraph(this.paragraphLines(b.content, blankState(t, size), env, { indent: size, prefix: [...label, kern(size * 0.25)] }));
-        } else {
-          this.block(b, vb, env, { size });
-        }
-      });
+      this.as("footnote", () => this.within({ role: "Note", id: `note-${n}` }, () =>
+        blocks.forEach((b, k) => {
+          if (k === 0 && (b.t === "Para" || b.t === "Plain")) {
+            vb.paragraph(this.paragraphLines(b.content, blankState(t, size), env, { indent: size, prefix: [...label, kern(size * 0.25)] }, b.pos ?? pos));
+          } else {
+            this.block(b, vb, env, { size });
+          }
+        }),
+      ));
     });
     this.afterHeading = savedAfter;
     return vpack(vb.list).box;
@@ -879,6 +967,7 @@ export class Typesetter {
   private displayMath(b: Extract<Block, { t: "MathBlock" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
     const { tex: source, tags } = displaySource(b, this.lift(b.tex, b.pos));
+    const tag: ElementTag = { kind: "display", pos: b.pos, id: b.id, up: this.group, alt: b.tex.trim().replace(/\s+/g, " ") };
     let res = this.math(source, {
       display: true,
       fontSize: this.bodySize(),
@@ -893,6 +982,13 @@ export class Typesetter {
     if (excess > 0.5 && excess <= env.width * 0.25) {
       const scale = Math.max(0.8, (env.width - 1) / (env.width + excess));
       res = this.math(source, { display: true, fontSize: this.bodySize() * scale, pos: b.pos, tags, lineWidth: env.width });
+      this.note(`Displayed formula set at ${Math.round(scale * 100)}% of its size to fit the column (it was ${excess.toFixed(1)}pt too wide)`, b.pos, tag);
+    } else if (excess > 0.5 && this.repair) {
+      const broken = this.brokenDisplay(source, tags, b.pos, env.width);
+      if (broken) {
+        res = { ...res, box: broken };
+        this.note(`Displayed formula broken over several lines (it was ${excess.toFixed(1)}pt wider than the column)`, b.pos, tag);
+      }
     }
     const anchors: Mark[] = [];
     if (b.id) anchors.push({ t: "anchor", id: b.id });
@@ -904,9 +1000,42 @@ export class Typesetter {
     this.vspace(vb, glue(t.displaySkip, 3, 6));
     const box = res.box;
     box.children.unshift(...anchors);
-    vb.box(this.shifted(box, env));
+    vb.box(tagBox(this.shifted(box, env), tag));
     this.vspace(vb, glue(t.displaySkip, 3, 6));
     this.afterHeading = true;
+  }
+
+  /**
+   * A one-line formula far wider than the column, broken after its relations and binary operators
+   * with the later lines indented, as one would by hand. Undefined when it has no such places
+   * (a matrix, an alignment) or still does not fit.
+   */
+  private brokenDisplay(source: string, tags: ReturnType<typeof displaySource>["tags"], pos: Pos | undefined, width: number): HBox | undefined {
+    const tag = Array.isArray(tags) ? tags.find((x) => x) : typeof tags === "string" ? tags : undefined;
+    if (/\\\\|&|\\begin\s*\{/.test(source)) return undefined;
+    const size = this.bodySize();
+    const res = this.math(`\\displaystyle ${source}`, { display: false, fontSize: size, pos });
+    if (!res.ok || res.box.shift || res.box.glueSet) return undefined;
+    const list: HNode[] = [];
+    for (const n of res.box.children) {
+      if (n.t === "glue") list.push(penalty(INF_PENALTY));
+      list.push(n);
+    }
+    const label: HNode[] = [];
+    if (tag) this.text(`(${tag})`, blankState(this.ctx.theme, size), label);
+    const number = hpack(label).box;
+    const room = width - (tag ? number.width + size : 0);
+    const lines = breakParagraph(list, { lineWidth: [room, room - 2 * size], lineShift: [0, 2 * size], raggedRight: true, emergencyStretch: room });
+    if (lines.overfull.some((o) => o.amount > 0.5) || lines.lines.length < 2 || lines.lines.length > 12) return undefined;
+    const inner = new VListBuilder({ baselineSkip: this.ctx.theme.baselineSkip * 1.15, lineSkip: 3, lineSkipLimit: 2 });
+    lines.lines.forEach((l, k) => {
+      const indent = l.shift ?? 0;
+      const line = hpack([kern(indent), { ...l, shift: 0 }, glue(0, 1, 0, FIL), ...(tag && k === lines.lines.length - 1 ? [number] : [])], { width }).box;
+      inner.box(line);
+    });
+    const v = vpack(inner.list).box;
+    const first = (v.children.find((x) => x.t === "hbox") as HBox).height;
+    return hpack([{ ...v, height: first, depth: v.height + v.depth - first }], { width }).box;
   }
 
   // ---------------------------------------------------------------- code
@@ -922,7 +1051,7 @@ export class Typesetter {
     if (b.attr?.id) vb.mark({ t: "anchor", id: b.attr.id });
     if (caption) {
       const inl: Inline[] = [{ t: "Strong", content: [{ t: "Text", text: `Listing${number ? ` ${number}` : ""}: ` }] }, { t: "Text", text: caption }];
-      vb.paragraph(this.paragraphLines(inl, blankState(t, t.captionSize), env, { indent: 0, align: "ragged" }), { interlinePenalty: INF_PENALTY });
+      vb.paragraph(this.as("caption", () => this.paragraphLines(inl, blankState(t, t.captionSize), env, { indent: 0, align: "ragged" }, b.pos)), { interlinePenalty: INF_PENALTY });
       vb.penalty(INF_PENALTY);
       vb.glue(3);
     }
@@ -937,6 +1066,8 @@ export class Typesetter {
       });
     }
     const inner = env.width - 2 * pad;
+    const tag: ElementTag = { kind: "code", pos: b.pos, id: b.attr?.id, inner: { left: 0, right: env.width }, up: this.group };
+    let wrapped = 0;
     const bg = t.codeBackground;
     const lineBox = (content: HNode[], first: boolean, last: boolean): HBox => {
       const above = lead * 0.75 + (first ? pad : 0);
@@ -947,7 +1078,7 @@ export class Typesetter {
       const box = hpack(children, { width: env.width }).box;
       box.height = above;
       box.depth = below;
-      return this.shifted(box, env);
+      return tagBox(this.shifted(box, env), tag);
     };
     vb.noInterline();
     const style = blankState(t, size);
@@ -967,19 +1098,27 @@ export class Typesetter {
       if (natural > inner + 0.5) {
         // Spaces become fixed-width glue a line may break at, and long tokens (paths, URLs, chained
         // calls) may break after / . , ; : = & ? so nothing runs off the page.
-        const breakable: HNode[] = [];
+        wrapped++;
+        const pieces: HNode[] = [];
         for (const tok of line) {
           const color = TOKEN_COLORS[tok.kind];
           for (const m of tok.text.matchAll(/( +)|([^ ]+)/g)) {
-            if (m[1]) breakable.push(glue(m[1].length * size * 0.525, 0, 0));
+            if (m[1]) pieces.push(glue(m[1].length * size * 0.525, 0, 0));
             else
               m[2]!.split(/(?<=[/.,;:=&?])/).forEach((piece, j) => {
-                if (j) breakable.push(penalty(50));
-                breakable.push(...this.shape(piece, { ...style, mono: true, color }));
+                if (j) pieces.push(penalty(50));
+                const shaped = this.shape(piece, { ...style, mono: true, color });
+                // A key or a run of data longer than the line breaks where the line is full.
+                if (this.repair && hpack([...shaped]).box.width > inner) {
+                  Array.from(piece).forEach((c, i) => {
+                    if (i) pieces.push(penalty(100));
+                    pieces.push(...this.shape(c, { ...style, mono: true, color }));
+                  });
+                } else pieces.push(...shaped);
               });
           }
         }
-        const res = breakParagraph(breakable, { lineWidth: inner, raggedRight: true, emergencyStretch: inner });
+        const res = breakParagraph(pieces, { lineWidth: inner, raggedRight: true, emergencyStretch: inner });
         res.lines.forEach((l, j) => {
           vb.list.push(lineBox([l], k === 0 && j === 0, k === lines.length - 1 && j === res.lines.length - 1));
           if (j < res.lines.length - 1) vb.list.push(penalty(INF_PENALTY));
@@ -990,6 +1129,7 @@ export class Typesetter {
       // Keep the first two and last two lines together.
       if (k < lines.length - 1) vb.list.push(penalty(k === 0 || k === lines.length - 2 ? 500 : 0));
     });
+    if (wrapped) this.note(`${wrapped === 1 ? "A code line" : `${wrapped} code lines`} longer than the column wrapped`, b.pos, tag);
     vb.prevDepth = lead * 0.25 + pad;
     this.vspace(vb, glue(6, 2));
     this.afterHeading = false;
@@ -1004,7 +1144,9 @@ export class Typesetter {
     const labelSep = this.bodySize() * 0.5;
     const style = blankState(t, this.bodySize());
     this.vspace(vb, glue(b.tight ? 3 : t.itemSep, 2));
+    const listed: StructNode = { role: "L", up: this.group, numbering: b.ordered ? (LIST_NUMBERING[b.style ?? ""] ?? "Decimal") : "Disc" };
     b.items.forEach((item, k) => {
+      const li: StructNode = { role: "LI", up: listed };
       if (k) vb.glue(glue(b.tight ? 1 : t.itemSep, 1));
       const n = (b.start ?? 1) + k;
       let label: string;
@@ -1015,15 +1157,22 @@ export class Typesetter {
       const labelBox = hpack([glue(0, 1, 0, FIL), ...labelNodes], { width: indent - labelSep }).box;
       const prefix: HNode[] = [kern(-indent), labelBox, kern(labelSep)];
       const first = item[0];
-      if (first && (first.t === "Para" || first.t === "Plain")) {
-        vb.paragraph(this.paragraphLines(first.content, style, inner, { indent: 0, prefix }, first.pos), { clubPenalty: 150, widowPenalty: 150 });
-        this.afterHeading = true;
-        this.blocks(item.slice(1), vb, inner);
-      } else {
-        // An item that starts with a nested block: put the label on a line of its own.
-        vb.box(this.shifted(hpack([...prefix, glue(0, 1, 0, FIL)], { width: inner.width }).box, inner));
-        this.blocks(item, vb, inner, { noIndentFirst: true });
-      }
+      const lbl: StructNode = { role: "Lbl", up: li };
+      this.within({ role: "LBody", up: li }, () => {
+        if (first && (first.t === "Para" || first.t === "Plain")) {
+          const lines = this.paragraphLines(first.content, style, inner, { indent: 0, prefix }, first.pos);
+          // Found by its place and width: the line may be a cached copy.
+          const box = lines.lines[0]?.children.slice(0, 4).find((c) => c.t === "hbox" && Math.abs(c.width - labelBox.width) < 1e-6);
+          if (box) setStruct(box, lbl);
+          vb.paragraph(lines, { clubPenalty: 150, widowPenalty: 150 });
+          this.afterHeading = true;
+          this.blocks(item.slice(1), vb, inner);
+        } else {
+          // An item that starts with a nested block: put the label on a line of its own.
+          vb.box(setStruct(this.shifted(hpack([...prefix, glue(0, 1, 0, FIL)], { width: inner.width }).box, inner), lbl));
+          this.blocks(item, vb, inner, { noIndentFirst: true });
+        }
+      });
     });
     this.vspace(vb, glue(b.tight ? 3 : t.itemSep, 2));
     this.afterHeading = false;
@@ -1031,188 +1180,123 @@ export class Typesetter {
 
   // ---------------------------------------------------------------- tables
 
-  private cellContent(c: TableCell, state: InlineState): HNode[] {
-    const out: HNode[] = [];
-    this.inlines(c.content, state, out);
-    return out;
+  private readonly noteNumbers = new WeakMap<Inline, number>();
+
+  /** Set while a table cell's content is made: short formulas stay in one piece. */
+  private wholeMath = false;
+
+  private tableHost(): TableHost {
+    return {
+      theme: this.ctx.theme,
+      content: (c, state, whole) => {
+        const out: HNode[] = [];
+        const saved = this.wholeMath;
+        this.wholeMath = whole;
+        this.inlines(c, state, out);
+        this.wholeMath = saved;
+        return out;
+      },
+      hyphenator: () => this.hyphenator(),
+      repair: this.repair,
+    };
   }
 
   private table(b: Extract<Block, { t: "Table" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
-    const size = this.ctx.theme.name === "article" ? t.size * 0.91 : t.size * 0.9;
-    const sep = 6;
-    const rows = [...b.head.map((r) => ({ r, head: true })), ...b.body.map((r) => ({ r, head: false })), ...(b.foot ?? []).map((r) => ({ r, head: false }))];
-    // The column each cell starts in: a \multirow cell covers its column in the rows below, which leave it out.
-    const starts: number[][] = [];
-    const covered = new Map<number, number>();
-    for (const { r } of rows) {
-      const s: number[] = [];
-      const added = new Map<number, number>();
-      let col = 0;
-      for (const c of r) {
-        while ((covered.get(col) ?? 0) > 0) col++;
-        s.push(col);
-        const span = c.colspan ?? 1;
-        if ((c.rowspan ?? 1) > 1) for (let k = 0; k < span; k++) added.set(col + k, c.rowspan! - 1);
-        col += span;
-      }
-      for (const [k, n] of covered) covered.set(k, n - 1);
-      for (const [k, n] of added) covered.set(k, n);
-      starts.push(s);
-    }
-    const ncol = Math.max(b.align.length, ...rows.map(({ r }, i) => r.reduce((m, c, j) => Math.max(m, starts[i]![j]! + (c.colspan ?? 1)), 0)), 1);
-    const state = (head: boolean): InlineState => ({ ...blankState(t, size), bold: head && !b.plainHead });
-    // Natural widths of single-span cells.
-    const natural = new Array<number>(ncol).fill(0);
-    rows.forEach(({ r, head }, i) => {
-      r.forEach((c, j) => {
-        const col = starts[i]![j]!;
-        if ((c.colspan ?? 1) === 1) natural[col] = Math.max(natural[col]!, hpack(this.cellContent(c, state(head))).box.width);
-      });
-    });
-    const available = env.width - 2 * sep * ncol;
-    let widths = natural.map((w) => Math.max(w, size));
-    const total = widths.reduce((a, w) => a + w, 0);
-    let relative: number[] | null = null;
-    if (b.widths?.some((w) => w)) {
-      const given = b.widths.slice(0, ncol);
-      // Columns without a width (tabularx's l beside an X) keep their natural width; the
-      // sized ones share what is left when they would not fit beside them.
-      const natTotal = given.reduce((a: number, w, k) => a + (w ? 0 : widths[k]!), 0);
-      const relTotal = given.reduce((a: number, w) => a + (w ?? 0), 0) * available;
-      const room = Math.max(available - natTotal, available * 0.25);
-      const scale = given.some((w) => !w) && relTotal > room ? room / relTotal : 1;
-      relative = given.map((w, k) => (w ? w * available * scale : widths[k]!));
-      while (relative.length < ncol) relative.push(widths[relative.length]!);
-    }
-    if (relative) widths = relative;
-    else if (total > available) {
-      // Too wide: as a browser lays out an automatic table, each column first gets its longest
-      // unbreakable word (a break may follow / or +), then the rest of the width is shared in
-      // proportion to how much more each column would like.
-      // The widest piece of a cell, measured as it is set (code, bold, math): broken at every
-      // opportunity, each line's overflow past a near-zero width is the width of that piece.
-      const least = new Array<number>(ncol).fill(0);
-      let measured = 0;
-      rows.forEach(({ r, head }, i) => {
-        r.forEach((c, j) => {
-          if ((c.colspan ?? 1) !== 1 || measured++ > 2000) return;
-          const col = starts[i]![j]!;
-          const pieces = breakParagraph(this.cellContent({ ...c, content: allowSlashBreaks(c.content) }, state(head)), { lineWidth: 0.01, raggedRight: true });
-          const widest = Math.max(0, ...pieces.overfull.map((o) => o.amount));
-          least[col] = Math.max(least[col]!, widest);
-        });
-      });
-      const floor = least.map((w, k) => Math.min(widths[k]!, Math.max(w + 0.5, size)));
-      const spare = available - floor.reduce((a, w) => a + w, 0);
-      const want = widths.map((w, k) => w - floor[k]!);
-      const wantTotal = want.reduce((a, w) => a + w, 0);
-      widths = spare > 0 && wantTotal > 0 ? floor.map((w, k) => w + (spare * want[k]!) / wantTotal) : floor;
-    }
-    const tableWidth = widths.reduce((a, w) => a + w, 0) + 2 * sep * ncol;
-    let overflowReported = false;
-    const cellBox = (c: TableCell, head: boolean, col: number): HBox => {
-      const span = c.colspan ?? 1;
-      const width = widths.slice(col, col + span).reduce((a, w) => a + w, 0) + 2 * sep * (span - 1);
-      const align = c.align ?? b.align[col] ?? null;
-      const content = this.cellContent(c, state(head));
-      const nat = hpack([...content]).box.width;
-      if (nat <= width + 0.01) {
-        const left = align === "right" || align === "center" ? [glue(0, 1, 0, FIL)] : [];
-        const right = align === "left" || align === null || align === "center" ? [glue(0, 1, 0, FIL)] : [];
-        return hpack([...left, ...content, ...right], { width }).box;
-      }
-      // Wrap: a top-aligned paragraph (LaTeX's p{} column).
-      let res = breakParagraph(content, { lineWidth: width, raggedRight: true, emergencyStretch: width });
-      if (res.overfull.some((o) => o.amount > 1)) {
-        // In a narrow column "Markdown/LaTeX" and "Pandoc+LaTeX" may break after the / or +.
-        const breakable = { ...c, content: allowSlashBreaks(c.content) };
-        const again = breakParagraph(this.cellContent(breakable, state(head)), { lineWidth: width, raggedRight: true, emergencyStretch: width });
-        if (again.overfull.filter((o) => o.amount > 1).length <= res.overfull.filter((o) => o.amount > 1).length) res = again;
-      }
-      // A word wider than its column runs into the next one; LAY001 says so, as for the margin.
-      const worst = Math.max(0, ...res.overfull.map((o) => o.amount));
-      if (worst > 1 && !overflowReported) {
-        overflowReported = true;
-        const text = plainText(c.content).trim();
-        const shown = text.length > 40 ? `${text.slice(0, 39)}…` : text;
-        this.ctx.diagnostics.add("LAY001", `Text in a table cell ("${shown}") is ${worst.toFixed(1)}pt wider than its column and runs into the next one`, b.pos, {
-          hint: "Shorten the word, allow a break in it (a space, or \\allowbreak after a slash), or give the column more width",
-        });
-      }
-      const inner = new VListBuilder({ baselineSkip: size * 1.2, lineSkip: 1, lineSkipLimit: 0 });
-      for (const l of res.lines) inner.box(l);
-      const v = vpack(inner.list).box;
-      const firstH = (v.children.find((x) => x.t === "hbox") as HBox | undefined)?.height ?? 0;
-      return hpack([{ ...v, height: firstH, depth: v.height + v.depth - firstH }], { width }).box;
+    const host = this.tableHost();
+    const tag: ElementTag = { kind: "table", pos: b.pos, id: b.id, up: this.group };
+    let set = setTable(b, host, env.width, { force: false, tag });
+    if (!set && vb === this.main && this.sidewaysTable(b, host, vb)) return;
+    set ??= setTable(b, host, env.width, { force: true, tag })!;
+    const label: Inline[] = b.number ? [{ t: "Text", text: `Table\u00a0${b.number}: ` }] : [];
+    const caption = (width: number): VListBuilder => {
+      const inner = new VListBuilder({ baselineSkip: t.captionSize * 1.25, lineSkip: 1, lineSkipLimit: 0 });
+      if (b.id) inner.mark({ t: "anchor", id: b.id });
+      const capWidth = width * 0.9;
+      inner.paragraph(this.within(nodeOf(tag), () => this.captionLines([...label, ...b.caption!], { width: capWidth, shift: (width - capWidth) / 2 }, b.pos)));
+      inner.glue(5);
+      inner.noInterline();
+      return inner;
     };
-    const rowBox = (r: TableCell[], head: boolean, at: number[]): HBox => {
-      const children: HNode[] = [];
-      let col = 0;
-      r.forEach((c, j) => {
-        // Columns covered by a cell from a row above stay empty.
-        for (; col < at[j]!; col++) children.push(kern(widths[col]! + 2 * sep));
-        const cell = cellBox(c, head, col);
-        const down = c.rowspan && c.rowspan > 1 ? ((c.rowspan - 1) / 2) * size * 1.25 : 0;
-        if (down) {
-          // \multirow: centred across the rows it spans, one baseline apart. Its height and
-          // depth are moved with it so the row itself keeps its size.
-          cell.shift = down;
-          cell.height += down;
-          cell.depth -= down;
-        }
-        children.push(kern(sep), cell, kern(sep));
-        col += c.colspan ?? 1;
-      });
-      const box = hpack(children, { width: tableWidth }).box;
-      box.height = Math.max(box.height, size * 0.75);
-      box.depth = Math.max(box.depth, size * 0.3);
-      return box;
-    };
-    const rule = (thick: number): Rule => ({ t: "rule", height: thick, depth: 0, color: t.ruleColor });
-    const tv = new VListBuilder({ baselineSkip: size * 1.25, lineSkip: 2, lineSkipLimit: 0 });
-    const isArticle = t.name === "article";
-    tv.rule(rule(isArticle ? 0.88 : 0.6));
-    tv.kern(size * 0.3);
-    const ruled = new Set((b.rules ?? []).map((i) => i + b.head.length));
-    rows.forEach(({ r, head }, k) => {
-      if (ruled.has(k)) {
-        tv.kern(size * 0.2);
-        tv.rule(rule(isArticle ? 0.4 : 0.5));
-        tv.kern(size * 0.4);
-      }
-      tv.box(rowBox(r, head, starts[k]!));
-      const next = rows[k + 1];
-      if (head && next && !next.head) {
-        tv.kern(size * 0.3);
-        tv.rule(rule(isArticle ? 0.55 : 0.8));
-        tv.kern(size * 0.3);
-      }
+    if (set.changes.length) this.note(`Table fitted to the column: ${set.changes.join(", ")}`, b.pos, tag);
+    if (set.fit.needs) {
+      this.ctx.problems?.push({ message: `A table needs ${set.fit.needs.toFixed(0)}pt to keep its words whole and the column is ${env.width.toFixed(0)}pt, so words are broken to fit`, pos: b.pos, tag, measured: set.fit.needs - env.width });
+    }
+    // Longer than a page: the page builder may divide it between rows, with the header repeated.
+    const divided = { said: false };
+    const divide = (from: number): Splitter => ({
+      split: (height) => {
+        const c = set!.chunk(from, height);
+        if (!c || c.next <= from || c.next >= set!.bodyRows) return null;
+        const rest = set!.chunk(c.next, Infinity)!.box;
+        return { first: this.shifted(c.box, env), rest: setSplitter(this.shifted(rest, env), divide(c.next)) };
+      },
+      used: () => {
+        if (!divided.said) this.note("Table continued on the next page, with its header repeated", b.pos, tag);
+        divided.said = true;
+      },
     });
-    tv.kern(size * 0.35);
-    tv.rule(rule(isArticle ? 0.88 : 0.6));
-    const tableBox = vpack(tv.list).box;
-    const centered = hpack([glue(0, 1, 0, FIL), tableBox, glue(0, 1, 0, FIL)], { width: env.width }).box;
     if (b.caption?.length) {
       // A captioned table floats, like LaTeX's table environment: caption and rules stay together, and a
       // table that does not fit where it is written goes to the top of the next page.
-      const inner = new VListBuilder({ baselineSkip: t.captionSize * 1.25, lineSkip: 1, lineSkipLimit: 0 });
-      if (b.id) inner.mark({ t: "anchor", id: b.id });
-      const label: Inline[] = b.number ? [{ t: "Text", text: `Table\u00a0${b.number}: ` }] : [];
-      const capWidth = env.width * 0.9;
-      inner.paragraph(this.paragraphLines([...label, ...b.caption], blankState(t, t.captionSize), { width: capWidth, shift: (env.width - capWidth) / 2 }, { indent: 0, align: "center" }));
-      inner.glue(5);
-      inner.noInterline();
-      inner.box(centered);
-      vb.mark({ t: "float", content: vpack(inner.list).box, placement: "here" });
+      const inner = caption(env.width);
+      inner.box(set.box);
+      const content = vpack(inner.list).box;
+      if (this.repair && vb === this.main) {
+        setSplitter(content, {
+          split: (height) => {
+            const head = caption(env.width);
+            const c = set!.chunk(0, height - vpack([...head.list]).box.height);
+            if (!c || c.next <= 0 || c.next >= set!.bodyRows) return null;
+            head.box(c.box);
+            return { first: vpack(head.list).box, rest: setSplitter(set!.chunk(c.next, Infinity)!.box, divide(c.next)) };
+          },
+          used: () => divide(0).used!(),
+        });
+      }
+      vb.mark({ t: "float", content, placement: "here" });
       return;
     }
     this.vspace(vb, glue(10, 3, 2));
     if (b.id) vb.mark({ t: "anchor", id: b.id });
     vb.noInterline();
-    vb.box(this.shifted(centered, env));
+    vb.box(this.repair ? setSplitter(this.shifted(set.box, env), divide(0)) : this.shifted(set.box, env));
     this.vspace(vb, glue(10, 3, 2));
     this.afterHeading = true;
+  }
+
+  /**
+   * A table too wide for the column at any readable size, set on a page turned sideways when its
+   * words fit whole there. Returns false when they do not, or when it is not in the running text.
+   */
+  private sidewaysTable(b: Extract<Block, { t: "Table" }>, host: TableHost, vb: VListBuilder): boolean {
+    const t = this.ctx.theme;
+    const g = sideways(this.ctx.geometry);
+    if (!this.repair || g.textWidth <= this.ctx.geometry.textWidth * 1.1) return false;
+    const tag: ElementTag = { kind: "table", pos: b.pos, id: b.id, up: this.group };
+    const set = setTable(b, host, g.textWidth, { force: false, tag });
+    if (!set) return false;
+    const label: Inline[] = b.number ? [{ t: "Text", text: `Table\u00a0${b.number}: ` }] : [];
+    let from = 0;
+    do {
+      const inner = new VListBuilder({ baselineSkip: t.captionSize * 1.25, lineSkip: 1, lineSkipLimit: 0 });
+      if (from === 0) {
+        if (b.id) inner.mark({ t: "anchor", id: b.id });
+        if (b.caption?.length) {
+          const capWidth = g.textWidth * 0.9;
+          inner.paragraph(this.within(nodeOf(tag), () => this.captionLines([...label, ...b.caption!], { width: capWidth, shift: (g.textWidth - capWidth) / 2 }, b.pos)));
+          inner.glue(5);
+          inner.noInterline();
+        }
+      }
+      const c = set.chunk(from, g.textHeight - vpack([...inner.list]).box.height) ?? { box: set.chunk(from, Infinity)!.box, next: set.bodyRows };
+      inner.box(c.box);
+      vb.mark({ t: "float", content: vpack(inner.list).box, placement: "page", sideways: true });
+      from = c.next;
+    } while (from < set.bodyRows);
+    this.note(`Table set on a page turned sideways: it does not fit the column at a readable size${set.changes.length ? ` (${set.changes.join(", ")})` : ""}`, b.pos, tag);
+    this.afterHeading = false;
+    return true;
   }
 
   // ---------------------------------------------------------------- figures and images
@@ -1220,9 +1304,11 @@ export class Typesetter {
   private image(i: Extract<Inline, { t: "Image" }>, maxWidth: number): HNode | undefined {
     const key = `${i.src}|${i.width ?? ""}|${i.height ?? ""}|${maxWidth}`;
     const cached = this.ctx.imageCache.get(key);
+    // sx: the same picture twice is one node with one description, that of its first use.
     if (cached !== undefined) return cached ?? undefined;
     const box = this.loadImage(i, maxWidth);
     this.ctx.imageCache.set(key, box ?? null);
+    if (box && (box.t === "image" || box.t === "drawing")) setStruct(box, { role: "Figure", alt: plainText(i.alt).trim() || this.figureCaption });
     return box;
   }
 
@@ -1369,7 +1455,20 @@ export class Typesetter {
     this.afterHeading = false;
   }
 
+  /** The caption of the figure being set: it describes a picture that has no description of its own. */
+  private figureCaption: string | undefined;
+
   private figureBox(b: Extract<Block, { t: "Figure" }>, width: number, sub: boolean): VBox {
+    const saved = this.figureCaption;
+    this.figureCaption = (b.caption && plainText(b.caption).trim()) || saved;
+    try {
+      return this.within({ role: "Div" }, () => this.setFigure(b, width, sub));
+    } finally {
+      this.figureCaption = saved;
+    }
+  }
+
+  private setFigure(b: Extract<Block, { t: "Figure" }>, width: number, sub: boolean): VBox {
     const t = this.ctx.theme;
     const inner = new VListBuilder({ baselineSkip: t.captionSize * 1.25, lineSkip: 1, lineSkipLimit: 0 });
     if (b.id) inner.mark({ t: "anchor", id: b.id });
@@ -1380,7 +1479,7 @@ export class Typesetter {
       rule();
       inner.glue(2);
       const label: Inline[] = [{ t: "Strong", content: [{ t: "Text", text: b.number ? `Algorithm ${b.number}` : "Algorithm" }] }, { t: "Text", text: " " }];
-      inner.paragraph(this.paragraphLines([...label, ...(b.caption ?? [])], blankState(t, this.bodySize()), { width, shift: 0 }, { indent: 0, align: "ragged" }));
+      inner.paragraph(this.paragraphLines([...label, ...(b.caption ?? [])], blankState(t, this.bodySize()), { width, shift: 0 }, { indent: 0, align: "ragged" }, b.pos));
       inner.glue(2);
       rule();
       inner.glue(3);
@@ -1414,7 +1513,7 @@ export class Typesetter {
           }
         }
         parts.push(glue(0, 1, 0, FIL));
-        inner.box(hpack(parts, { width }).box);
+        inner.box(tagBox(hpack(parts, { width }).box, { kind: "image", pos: c.content.find((x) => x.t === "Image")?.pos ?? b.pos, id: b.id, up: this.group }));
       }
     }
     if (algorithm) {
@@ -1426,7 +1525,7 @@ export class Typesetter {
       let label: Inline[] = [];
       if (b.number) label = sub ? [{ t: "Text", text: `(${b.number.replace(/^\d+(\.\d+)*/, "")}) ` }] : [{ t: "Text", text: `Figure ${b.number}: ` }];
       const capWidth = sub ? width : width * 0.9;
-      const res = this.paragraphLines([...label, ...b.caption], blankState(t, t.captionSize), { width: capWidth, shift: (width - capWidth) / 2 }, { indent: 0, align: "center" });
+      const res = this.captionLines([...label, ...b.caption], { width: capWidth, shift: (width - capWidth) / 2 }, b.pos);
       inner.paragraph(res);
     }
     return vpack(inner.list).box;
@@ -1484,31 +1583,46 @@ export class Typesetter {
     const pad = 8;
     const innerEnv: Env = { width: env.width - 2 * pad - 2, shift: 0 };
     const inner = new VListBuilder({ baselineSkip: t.baselineSkip, lineSkip: 1, lineSkipLimit: 0 });
+    const tag: ElementTag = { kind: "callout", pos: b.pos, id: b.attr.id, inner: { left: 0, right: env.width }, up: this.group };
     const title = b.attr.attrs?.title ?? kind.charAt(0).toUpperCase() + kind.slice(1);
-    if (title) inner.paragraph(this.paragraphLines([{ t: "Text", text: title }], { ...blankState(t), bold: true }, innerEnv, { indent: 0, align: "ragged" }));
-    this.blocks(b.blocks, inner, innerEnv, { noIndentFirst: true });
+    this.within(nodeOf(tag), () => {
+      if (title) inner.paragraph(this.paragraphLines([{ t: "Text", text: title }], { ...blankState(t), bold: true }, innerEnv, { indent: 0, align: "ragged" }, b.pos));
+      this.blocks(b.blocks, inner, innerEnv, { noIndentFirst: true });
+    });
     const content = vpack(inner.list).box;
     const warn = kind === "warning" || kind === "caution" || kind === "danger";
     // A tcolorbox brings its own colours (colback, colframe).
     const hex = (h: string | undefined): Color | undefined => (h && /^#[0-9a-f]{6}$/i.test(h) ? ([1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255) as Color) : undefined);
     const bg: Color = hex(b.attr.attrs?.background) ?? (warn ? [0.984, 0.937, 0.914] : kind === "tip" ? [0.929, 0.965, 0.937] : t.calloutBackground);
     const accent: Color = hex(b.attr.attrs?.frame) ?? (warn ? [0.702, 0.329, 0.18] : kind === "tip" ? [0.247, 0.541, 0.333] : t.calloutRule);
-    const h = content.height + pad;
+    const frame = (part: VBox): HBox => {
+      const h = part.height + pad;
+      const dp = part.depth + pad;
+      const box = hpack(
+        [
+          { t: "rule", width: env.width, height: h, depth: dp, color: bg },
+          kern(-env.width),
+          { t: "rule", width: 2, height: h, depth: dp, color: accent },
+          kern(pad),
+          part,
+          glue(0, 1, 0, FIL),
+        ],
+        { width: env.width },
+      ).box;
+      return tagBox(this.shifted(box, env), tag);
+    };
     const dp = content.depth + pad;
-    const box = hpack(
-      [
-        { t: "rule", width: env.width, height: h, depth: dp, color: bg },
-        kern(-env.width),
-        { t: "rule", width: 2, height: h, depth: dp, color: accent },
-        kern(pad),
-        content,
-        glue(0, 1, 0, FIL),
-      ],
-      { width: env.width },
-    ).box;
+    let said = false;
+    // A callout longer than a page goes on in a second box on the next one.
+    const box = this.repair
+      ? splittable(content, frame, 2 * pad, () => {
+          if (!said) this.note("Callout continued on the next page", b.pos, tag);
+          said = true;
+        })
+      : frame(content);
     this.vspace(vb, glue(10, 3, 2));
     vb.noInterline();
-    vb.box(this.shifted(box, env));
+    vb.box(box);
     vb.prevDepth = dp;
     this.vspace(vb, glue(10, 3, 2));
     this.afterHeading = true;
@@ -1587,6 +1701,10 @@ export class Typesetter {
   // ---------------------------------------------------------------- contents, bibliography
 
   private toc(vb: VListBuilder, env: Env): void {
+    this.within({ role: "TOC" }, () => this.as("contents", () => this.tocLines(vb, env)));
+  }
+
+  private tocLines(vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
     const doc = this.ctx.doc;
     const depth = doc.meta.tocDepth ?? 3;
@@ -1594,10 +1712,10 @@ export class Typesetter {
     for (const b of doc.blocks) if (b.t === "Heading") top = Math.min(top, b.level);
     const titleState: InlineState = { ...blankState(t, t.headingSize[0]!), bold: true, sans: t.bodySans, color: t.headingColor, ...(t.headings ? { heading: true } : {}) };
     this.vspace(vb, glue(4, 2));
-    vb.paragraph(this.paragraphLines([{ t: "Text", text: "Contents" }], titleState, env, { indent: 0, align: "ragged" }));
+    vb.paragraph(this.as("caption", () => this.paragraphLines([{ t: "Text", text: "Contents" }], titleState, env, { indent: 0, align: "ragged" })));
     vb.penalty(INF_PENALTY);
     vb.glue(8);
-    const dot = hpack([glue(0, 1, 0, FIL), ...shapeText(".", this.style(blankState(t))), glue(0, 1, 0, FIL)], { width: t.size * 0.45 }).box;
+    const dot = setStruct(hpack([glue(0, 1, 0, FIL), ...shapeText(".", this.style(blankState(t))), glue(0, 1, 0, FIL)], { width: t.size * 0.45 }).box, { role: "Artifact" });
     const entries = doc.blocks.filter(
       (b): b is Extract<Block, { t: "Heading" }> => b.t === "Heading" && b.level - top < depth && !(b.attr?.classes ?? []).includes("unlisted"),
     );
@@ -1644,6 +1762,8 @@ export class Typesetter {
     const numeric = items.some((i) => i.label);
     const labelWidth = numeric ? size * (items.length >= 10 ? 2.6 : 2.1) : 0;
     const state = blankState(t, size);
+    const saved = this.element;
+    this.element = "bibliography";
     for (const it of items) {
       vb.glue(glue(size * 0.35, 1));
       const prefix: HNode[] = [{ t: "anchor", id: it.id }];
@@ -1654,12 +1774,16 @@ export class Typesetter {
         vb.paragraph(this.paragraphLines(it.content, state, env, { indent: 0, prefix, hanging: size * 1.6, align: "ragged" }));
       }
     }
+    this.element = saved;
     this.afterHeading = false;
   }
 }
 
 /** LaTeX's size switches relative to the body size (its 10pt class: \large is 12pt, \Huge 24.88pt). */
 const SIZE_FACTORS: Record<string, number> = { tiny: 0.5, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, large: 1.2, Large: 1.44, LARGE: 1.728, huge: 2.074, Huge: 2.488 };
+
+/** PDF names for the ways a list is numbered (ast.ts: List.style). */
+const LIST_NUMBERING: Record<string, StructNode["numbering"]> = { "lower-alpha": "LowerAlpha", "upper-alpha": "UpperAlpha", "lower-roman": "LowerRoman", "upper-roman": "UpperRoman" };
 
 /** Anchor at the end of the document; its page is the page count. */
 const LAST_PAGE = "tw-last-page";
@@ -1676,7 +1800,7 @@ const MAY_DEFINE = /command|Declare|\\def|\\let/;
 
 // Sizes are in copied objects (about 100 bytes each): some 100 MB in all at the very most.
 const shapeCache = new Lru<CacheEntry<HNode[]>>("shape", 30_000, 300_000);
-const paragraphCache = new Lru<CacheEntry<LineBreakResult>>("paragraph", 10_000, 500_000);
+const paragraphCache = new Lru<CacheEntry<BrokenLines>>("paragraph", 10_000, 500_000);
 const mathCache = new Lru<CacheEntry<MathResult>>("math", 5_000, 200_000);
 const svgCache = new Lru<CacheEntry<Drawing>>("svg", 128, 300_000);
 const tokenCache = new Lru<Token[]>("highlight", 500, 100_000);
@@ -1700,15 +1824,6 @@ let english: Hyphenator | undefined;
 function englishHyphenator(): Hyphenator {
   english ??= loadHyphenator("en-us", { leftMin: 2, rightMin: 3 });
   return english;
-}
-
-/** Text with a break opportunity (a zero-width space) after each / and + inside a word. */
-function allowSlashBreaks(content: Inline[]): Inline[] {
-  return content.map((i): Inline => {
-    if (i.t === "Text") return { ...i, text: i.text.replace(/([/+])(?=[^\s/+])/g, "$1\u200b") };
-    if ((i.t === "Emph" || i.t === "Strong" || i.t === "Span" || i.t === "Underline" || i.t === "SmallCaps") && "content" in i) return { ...i, content: allowSlashBreaks(i.content) } as Inline;
-    return i;
-  });
 }
 
 /** How far a set box's content runs past `limit` (the column): an overfull row, or a row wider than the column. */

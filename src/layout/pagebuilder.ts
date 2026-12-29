@@ -24,6 +24,7 @@
 
 import { paragraphPenalties } from "./linebreak.js";
 import { AWFUL_BAD, INF_BAD, badness, vpack } from "./pack.js";
+import { type Splitter, setSplitter, splitterOf } from "./split.js";
 import type { Color, Drawing, Glue, HBox, Image, Mark, Rule, VBox, VNode } from "./types.js";
 import { EJECT_PENALTY, INF_PENALTY } from "./types.js";
 import { Walker } from "./walk.js";
@@ -99,6 +100,17 @@ export function floatSourcePage(content: object): number | undefined {
 /** Which line of its paragraph a box is, when it is a paragraph's line. */
 export function paragraphLine(n: object): { index: number; count: number } | undefined {
   return PARAGRAPH_LINES.get(n);
+}
+
+/** A box holding a vertical list that may break between its lines, set by `frame` (a callout's background and rule). */
+export function splittable(content: VBox, frame: (part: VBox) => HBox | VBox, extra: number, used: () => void): HBox | VBox {
+  return setSplitter(frame(content), {
+    split: (height) => {
+      const parts = height - extra > 0 ? vsplit(content, height - extra) : null;
+      return parts?.rest ? { first: frame(parts.first), rest: splittable(parts.rest, frame, extra, used) } : null;
+    },
+    used,
+  });
 }
 
 /** Builds a vertical list with interline glue, like TeX in vertical mode. */
@@ -322,7 +334,8 @@ export interface PageMarks {
   bot?: OutlineMark;
 }
 
-export type RunningBox = (page: number, marks: PageMarks) => HBox | undefined;
+/** `width`: the text area's width on this page (a sideways page is wider). */
+export type RunningBox = (page: number, marks: PageMarks, width: number) => HBox | undefined;
 
 export interface PageBuilderOptions {
   /** Height of the text area (\vsize). */
@@ -351,6 +364,12 @@ export interface PageBuilderOptions {
   firstPageNumber?: number;
   /** Overfull pages smaller than this are not reported (\vfuzz). Default 0.1pt. */
   vfuzz?: number;
+  /** Text area of a page turned sideways, for floats that ask for one. */
+  sideways?: { textHeight: number; textWidth: number };
+  /** Divide boxes that have a splitter (split.ts) when they are taller than a page, or would leave much of one empty. Default off. */
+  split?: boolean;
+  /** Boxes a new page starts before, whatever TeX's costs say. */
+  breakBefore?: (n: VNode) => boolean;
 }
 
 export interface AnchorInfo {
@@ -382,6 +401,8 @@ export interface Page {
   marks: PageMarks;
   /** A page holding only floats. */
   floatPage: boolean;
+  /** A landscape page for a float that asked for one; its text area is `sideways` of the options. */
+  sideways?: boolean;
 }
 
 export interface PageBuildResult {
@@ -390,7 +411,12 @@ export interface PageBuildResult {
   overfull: { page: number; amount: number }[];
   /** Floats or footnote parts that could not be placed without overflowing a page. */
   warnings: string[];
+  /** Splitters of the boxes that were divided over pages. */
+  divided: Splitter[];
 }
+
+/** A box is divided short of a full page only when moving it whole would leave this share of the page empty, and it takes up this share itself. */
+const SPLIT_BLANK = 0.4;
 
 interface FloatEntry {
   mark: FloatMark;
@@ -503,11 +529,13 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
     floats: number;
     footnotes: number;
     floatPage: boolean;
+    sideways?: boolean;
   }
+  const divided: Splitter[] = [];
   const built: Built[] = [];
 
   // ---- page assembly
-  const assemble = (box255: VBox | null, top: FloatEntry[], bottom: FloatEntry[], foot: VBox[], footBorrow = 0): VBox => {
+  const assemble = (box255: VBox | null, top: FloatEntry[], bottom: FloatEntry[], foot: VBox[], footBorrow = 0, area = { textHeight: H, textWidth: o.textWidth }): VBox => {
     const ch: VNode[] = [];
     top.forEach((f, k) => {
       if (k > 0) ch.push(floatSep);
@@ -541,8 +569,8 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
       });
     }
     if (!box255) ch.push({ t: "glue", width: 0, stretch: 1, stretchOrder: 2, shrink: 0, shrinkOrder: 0 });
-    const body = vpack(ch, { height: H }, { maxDepth }).box;
-    body.width = o.textWidth;
+    const body = vpack(ch, { height: area.textHeight }, { maxDepth }).box;
+    body.width = area.textWidth;
     return body;
   };
 
@@ -696,11 +724,17 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
         // A float page: the first waiting float plus those after it that fit, top-aligned.
         const fl: FloatEntry[] = [page.deferred.shift()!];
         let used = fl[0].h;
-        if (used > H + EPS) warnings.push(`float taller than the text area by ${(used - H).toFixed(2)}pt`);
+        const turned = head.mark.sideways ? o.sideways : undefined;
+        const room = turned?.textHeight ?? H;
+        if (used > room + EPS) warnings.push(`float taller than the text area by ${(used - room).toFixed(2)}pt`);
+        if (turned) {
+          deferred = page.deferred;
+          return { body: assemble(null, fl, [], [], 0, turned), badness: 0, overfull: 0, floats: 1, footnotes: 0, floatPage: true, sideways: true };
+        }
         while (page.deferred.length) {
           const f = page.deferred[0];
           const small = f.mark.placement !== "page" && f.h + textFloatSep.width <= topFraction * H;
-          if ((!flush && small) || used + floatSep.width + f.h > H + EPS) break;
+          if (f.mark.sideways || (!flush && small) || used + floatSep.width + f.h > H + EPS) break;
           fl.push(page.deferred.shift()!);
           used += floatSep.width + f.h;
         }
@@ -772,10 +806,42 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
     });
   };
 
+  const eject: VNode = { t: "penalty", penalty: EJECT_PENALTY };
+  /** Height left on the page for a box with these dimensions as its next item. */
+  const room = (h: number): number => (page.hasBox ? page.goal - page.total - page.depth : page.goal - Math.max(0, topSkip.width - h));
+  /**
+   * Replaces item j by a part that fits on this page, a forced break and the rest, when its box can be
+   * divided and should be: it is taller than a page, or moving it whole would leave a large blank.
+   */
+  const divide = (j: number): void => {
+    const n = items[j]!;
+    const box = n.t === "float" ? (n.placement === "here" ? n.content : undefined) : n.t === "hbox" || n.t === "vbox" ? n : undefined;
+    const splitter = box && splitterOf(box);
+    if (!box || !splitter) return;
+    const size = box.height + box.depth;
+    const skip = n.t === "float" ? inTextSep.width : 0;
+    const left = room(box.height) - skip;
+    if (size <= left + EPS) return;
+    // A float that fits a page costs nothing by waiting: the text after it fills this one.
+    if (size <= H && (n.t === "float" || left < SPLIT_BLANK * H || size < SPLIT_BLANK * H)) return;
+    if (n.t === "float" && page.deferred.length && page.hasBox) {
+      // Floats that wait go first: end the page and come back to this one.
+      items.splice(j, 0, eject);
+      return;
+    }
+    const parts = splitter.split(left);
+    if (!parts) return;
+    divided.push(splitter);
+    // Its own splitter would divide the first part again.
+    const lead: VNode[] = n.t === "float" ? [inTextSep] : [];
+    items.splice(j, 1, ...lead, parts.first, eject, parts.rest, ...lead);
+  };
+  // Forced breaks before chosen boxes: in place, so that indexes stay in step.
+  if (o.breakBefore) for (let k = items.length - 1; k > 0; k--) if (isBoxLike(items[k]) && o.breakBefore(items[k])) items.splice(k, 0, eject);
+
   let guard = 0;
-  const guardLimit = 4 * items.length + 1000;
   while (i < items.length || deferred.length || carry.length) {
-    if (++guard > guardLimit) throw new Error("page builder made no progress (internal error)");
+    if (++guard > 4 * items.length + 1000) throw new Error("page builder made no progress (internal error)");
     const fp = startPage(i >= items.length);
     if (fp) {
       built.push(fp);
@@ -784,6 +850,7 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
     const start = i;
     let fired = false;
     for (let j = i; j < items.length && !fired; j++) {
+      if (o.split) divide(j);
       const n = items[j];
       const next = items[j + 1];
       if (n.t === "float") {
@@ -847,14 +914,15 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
     const outlines = all.filter((m): m is OutlineMark => m.t === "outline");
     const marks: PageMarks = { all, top: lastOutline, first: outlines[0] ?? lastOutline, bot: outlines[outlines.length - 1] ?? lastOutline };
     if (outlines.length) lastOutline = outlines[outlines.length - 1];
-    const header = o.header?.(number, marks);
-    const footer = o.footer?.(number, marks);
+    const width = b.sideways ? o.sideways!.textWidth : o.textWidth;
+    const header = o.header?.(number, marks, width);
+    const footer = o.footer?.(number, marks, width);
     const ch: VNode[] = [];
     if (header) ch.push({ t: "kern", width: -(headerSep + header.height) }, header, { t: "kern", width: headerSep - header.depth });
     ch.push(b.body);
     if (footer) ch.push({ t: "kern", width: footerSep - b.body.depth - footer.height }, footer);
     const box = vpack(ch).box;
-    box.width = o.textWidth;
+    box.width = width;
     new Walker({
       anchor: (id, x, y) => {
         if (!anchors.has(id)) anchors.set(id, { page: number, index, x, y });
@@ -875,9 +943,10 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
       footnotes: b.footnotes,
       marks,
       floatPage: b.floatPage,
+      ...(b.sideways ? { sideways: true } : {}),
     });
   });
-  return { pages, anchors, overfull, warnings };
+  return { pages, anchors, overfull, warnings, divided };
 }
 
 // -------------------------------------------------------------- iteration

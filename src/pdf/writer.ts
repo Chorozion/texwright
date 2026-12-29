@@ -17,6 +17,7 @@ import { FontEntry } from "./fonts.js";
 import { type ImageEntry, imageId, loadImage, writeImage } from "./images.js";
 import { type OutlineEntry, type PageLabelRange, pageLabelsTree, writeNameTree, writeOutline } from "./navigation.js";
 import { type FormEntry, type GraphicsStateDict, PageImpl, type PageHost, blendName } from "./page.js";
+import { StructureTree } from "./structure.js";
 import { ObjectTable, destBytes, destString, literalBytes, num, pdfDate, pdfName, ref, textString } from "./serialize.js";
 
 export { PdfError } from "./errors.js";
@@ -198,9 +199,11 @@ class Writer implements PdfWriter, PageHost {
     }
     for (const [name, n] of patternNums) t.set(n, patternByName.get(name)!);
 
+    const tree = new StructureTree(t, pageNums);
     // Pages, their content and their link annotations.
     this.pages.forEach((page, i) => {
       const annots: number[] = [];
+      const structure = tree.page(i, page.marked);
       for (const link of page.links) {
         let action: string;
         if (link.dest !== undefined) {
@@ -213,7 +216,8 @@ class Writer implements PdfWriter, PageHost {
           action = `/A << /S /URI /URI ${literalBytes(Buffer.from(link.uri!, "latin1"))} >>`;
         }
         const n = t.alloc();
-        t.set(n, `<< /Type /Annot /Subtype /Link /Rect [${link.rect.map(num).join(" ")}] /Border [0 0 0] /F 4 /P ${ref(pageNums[i])} ${action} >>`);
+        const tagged = link.owner ? tree.annotation(link.owner, n, i, link.owner.text ?? link.uri ?? link.dest!) : "";
+        t.set(n, `<< /Type /Annot /Subtype /Link /Rect [${link.rect.map(num).join(" ")}] /Border [0 0 0] /F 4 /P ${ref(pageNums[i])} ${action}${tagged} >>`);
         annots.push(n);
       }
       let resources = "";
@@ -233,7 +237,7 @@ class Writer implements PdfWriter, PageHost {
       }
       t.set(
         pageNums[i],
-        `<< /Type /Page /Parent ${ref(pagesRoot)} /MediaBox [0 0 ${num(page.width)} ${num(page.height)}] /Resources <<${resources} >> /Contents ${ref(contentNums[i])}` +
+        `<< /Type /Page /Parent ${ref(pagesRoot)} /MediaBox [0 0 ${num(page.width)} ${num(page.height)}] /Resources <<${resources} >> /Contents ${ref(contentNums[i])}${structure}` +
           (annots.length ? ` /Annots [${annots.map(ref).join(" ")}]` : "") +
           " >>",
       );
@@ -258,6 +262,7 @@ class Writer implements PdfWriter, PageHost {
       extra += ` /Outlines ${ref(root)} /PageMode /UseOutlines`;
     }
     if (this.labels?.length) extra += ` /PageLabels ${pageLabelsTree(this.labels, this.pages.length, this.warnings)}`;
+    extra += tree.finish();
     if (this.info.lang) extra += ` /Lang ${textString(this.info.lang)}`;
     t.set(catalog, `<< /Type /Catalog /Pages ${ref(pagesRoot)}${extra} /ViewerPreferences << /DisplayDocTitle true >> >>`);
 

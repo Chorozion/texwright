@@ -421,6 +421,12 @@ export function breakParagraph(input: readonly HNode[], options: LineBreakOption
     const e = mt?.expansion ? expandLine(content, width, mt) : 0;
     const packed = hpack(content, { width }, { badnessLimit: hbadness });
     if (shift) packed.box.shift = shift;
+    if (j < breaks.length - 1 && !(brk.t === "penalty" && brk.preBreak?.length)) {
+      for (let m = b; m < list.length && (isDiscardable(list[m]) || isMark(list[m])); m++) {
+        const it = list[m];
+        if (it.t === "glue" && it.space) packed.box.brokeAtSpace = true;
+      }
+    }
     lines.push(packed.box);
     const set = packed.box.glueSet;
     let fitness: number = DECENT;

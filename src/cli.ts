@@ -30,6 +30,10 @@ import {
   outline,
   preview,
   type PreviewOptions,
+  formatReport,
+  quality,
+  type QualityOptions,
+  qualityJsonSchema,
 } from "./index.js";
 import { runIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
@@ -48,12 +52,14 @@ Usage
   texwright repair <input> [-o file] [--budget 4000]
                                        apply every safe fix, render if clean, and list in a few lines
                                        what was fixed, what is left (with fixes to check) and where things landed
+  texwright report <input> [--json] [--strictness draft|standard|strict]
+                                       quality report: score, and what is wrong where on the drawn pages
   texwright outline <input> [--json]   headings, figures, tables, equations, citations, with line numbers
   texwright preview <input> [--page 1,3] [--dpi 100] [-o page.png]
                                        draw PDF pages as PNG images, to look at the result
   texwright watch <input> [-o file] [--debounce 30]
                                        render, then again on every change to it or a file it uses
-  texwright schema [document|diagnostics]
+  texwright schema [document|diagnostics|report]
   texwright guide [--short]            writing guide for people and AI agents (--short: one-page cheat sheet)
   texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, letter, memo, proposal, slides, brand
   texwright codes                      list diagnostic codes
@@ -84,6 +90,7 @@ Layout
       --paper <letter|a4|a5|legal|b5>      --landscape      --margin <1in | 1in,0.8in>
       --page-numbers <center|right|none>   --header <text>  --footer <text>
       --max-pages <n>        tighten margins, then the body size, until the PDF fits
+      --no-layout-repair     leave wide tables, long tokens and page breaks as they come
 
 Safety
       --allow-net            allow remote images (off by default)
@@ -210,6 +217,8 @@ async function main(argv: string[]): Promise<number> {
           margin: { type: "string" },
           "page-numbers": { type: "string" },
           "max-pages": { type: "string" },
+          "no-layout-repair": { type: "boolean" },
+          strictness: { type: "string" },
           debounce: { type: "string" },
           page: { type: "string" },
           dpi: { type: "string" },
@@ -265,8 +274,9 @@ async function main(argv: string[]): Promise<number> {
   switch (command) {
     case "schema": {
       const which = positionals[1] ?? "document";
-      if (which !== "document" && which !== "diagnostics") fail('schema takes "document" or "diagnostics"');
-      process.stdout.write(`${JSON.stringify(which === "document" ? documentJsonSchema() : diagnosticJsonSchema(), null, 2)}\n`);
+      const schema = { document: documentJsonSchema, diagnostics: diagnosticJsonSchema, report: qualityJsonSchema }[which];
+      if (!schema) fail('schema takes "document", "diagnostics" or "report"');
+      process.stdout.write(`${JSON.stringify(schema(), null, 2)}\n`);
       return 0;
     }
     case "guide":
@@ -373,9 +383,10 @@ async function main(argv: string[]): Promise<number> {
   const isPreview = command === "preview";
   const isWatch = command === "watch";
   const isRepair = command === "repair";
-  const input = isCheck || isOutline || isPreview || isWatch || isRepair ? positionals[1] : command;
+  const isReport = command === "report";
+  const sub = isCheck || isOutline || isPreview || isWatch || isRepair || isReport;
+  const input = sub ? positionals[1] : command;
   if (!input) fail("no input file given");
-  const sub = isCheck || isOutline || isPreview || isWatch || isRepair;
   if (positionals.length > (sub ? 2 : 1)) fail(`one input file at a time (got ${positionals.slice(sub ? 1 : 0).join(", ")}); use \\input in LaTeX to combine files`);
   if (values.fix && !isCheck) fail("--fix goes with check: texwright check <input> --fix");
 
@@ -431,6 +442,7 @@ async function main(argv: string[]): Promise<number> {
     header: values.header,
     footer: values.footer,
     maxPages: maxPages,
+    layoutRepair: values["no-layout-repair"] ? false : undefined,
     allowNet: values["allow-net"],
     allowPaths: values["allow-path"],
     unsafeHtml: values["unsafe-html"],
@@ -452,6 +464,23 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(values.json ? `${JSON.stringify(res.outline, null, 1)}\n` : `${formatOutline(res.outline)}\n`);
     return res.ok ? 0 : 1;
   }
+
+  // ---------------------------------------------------------------- report (src/quality)
+  if (isReport) {
+    const strictness = values.strictness ?? (values.strict ? "strict" : "standard");
+    if (!["draft", "standard", "strict"].includes(strictness)) fail("--strictness takes draft, standard or strict");
+    const qopts: QualityOptions = { ...opts, strictness: strictness as QualityOptions["strictness"] };
+    const res = timeoutMs ? await runIsolated({ op: "quality", options: qopts }, timeoutMs) : { diagnostics: [], quality: quality(qopts) };
+    if (!res.quality) {
+      emit({ ok: false, errors: 1, warnings: 0, diagnostics: res.diagnostics }, diagMode, false, false);
+      return 1;
+    }
+    const text = values.json || diagMode === "json" ? JSON.stringify(res.quality, null, 2) : formatReport(res.quality, input === "-" ? "document" : input);
+    if (values.output && values.output !== "-") writeFileSync(values.output, `${text}\n`);
+    else process.stdout.write(`${text}\n`);
+    return res.quality.pass ? 0 : 1;
+  }
+  // ---------------------------------------------------------------- end of report
 
   if (isPreview) {
     // "2", "2,3" or ranges such as "1-4,7" (at most 200 pages).
@@ -532,6 +561,10 @@ async function main(argv: string[]): Promise<number> {
       if (req.op === "fix") {
         const r = fixDocument(req.options);
         return { ok: r.ok, diagnostics: r.diagnostics, applied: r.applied, skipped: r.skipped };
+      }
+      if (req.op === "quality") {
+        const q = quality(req.options);
+        return { ok: q.pass, diagnostics: [], quality: q };
       }
       const r = await convert(req.options as ConvertOptions);
       return { ok: r.ok, diagnostics: r.diagnostics, output: r.output, stats: r.stats, ...(r.placement ? { placement: r.placement } : {}) };

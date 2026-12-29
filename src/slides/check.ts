@@ -9,6 +9,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
+import { place } from "../quality/findings.js";
 import type { Pos } from "../ast.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { inkWidth } from "../lint.js";
@@ -65,6 +66,8 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 class Checker {
   private readonly measurer: Measurer;
+  /** The box being looked at: where the next report stands. */
+  private focus: SlideBox | undefined;
 
   constructor(
     private readonly scene: DeckScene,
@@ -83,12 +86,16 @@ class Checker {
     const report = (code: string, message: string, pos: Pos | undefined, hint: string) => {
       const n = (count.get(code) ?? 0) + 1;
       count.set(code, n);
-      if (n <= PER_SLIDE) this.diagnostics.add(code as "SLD001", `${this.at(s)}: ${message}`, pos ?? s.pos, { hint });
+      if (n > PER_SLIDE) return;
+      const b = this.focus;
+      const box = b && Number.isFinite(b.x + b.y + b.w + b.h) ? ([b.x, b.y, b.w, b.h].map((v) => Math.round(v * 10) / 10) as [number, number, number, number]) : undefined;
+      place(this.diagnostics.add(code as "SLD001", `${this.at(s)}: ${message}`, pos ?? s.pos, { hint }), { slide: s.number, ...(b && box ? { box, element: b.role } : {}) });
     };
     const marks = new Map<SlideBox, Mark[]>();
     let lines = 0;
     let words = 0;
     for (const b of s.boxes) {
+      this.focus = b;
       if (!(Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.w) && Number.isFinite(b.h))) {
         report("SLD001", `${nameOf(b)} has no usable place`, b.pos, "Give the box finite x, y, w and h values in points");
         continue;
@@ -105,6 +112,7 @@ class Checker {
     }
     this.collisions(s, report);
     this.contrast(s, marks, report);
+    this.focus = undefined;
     if (lines > MANY_LINES || words > MANY_WORDS) {
       report("SLD006", `${lines} lines and ${words} words to read`, s.pos, `Aim for ${MANY_LINES} lines and ${MANY_WORDS} words at most: keep the point on the slide and move the detail to ::: notes`);
     }
@@ -243,6 +251,7 @@ class Checker {
         if (b.y >= a.y + a.h - COLLISION) break;
         const across = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
         const down = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        this.focus = b;
         if (across > COLLISION && down > COLLISION) report("SLD002", `${nameOf(a)} and ${nameOf(b)} overlap by ${pt(across)} by ${pt(down)}`, b.pos ?? a.pos, across < down ? `Move them ${pt(across)} apart sideways, or make one narrower` : `Move them ${pt(down)} apart, or make the upper one shorter`);
       }
     });
@@ -267,6 +276,7 @@ class Checker {
     s.boxes.forEach((b, k) => {
       const list: Mark[] = b.kind === "math" ? [{ x: b.x + b.w / 4, y: b.y, w: b.w / 2, h: b.h, color: b.color, size: b.size, bold: false, text: "the formula" }] : (marks.get(b) ?? []);
       const seen = new Set<string>();
+      this.focus = b;
       for (const m of list) {
         // The line's ends and middle: a box can stand half on a shape.
         for (const x of m.highlight || m.fill ? [m.x] : [m.x + 1, m.x + m.w / 2, m.x + m.w - 1]) {

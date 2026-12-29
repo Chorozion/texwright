@@ -14,6 +14,7 @@
 import { type Attr, type Block, type Inline, type Pos, plainText } from "../ast.js";
 import type { Brand } from "../brand.js";
 import { closestFix } from "../fixes.js";
+import { place as placeFinding } from "../quality/findings.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { WriteContext } from "../write/html.js";
 import { contrastOf, mix, readable } from "./color.js";
@@ -660,13 +661,13 @@ class Builder {
     const n = this.slides.length - start;
     if (n > 0) {
       const name = this.plain(s.title);
-      this.ctx.diagnostics.add("SLD004", `Slide ${start}${name ? ` "${short(name)}"` : ""} has more than fits; it continues on ${n} more slide${n === 1 ? "" : "s"} (${start + 1}${n > 1 ? ` to ${start + n}` : ""})`, s.pos, { hint: "Cut the text, or give each part its own heading so every slide has its own title" });
+      placeFinding(this.ctx.diagnostics.add("SLD004", `Slide ${start}${name ? ` "${short(name)}"` : ""} has more than fits; it continues on ${n} more slide${n === 1 ? "" : "s"} (${start + 1}${n > 1 ? ` to ${start + n}` : ""})`, s.pos, { hint: "Cut the text, or give each part its own heading so every slide has its own title" }), { slide: start });
     }
   }
 
   private shrunk(slide: SlideScene, scale: Scale, pos: Pos | undefined): void {
     const size = Math.max(this.flow.min, Math.round(this.brand.slides.bodySize * scale.text * 2) / 2);
-    this.ctx.diagnostics.add("SLD005", `Slide ${slide.number}${slide.title ? ` "${short(slide.title)}"` : ""}: text set at ${size} pt instead of ${this.brand.slides.bodySize} pt to fit`, pos, { hint: "Cut a line or two, or split the slide with another heading, to get the full size back" });
+    placeFinding(this.ctx.diagnostics.add("SLD005", `Slide ${slide.number}${slide.title ? ` "${short(slide.title)}"` : ""}: text set at ${size} pt instead of ${this.brand.slides.bodySize} pt to fit`, pos, { hint: "Cut a line or two, or split the slide with another heading, to get the full size back" }), { slide: slide.number });
   }
 
   /** A stack's boxes on the slide. A picture alone is centred; text alone takes the whole region. */

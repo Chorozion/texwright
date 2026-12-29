@@ -27,8 +27,8 @@ async function pageText(doc: PdfDoc, n: number): Promise<string> {
   return content.items.map((i) => ("str" in i ? i.str + (i.hasEOL ? "\n" : "") : "")).join("");
 }
 
-async function pdf(source: string) {
-  const res = await convert({ source, to: "pdf" });
+async function pdf(source: string, extra: object = {}) {
+  const res = await convert({ source, to: "pdf", ...extra });
   assert.ok(res.data instanceof Uint8Array, JSON.stringify(res.diagnostics));
   return { res, doc: await openPdf(res.data) };
 }
@@ -107,7 +107,7 @@ describe("pdf typesetting", () => {
   });
 
   test("an unbreakable word that sticks into the margin is LAY001 at its paragraph", async () => {
-    const { res } = await pdf(`Short paragraph.\n\nThen ${"x".repeat(160)} ends.\n`);
+    const { res } = await pdf(`Short paragraph.\n\nThen ${"x".repeat(160)} ends.\n`, { layoutRepair: false });
     const d = res.diagnostics.find((x) => x.code === "LAY001");
     assert.ok(d, JSON.stringify(res.diagnostics));
     assert.equal(d.severity, "warning");

@@ -18,6 +18,8 @@ Errors stop a clean build; warnings don't (unless `--strict`). A render with err
 
 `texwright watch doc.md -o doc.pdf` keeps one process warm and renders again whenever the document or any file it uses changes; an edit redoes only the layout it touched, so a save reaches the PDF in about a tenth of a second. `texwright repair doc.md` (or `repair_document`) is the loop above in one call: it applies safe fixes until none is left, renders when the document is clean, and returns a short report of what it fixed, what is left with each fix, and where things landed. Prefer it when you would otherwise call check, fix and render in turn.
 
+`texwright report doc.md` (or `quality_report`) lays out and draws the pages and answers with a score and every problem's page, box and line; add `--json` for the full report. Exit code 0 means it passes at `--strictness draft|standard|strict`. The layout repairs wide tables, long tokens and stranded headings by itself and says so as LAY007; `layout-repair: false` in the front matter turns that off.
+
 A render also reports what a reader would notice: LAY004 (a float placed more than two pages after its first reference), LAY005 (a widow or orphan, info), LAY006 (a table, image or display wider than the column), A11Y001 (an image with neither alt text nor caption), A11Y002 (text contrast below 4.5:1) and MD002 (a `$` that never closes). Justified text uses microtype's protrusion and expansion by default; `microtype: false` turns them off.
 
 ## Markdown

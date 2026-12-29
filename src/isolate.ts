@@ -18,7 +18,7 @@
 
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import type { Diagnostic, Fix } from "./diagnostics.js";
-import type { ConvertOptions, Placement, PreviewOptions, RenderedPage } from "./index.js";
+import type { ConvertOptions, Placement, PreviewOptions, QualityOptions, QualityReport, RenderedPage } from "./index.js";
 import type { Outline } from "./outline.js";
 
 export interface IsolatedResult {
@@ -36,11 +36,13 @@ export interface IsolatedResult {
   /** For op "preview". */
   pageCount?: number;
   pages?: RenderedPage[];
+  /** For op "quality". */
+  quality?: QualityReport;
 }
 
 export interface IsolatedRequest {
-  op: "convert" | "check" | "outline" | "fix" | "preview";
-  options: ConvertOptions | PreviewOptions;
+  op: "convert" | "check" | "outline" | "fix" | "preview" | "quality";
+  options: ConvertOptions | PreviewOptions | QualityOptions;
 }
 
 /** A request as posted to a worker, and its answer. */

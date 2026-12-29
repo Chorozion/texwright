@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `texwright report doc.md` (MCP `quality_report`, API `quality()`) lays the document out, draws its pages and checks everything at once: pass or fail at a chosen strictness, a 0 to 100 score with the points each problem cost, and every finding with its page, box in points, source line and whether it was repaired, has an edit, or needs a person. `texwright schema report` prints the JSON's schema.
+- Tables choose their column widths from what must not break (words, numbers, dates, math). A table still too wide breaks long addresses and identifiers at their separators, then gets less padding, then smaller type down to 7 pt with hyphenation, then a page turned sideways. Long tables, captioned or not, continue on the next page with their header; `\multirow` cells no longer run into the next group.
+- Layout repair, on by default (`layout-repair: false`, `--no-layout-repair`): long tokens and formulas are broken, headings never end a page, one or two lines on a last page are pulled back, a callout longer than a page goes on in a second box. Each repair is reported as LAY007.
+- LAY008 reports elements that overlap, and LAY001 and LAY006 give the page and measure. VIS001 to VIS005 come from the drawn pixels (ink in the margins, blank pages, text over text or pictures, missing characters, unreadable text), A11Y003 to A11Y009 from the tree and pages; both appear in the quality report only.
+- `texwright repair` looks at the drawn pages before and after, and tries a wider text area where the document sets none and something still sticks out.
+- PDFs are tagged: headings, paragraphs, lists, tables with header cells, figures with their descriptions, formulas with their source, links and notes, in reading order, with running heads and repeated table headers left out. `tagged: false` turns it off. Files grow by about a sixth. No PDF/UA claim is written.
+- Notes in tables were counted more than once when the table was measured, so note numbers skipped (1, 6, 7). Each note is counted once.
 - Keep the PDF verification dependency compatible with Node 20; all PDF readback tests still run on both supported CI runtimes.
 - Resolve the existing ancestors of new output paths before checking workspace containment. MCP document creation now works under directory aliases such as macOS temporary folders, while symlink escapes and dangling links remain blocked.
 - Use canonical paths in repair summaries so directory aliases do not turn local filenames into long relative paths.
