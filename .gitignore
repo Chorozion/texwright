@@ -23,3 +23,6 @@ bench/out/
 .codex/
 .agents/
 /nul
+
+# Python
+__pycache__/
