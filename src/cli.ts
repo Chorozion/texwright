@@ -327,10 +327,10 @@ async function main(argv: string[]): Promise<number> {
   const fromNorm = (from === "md" ? "markdown" : from === "tex" ? "latex" : from) as InputFormat | undefined;
 
   let to = values.to as OutputFormat | undefined;
-  if (to && !["pdf", "html", "json"].includes(to)) fail(`unknown output format "${to}"`);
+  if (to && !["pdf", "html", "json", "docx", "pptx"].includes(to)) fail(`unknown output format "${to}"`);
   if (!to && values.output && values.output !== "-") {
     const ext = extname(values.output).toLowerCase();
-    to = ext === ".html" || ext === ".htm" ? "html" : ext === ".json" ? "json" : "pdf";
+    to = ext === ".html" || ext === ".htm" ? "html" : ext === ".json" ? "json" : ext === ".docx" ? "docx" : ext === ".pptx" ? "pptx" : "pdf";
   }
   to ??= "pdf";
 

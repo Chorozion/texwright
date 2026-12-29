@@ -33,6 +33,10 @@ import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
 import { lintDocument } from "./lint.js";
 import { noteRead } from "./util/reads.js";
+import { type Brand, documentBrand } from "./brand.js";
+import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck } from "./slides/index.js";
+import { writeDocx } from "./ooxml/docx/index.js";
+import { writePptx } from "./ooxml/pptx/index.js";
 
 export type { Document, Block, Inline, Meta, Pos } from "./ast.js";
 export type { Diagnostic, Severity } from "./diagnostics.js";
@@ -44,7 +48,7 @@ export { documentJsonSchema, diagnosticJsonSchema } from "./schema.js";
 export { listThemes };
 
 export type InputFormat = "markdown" | "latex" | "json";
-export type OutputFormat = "pdf" | "html" | "json";
+export type OutputFormat = "pdf" | "html" | "json" | "docx" | "pptx";
 
 export interface ConvertOptions {
   /** Input file path. Use `source` instead to pass text. */
@@ -63,6 +67,10 @@ export interface ConvertOptions {
   /** Metadata overrides (applied over front matter / \title etc.). */
   meta?: Partial<Meta> & { titleText?: string; authorText?: string[]; dateText?: string };
   theme?: string;
+  /** A brand: the name of a bundled one, or a brand file (src/brand.ts). Wins over the document's `brand`. */
+  brand?: string;
+  /** Lay the document out as slides (PDF and previews). PowerPoint output always does. */
+  slides?: boolean;
   /** Paths of extra stylesheets. */
   css?: string[];
 
@@ -102,7 +110,7 @@ export interface Placement {
 export interface ConvertResult {
   ok: boolean;
   diagnostics: Diagnostic[];
-  /** PDF only: the page each heading, figure, table, numbered equation and theorem landed on. */
+  /** PDF and PowerPoint: the page or slide each heading, figure, table, numbered equation and theorem landed on. */
   placement?: Placement[];
   /** Path written, when `output` was given. */
   output?: string;
@@ -512,6 +520,20 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     const base = htmlOptions({ ...opts, theme: layout.theme }, p.baseDir, diagnostics);
     if (opts.to === "html") {
       data = writeHtml(wctx, base);
+    } else if (opts.to === "docx" || opts.to === "pptx" || wantsDeck(opts, doc)) {
+      try {
+        const images = { ...base.images, embed: false };
+        const brand = documentBrand(opts.brand, doc.meta, images, diagnostics, frontMatterLocator(diagnostics, p.ctx.file));
+        if (opts.to === "docx") data = writeDocx(wctx, { images, brand, layout });
+        else {
+          const scene = deck(wctx, images, brand);
+          data = opts.to === "pptx" ? writePptx(scene, wctx) : deckPdf(scene, wctx);
+          stats.pages = scene.slides.length;
+          placement = deckPlacements(doc, scene);
+        }
+      } catch (e) {
+        diagnostics.add(opts.to === "pdf" ? "PDF001" : "OFF001", `The ${opts.to === "docx" ? "Word file" : opts.to === "pptx" ? "PowerPoint file" : "PDF"} could not be written: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
+      }
     } else {
       try {
         const { input, pdfLayout } = pdfSetup(p, opts);
@@ -533,8 +555,27 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     data = undefined;
   }
   stats.ms = Date.now() - started;
-  const ok = !diagnostics.hasErrors(opts.strict) && (opts.to !== "pdf" || output !== undefined || data !== undefined);
+  const ok = !diagnostics.hasErrors(opts.strict) && (output !== undefined || data !== undefined);
   return { ok, diagnostics: diagnostics.sorted(), output, data, document: doc, stats, ...(placement ? { placement } : {}) };
+}
+
+/** Slides for PDF and previews: asked for by the caller, or by the document. */
+function wantsDeck(opts: { slides?: boolean }, doc: Document): boolean {
+  return opts.slides ?? isDeck(doc);
+}
+
+/** The document as laid-out slides, checked. */
+function deck(ctx: WriteContext, images: HtmlOptions["images"], brand: Brand): DeckScene {
+  const scene = buildDeck(ctx, { images, brand });
+  checkDeck(scene, ctx.diagnostics);
+  return scene;
+}
+
+/** placements(), with slides for pages. */
+function deckPlacements(doc: Document, scene: DeckScene): Placement[] {
+  const at = new Map<string, AnchorInfo>();
+  for (const s of scene.slides) for (const id of s.anchors) if (!at.has(id)) at.set(id, { page: s.number } as AnchorInfo);
+  return placements(doc, at);
 }
 
 /** The typesetter's input and page layout for a prepared document, fitted to max-pages when asked. */
@@ -610,6 +651,14 @@ export function preview(opts: PreviewOptions): PreviewResult {
   let pages: RenderedPage[] = [];
   let placement: Placement[] = [];
   try {
+    if (wantsDeck(opts, doc)) {
+      const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
+      const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: !!opts.allowNet, embed: false };
+      const scene = deck(wctx, images, documentBrand(opts.brand, doc.meta, images, diagnostics, frontMatterLocator(diagnostics, p.ctx.file)));
+      const r = deckPages(scene, wctx, { dpi: opts.dpi, pages: opts.pages });
+      for (const w of r.warnings) diagnostics.add("PREV001", w);
+      return { ok: !diagnostics.hasErrors(opts.strict) && r.pages.length > 0, diagnostics: diagnostics.sorted(), pageCount: scene.slides.length, pages: r.pages, placement: deckPlacements(doc, scene) };
+    }
     const { input, pdfLayout } = pdfSetup(p, opts);
     const r = renderPages(input, pdfLayout, { dpi: opts.dpi, pages: opts.pages });
     pageCount = r.pageCount;
@@ -625,7 +674,7 @@ export function preview(opts: PreviewOptions): PreviewResult {
 
 /** Default output path: the input name with the output extension. */
 export function defaultOutput(input: string | undefined, to: OutputFormat): string {
-  const ext = to === "pdf" ? ".pdf" : to === "html" ? ".html" : ".json";
+  const ext = `.${to}`;
   if (!input || input === "-") return `document${ext}`;
   const base = basename(input, extname(input));
   return resolve(dirname(input), base + ext);

@@ -111,6 +111,17 @@ export const CODES = {
   PDF001: { severity: "error", summary: "PDF could not be written" },
   PDF002: { severity: "warning", summary: "Page numbers did not settle after the maximum number of passes" },
   PDF003: { severity: "warning", summary: "Link or bookmark left out of the PDF" },
+  // brands, slides and Office files
+  BRAND001: { severity: "error", summary: "Brand file not found or unreadable; the default look is used" },
+  BRAND002: { severity: "warning", summary: "Brand file value that cannot be used; the default is kept" },
+  SLD001: { severity: "warning", summary: "Slide content does not fit its box, or runs off the slide" },
+  SLD002: { severity: "warning", summary: "Two boxes on a slide overlap" },
+  SLD003: { severity: "warning", summary: "Slide text smaller than the brand's readable minimum" },
+  SLD004: { severity: "info", summary: "Slide content continued on another slide because it did not fit" },
+  SLD005: { severity: "info", summary: "Slide text made smaller to fit, within the readable minimum" },
+  SLD006: { severity: "info", summary: "Slide that is hard to take in: too many lines or words" },
+  OFF001: { severity: "error", summary: "Office file (Word, PowerPoint) could not be written" },
+  OFF002: { severity: "warning", summary: "Something Word or PowerPoint cannot show as written; the nearest equivalent is used" },
   // limits
   TIME001: { severity: "error", summary: "Processing took longer than the time limit and was stopped" },
   PATH001: { severity: "error", summary: "Path outside the allowed workspace" },
