@@ -39,7 +39,7 @@ import { packageRoot } from "./write/assets.js";
 const VERSION: string = JSON.parse(readFileSync(join(packageRoot(), "package.json"), "utf8")).version;
 
 const HELP = `texwright ${VERSION}
-Markdown and LaTeX to PDF and HTML, with real math, cross-references and citations. No TeX install.
+Markdown and LaTeX to PDF, HTML, Word and PowerPoint, with real math, cross-references and citations. No TeX install.
 
 Usage
   texwright <input> [options]          convert (PDF next to the input by default)
@@ -55,7 +55,7 @@ Usage
                                        render, then again on every change to it or a file it uses
   texwright schema [document|diagnostics]
   texwright guide [--short]            writing guide for people and AI agents (--short: one-page cheat sheet)
-  texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, letter, memo, proposal
+  texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, letter, memo, proposal, slides, brand
   texwright codes                      list diagnostic codes
   texwright themes                     list themes
   texwright doctor                     show the fonts the PDF engine found
