@@ -95,7 +95,7 @@ function chartBlock(b: Extract<Block, { t: "CodeBlock" }>, diagnostics: Diagnost
   const attrs = b.attr?.attrs ?? {};
   const r = renderChart(b.text, { ...options, attrs, ...(b.attr?.classes ? { classes: b.attr.classes } : {}) });
   const body = b.text.split("\n");
-  const source = b.pos?.file ? diagnostics.sourceLines(b.pos.file) : undefined;
+  const source = diagnostics.sourceLines(b.pos?.file ?? "");
   for (const e of r.errors) {
     // In a list or a quote the block's lines are indented, so columns shift by what was taken off.
     const line = b.pos ? b.pos.line + 1 + e.line : 0;
@@ -110,13 +110,16 @@ function chartBlock(b: Extract<Block, { t: "CodeBlock" }>, diagnostics: Diagnost
   becomeFigure(b, r.svg, r.alt, { ...(caption ? { caption } : {}), ...(label ? { label } : {}), ...(width ? { width } : {}), ...(r.spec ? { chart: r.spec } : {}) });
 }
 
-/** `palette` is the brand's chart colors; Mermaid diagrams keep their own. */
-export function renderDocumentDiagrams(doc: Document, diagnostics: Diagnostics, file?: string, palette?: readonly string[]): void {
+/** `palette` gives the brand's chart colors, asked for at the first chart; Mermaid diagrams keep their own. */
+export function renderDocumentDiagrams(doc: Document, diagnostics: Diagnostics, file?: string, palette?: () => readonly string[] | undefined): void {
   const extra = doc.meta.extra ?? {};
   const theme = [extra["diagram-theme"], extra["mermaid-theme"], extra.diagramTheme].find((v): v is string => typeof v === "string");
   walkBlocks(doc.blocks, (b) => {
     if (b.t !== "CodeBlock") return;
-    if (isChart(b)) return chartBlock(b, diagnostics, { ...(palette ? { palette } : {}), ...(theme ? { theme } : {}) }, file);
+    if (isChart(b)) {
+      const colors = palette?.();
+      return chartBlock(b, diagnostics, { ...(colors ? { palette: colors } : {}), ...(theme ? { theme } : {}) }, file);
+    }
     if (!isDiagram(b)) return misnamedFence(b, diagnostics);
     const r = renderDiagram(b.text, { theme });
     const pos = b.pos;

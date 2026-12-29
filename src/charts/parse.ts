@@ -918,8 +918,8 @@ export function parseChart(body: string, attrs: Record<string, string> = {}, cla
   const r = new ChartReader();
   const table = tableStart(lines);
   const node = readNodes(table < 0 ? lines : lines.slice(0, table), r.errors as unknown as DiagramError[]);
-  // What the reader could not make out was left out of the chart.
-  for (const e of r.errors) e.severe = true;
+  // What the reader could not make out was left out of the chart; what it could mend was not.
+  for (const e of r.errors) e.severe = !e.fix;
   if (isMap(node)) {
     if (table >= 0) node.entries = node.entries.filter((e) => !(/^(data|csv|table|values|rows)$/i.test(e.key) && isScalar(e.value) && (!e.value.text.trim() || e.value.block)));
     r.options(node);

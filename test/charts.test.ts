@@ -8,6 +8,9 @@
  */
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { type Block, type Inline, walkBlocks } from "../src/ast.js";
 import { DEFAULT_BRAND } from "../src/brand.js";
@@ -381,7 +384,7 @@ describe("charts in documents", () => {
     const ctx = { ...memoryContext(), diagnostics, file: "a.md" };
     diagnostics.registerSource("a.md", md);
     const doc = parseMarkdown(md, ctx);
-    renderDocumentDiagrams(doc, diagnostics, "a.md", palette);
+    renderDocumentDiagrams(doc, diagnostics, "a.md", () => palette);
     const found: { image: Extract<Inline, { t: "Image" }>; figure: Extract<Block, { t: "Figure" }> }[] = [];
     walkBlocks(doc.blocks, (b) => {
       if (b.t === "Figure" && b.content[0]?.t === "Plain" && b.content[0].content[0]?.t === "Image") found.push({ image: b.content[0].content[0], figure: b });
@@ -410,6 +413,23 @@ describe("charts in documents", () => {
   it("takes the brand's colors", () => {
     const svg = Buffer.from(images(`${F}chart\ndata: [1, 2]\n${F}\n`, ["#123456"]).found[0].image.src.split(",")[1], "base64").toString("utf8");
     assert.ok(svg.includes("#123456"));
+  });
+
+  it("takes them from the brand file a document names, for every output", async () => {
+    const md = `---\ntitle: T\n---\n\n${F}chart\ndata: [1, 2]\n${F}\n`;
+    const dir = mkdtempSync(join(tmpdir(), "tw-chart-"));
+    try {
+      writeFileSync(join(dir, "brand.yaml"), 'name: Test\ncolors:\n  chart: ["#0a5c36", "#e0a100"]\n');
+      const html = async (source: string) => convert({ source, baseDir: dir, from: "markdown", to: "html" });
+      const branded = await html(md.replace("title: T", "title: T\nbrand: brand.yaml"));
+      assert.deepEqual(branded.diagnostics, []);
+      assert.ok(String(branded.data).includes("#0a5c36"));
+      assert.ok(String((await html(md)).data).includes(DEFAULT_BRAND.colors.chart[0]));
+      const wrong = await html(md.replace("title: T", "title: T\nbrand: missing.yaml"));
+      assert.equal(wrong.diagnostics.filter((d) => d.code.startsWith("BRAND")).length, 1, "a bad brand is reported once");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("knows a misspelt fence from another language", () => {

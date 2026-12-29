@@ -67,8 +67,8 @@ interface CategoryLabels {
   size: number;
 }
 
-/** How to write categories along the bottom, `step` px apart: on one line, wrapped, thinned, or turned. */
-function planCategories(cats: string[], step: number, ordered: boolean): CategoryLabels {
+/** How to write categories along the bottom, `step` px apart and at most `limit` wide: on one line, wrapped, thinned, or turned. */
+function planCategories(cats: string[], step: number, ordered: boolean, limit = 260): CategoryLabels {
   const count = cats.length;
   const oneLine = (i: number) => wide(fitText(cats[i].replace(/\s+/g, " "), 260));
   let widest = 0;
@@ -84,10 +84,10 @@ function planCategories(cats: string[], step: number, ordered: boolean): Categor
     }
     return { mode: "flat", every, labels, height, size: TEXT };
   };
-  if (widest + 8 <= step) return flat(1, 260, 1);
+  if (widest + 8 <= step && widest <= limit) return flat(1, limit, 1);
   // Wrapped, when no word is wider than its place.
   if (step >= 40 && count <= 24) {
-    const wrapped = flat(1, step - 8, 99);
+    const wrapped = flat(1, Math.min(limit, step - 8), 99);
     const whole = [...wrapped.labels].every(([i, l]) => l.lines.length <= 3 && !(l.lines.some((x) => x.some((p) => p.text.endsWith("…"))) && !cats[i].endsWith("…")));
     if (whole) return wrapped;
   }
@@ -268,7 +268,9 @@ export function drawUpright(spec: ChartSpec, look: Look): Drawn {
     return { step, at: (i: number) => (points ? (count > 1 ? inset + i * step : len / 2) : (i + 0.5) * step) };
   };
   let plotW = W - px0 - right;
-  let plan = planCategories(cats, place(plotW).step, ordered);
+  // Names under the first and last point hang over the ends, so they are kept narrow.
+  const limit = points ? W * 0.36 : 260;
+  let plan = planCategories(cats, place(plotW).step, ordered, limit);
   // The outer labels may reach past the plot: make room, then plan again.
   for (let pass = 0; pass < 2; pass++) {
     const pos = place(plotW);
@@ -286,7 +288,7 @@ export function drawUpright(spec: ChartSpec, look: Look): Drawn {
     if (W - left - rightNow === plotW) break;
     px0 = left;
     plotW = W - left - rightNow;
-    plan = planCategories(cats, place(plotW).step, ordered);
+    plan = planCategories(cats, place(plotW).step, ordered, limit);
   }
   const { step, at } = place(plotW);
 
@@ -315,9 +317,11 @@ export function drawUpright(spec: ChartSpec, look: Look): Drawn {
   axis.ticks.forEach((t, i) => taken.add(px0 - 8 - wide(ticks[i]), y(t) - 7, wide(ticks[i]) + 2, 14));
   const values: string[] = [];
   /** A value beside its mark, when nothing is there yet. */
-  const label = (s: string, x: number, cy: number, fill = ink.text, clear?: (x: number, y: number, w: number, h: number) => boolean, plate = false): boolean => {
+  const edge = endLabels ? px0 + plotW + nameAt - 2 : W - 1;
+  const label = (s: string, wantX: number, cy: number, fill = ink.text, clear?: (x: number, y: number, w: number, h: number) => boolean, plate = false): boolean => {
     const w = wide(s, 11) + 4;
-    if (x - w / 2 < 0 || x + w / 2 > W || !taken.free(x - w / 2, cy - 6, w, 12) || (clear && !clear(x - w / 2 + 2, cy - 5, w - 4, 10))) return false;
+    const x = Math.min(wantX, edge - w / 2);
+    if (x - w / 2 < 0 || wantX > edge || !taken.free(x - w / 2, cy - 6, w, 12) || (clear && !clear(x - w / 2 + 2, cy - 5, w - 4, 10))) return false;
     taken.add(x - w / 2, cy - 6, w, 12);
     if (plate) values.push(`<rect x="${n(x - w / 2)}" y="${n(cy - 6)}" width="${n(w)}" height="12" rx="2" fill="${ink.paper}" fill-opacity="0.88"/>`);
     values.push(text(s, x, cy, fill, "middle", 11));
@@ -412,7 +416,7 @@ export function drawUpright(spec: ChartSpec, look: Look): Drawn {
   if (axis.lo <= 0 && axis.hi >= 0) out.push(`<path d="M${n(px0)} ${n(y(base))}H${n(px0 + plotW)}" stroke="${ink.axis}" stroke-width="1"/>`);
 
   // ---- lines
-  const dots = count <= 26 && lines.length <= 6;
+  const dots = (count <= 26 && lines.length <= 6) || (count <= 12 && lines.length <= 8);
   const weight = count > 300 ? 1.3 : 2.25;
   for (const i of lines) {
     const pts = spans[i].map((s, k): [number, number] | null => (s ? [px0 + at(k), y(s.to)] : null));
@@ -461,6 +465,9 @@ export function drawUpright(spec: ChartSpec, look: Look): Drawn {
         const clear = (...b: [number, number, number, number]) => runs.every((t, q) => pointed[q] === i || t.free(...b));
         const [near, other] = valley ? [cy + 12, cy - 12] : [cy - 12, cy + 12];
         const plate = columns.length > 0;
+        // On a steep stretch, the side the line has just left is clear of it.
+        const lean = (p.s.to - l) * (r - p.s.to) >= 0 && Math.abs(y(r) - y(l)) > step * 0.4 ? Math.sign(r - l) * (wide(str, 11) / 2 - 1) : 0;
+        if (lean && (label(str, x - lean, cy - 11, ink.text, clear, plate) || label(str, x + lean, cy + 11, ink.text, clear, plate))) continue;
         // The extremes are worth a crossed line; the others are not.
         if (label(str, x, near, ink.text, clear, plate) || label(str, x, other, ink.text, clear, plate)) continue;
         if ((p === hi || p === lo) && !label(str, x, near, ink.text, undefined, true)) label(str, x, other, ink.text, undefined, true);

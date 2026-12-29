@@ -36,9 +36,11 @@ export function drawRound(spec: ChartSpec, look: Look): Drawn {
     const cy = top + r + MARGIN;
     return { body: `${head.svg}<circle cx="${n(W / 2)}" cy="${n(cy)}" r="${r}" fill="none" stroke="${ink.axis}" stroke-width="1"/>${text("All values are zero", W / 2, cy, ink.muted, "middle")}`, width: W, height: h };
   }
-  if (slices.length > LISTED) {
+  // A drawing of a set height lists as many as it has rows for.
+  const listed = look.height ? Math.max(AROUND, Math.min(LISTED, Math.floor((look.height - top - 2 * MARGIN) / (LINE + 4)))) : LISTED;
+  if (slices.length > listed) {
     // Slivers past the list's length cannot be told apart; together they still add up.
-    const order = [...slices].sort((a, b) => b.v - a.v).slice(0, LISTED - 1);
+    const order = [...slices].sort((a, b) => b.v - a.v).slice(0, listed - 1);
     const keep = new Set(order);
     const rest = slices.filter((s) => !keep.has(s));
     const part = rest.reduce((s, x) => s + x.part, 0);
@@ -142,11 +144,14 @@ export function drawRound(spec: ChartSpec, look: Look): Drawn {
 
   // A list: a box in the slice's color, the name, the share at the right.
   const rowH = LINE + 4;
-  const below = spec.legend === "bottom" && slices.length <= AROUND;
   const details = slices.map(detail);
   const dw = Math.max(...details.map((d) => textWidth(d, TEXT)));
+  const widest = Math.max(...slices.map((s) => textWidth(s.name, TEXT)));
   const r = Math.max(36, Math.min(look.height ? (look.height - top - 2 * MARGIN) / 2 : 110, W * 0.24));
-  const nameMax = Math.max(40, W - (below ? 0 : 2 * r + 34) - dw - 50);
+  // In a narrow picture the names would be cut to nothing beside the pie; below it they have the full width.
+  const beside = W - 2 * r - 34 - dw - 36 - 2 * MARGIN;
+  const below = !look.height && ((spec.legend === "bottom" && slices.length <= AROUND) || beside < Math.min(100, widest));
+  const nameMax = Math.max(40, below ? W - dw - 50 : beside);
   const names = slices.map((s) => fitText(s.name.replace(/\s+/g, " "), nameMax));
   const nw = Math.max(...names.map((s) => textWidth(s, TEXT)));
   const listW = 18 + nw + (dw ? 18 + dw : 0);
