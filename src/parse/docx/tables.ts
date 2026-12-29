@@ -222,7 +222,18 @@ const allBold = (cells: Cell[]): boolean => {
 /** Header cells are bold anyway; so is what texwright colors in further header rows. */
 function unbold(content: Inline[], colored: boolean): Inline[] {
   const only = content[0];
-  if (content.length !== 1 || !only) return content;
+  if (!only) return content;
+  if (content.length > 1) {
+    // Bold in pieces: what stands between them is a formula, which is never bold, or a space.
+    if (!content.every((i) => i.t === "Strong" || i.t === "Math" || i.t === "Note" || i.t === "LineBreak" || (i.t === "Text" && !i.text.trim()))) return content;
+    const out: Inline[] = [];
+    for (const i of content.flatMap((x) => (x.t === "Strong" ? x.content : [x]))) {
+      const last = out[out.length - 1];
+      if (i.t === "Text" && last?.t === "Text") out[out.length - 1] = { t: "Text", text: last.text + i.text };
+      else out.push(i);
+    }
+    return out;
+  }
   if (only.t === "Strong") return unbold(only.content, colored);
   if (colored && only.t === "Span" && only.attr.classes?.[0] === "color") return unbold(only.content, colored);
   return content;

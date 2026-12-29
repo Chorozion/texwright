@@ -331,7 +331,9 @@ export function texTable(b: TableBlock, o: TexOptions = {}): string {
     return w ? `p{${Math.round(w * 10000) / 10000}\\textwidth}` : LETTER(b.align[k]);
   }).join("");
   const cell = { ...o, flat: true };
-  const rows = (set: TableCell[][]): string[] => {
+  // A header row is bold by itself in Markdown's tables, and not in LaTeX's.
+  const headed = (c: TableCell): Inline[] => (!c.content.length || (c.content.length === 1 && c.content[0]!.t === "Strong") ? c.content : [{ t: "Strong", content: c.content }]);
+  const rows = (set: TableCell[][], bold = false): string[] => {
     // Columns still under a cell of a row above: LaTeX wants an empty cell there.
     const under = new Array<number>(cols).fill(0);
     return set.map((row) => {
@@ -348,7 +350,7 @@ export function texTable(b: TableBlock, o: TexOptions = {}): string {
         skipCovered();
         if (col >= cols) break;
         const span = Math.min(c.colspan ?? 1, cols - col);
-        let text = texInlines(c.content, cell).trim();
+        let text = texInlines(bold ? headed(c) : c.content, cell).trim();
         if (c.rowspan && c.rowspan > 1) {
           if (span > 1) o.lost?.("table cells merged both across and down (kept merged across only)");
           else {
@@ -372,7 +374,7 @@ export function texTable(b: TableBlock, o: TexOptions = {}): string {
   const long = !!b.foot?.length;
   if (long && (caption || label)) lines.push(`${caption}${label} \\\\`);
   lines.push("\\toprule");
-  if (b.head.length) lines.push(...rows(b.head), long ? "\\endhead" : "\\midrule");
+  if (b.head.length) lines.push(...rows(b.head, !b.plainHead), long ? "\\endhead" : "\\midrule");
   if (long) lines.push(...rows(b.foot!), "\\endlastfoot");
   // \specialrule separates rows without making those above it a header, as \midrule would.
   const rules = new Set(b.rules ?? []);

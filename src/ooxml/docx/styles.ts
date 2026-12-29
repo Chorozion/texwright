@@ -187,7 +187,7 @@ export interface Fonts {
   mono: string;
 }
 
-interface StyleDef {
+export interface StyleDef {
   type?: "paragraph" | "character" | "table";
   id: string;
   name: string;
@@ -209,7 +209,7 @@ interface StyleDef {
 export class Styles {
   readonly look: Look;
   readonly ink: Inks;
-  private readonly defs: StyleDef[] = [];
+  readonly defs: StyleDef[] = [];
   private readonly ids = new Set<string>();
   /** Asked-for kinds and languages to their style ids. */
   private readonly made = new Map<string, string>();
@@ -398,7 +398,8 @@ export class Styles {
     this.add({ type: "table", id: "LayoutGrid", name: "Layout Grid", based: "TableNormal", priority: 98, table: '<w:tblPr><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr>' });
   }
 
-  private style(d: StyleDef): string {
+  /** One `<w:style>`. */
+  style(d: StyleDef): string {
     const type = d.type ?? "paragraph";
     const attrs = { "w:type": type, "w:default": /^(Normal|DefaultParagraphFont|TableNormal)$/.test(d.id) || undefined, "w:customStyle": d.builtin ? undefined : true, "w:styleId": d.id };
     const val = (name: string, v: string | number | undefined) => (v === undefined ? "" : el(`w:${name}`, { "w:val": v }));

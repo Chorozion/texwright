@@ -92,6 +92,7 @@ Document
 Layout
       --theme <article|modern|compact>     --css <file> (repeatable)
       --brand <name|file>    company colors, fonts, logo and page setup (brands/<name>.yaml)
+      --template <file.docx> (Word output) keep that file's styles, page setup, headers and footers
       --slides               lay the document out as slides (PowerPoint output always does)
       --paper <letter|a4|a5|legal|b5>      --landscape      --margin <1in | 1in,0.8in>
       --page-numbers <center|right|none>   --header <text>  --footer <text>
@@ -240,6 +241,7 @@ async function main(argv: string[]): Promise<number> {
           "citation-style": { type: "string" },
           theme: { type: "string" },
           brand: { type: "string" },
+          template: { type: "string" },
           slides: { type: "boolean" },
           css: { type: "string", multiple: true },
           paper: { type: "string" },
@@ -473,6 +475,7 @@ async function main(argv: string[]): Promise<number> {
   const pageNumbers = values["page-numbers"];
   const maxPages = values["max-pages"] === undefined ? undefined : Number(values["max-pages"]);
   if (maxPages !== undefined && !(Number.isInteger(maxPages) && maxPages >= 1)) fail("--max-pages takes a whole number of pages");
+  if (values.template !== undefined && (to !== "docx" || isOutline || isReport || isPreview)) fail("--template is for Word output (-o name.docx or -t docx)");
   if (pageNumbers && !["center", "right", "none"].includes(pageNumbers)) fail("--page-numbers takes center, right or none");
 
   const opts: ConvertOptions = {
@@ -483,6 +486,7 @@ async function main(argv: string[]): Promise<number> {
     brand: values.brand,
     // --brand is the person's own word: a file is found from where they are, and may lie outside the document's folder.
     brandPaths: values.brand ? [process.cwd(), dirname(resolve(values.brand))] : undefined,
+    template: values.template,
     slides: values.slides,
     css: values.css,
     paper: paper as ConvertOptions["paper"],

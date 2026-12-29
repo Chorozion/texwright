@@ -49,16 +49,20 @@ export class ListNumbering {
   appendix = 0;
 
   /** `step` is the indent of one list level, in twentieths of a point. */
-  constructor(private readonly step: number) {}
+  constructor(
+    private readonly step: number,
+    /** In a file that has lists of its own: the first numbers free there. Its styles are not tied to ours then. */
+    private readonly after?: { num: number; abstract: number },
+  ) {}
 
   private abstract(levels: Level[], multi = "hybridMultilevel"): number {
-    const id = this.abstracts.length;
+    const id = this.abstracts.length + (this.after?.abstract ?? 0);
     // The nsid tells Word which definitions are the same list; it only has to differ between them.
     const nsid = (0x1a2b0000 + id * 0x101).toString(16).toUpperCase().padStart(8, "0");
     const xml = levels.map(
       (o, k) =>
         `<w:lvl w:ilvl="${k}"><w:start w:val="1"/>${el("w:numFmt", { "w:val": o.fmt })}` +
-        `${o.style ? el("w:pStyle", { "w:val": o.style }) : ""}${o.suffix ? el("w:suff", { "w:val": o.suffix }) : ""}` +
+        `${o.style && !this.after ? el("w:pStyle", { "w:val": o.style }) : ""}${o.suffix ? el("w:suff", { "w:val": o.suffix }) : ""}` +
         `${el("w:lvlText", { "w:val": o.text })}<w:lvlJc w:val="left"/>${pPr({ left: o.left, hanging: o.hanging })}${o.run ?? ""}</w:lvl>`,
     );
     this.abstracts.push(`<w:abstractNum w:abstractNumId="${id}"><w:nsid w:val="${nsid}"/><w:multiLevelType w:val="${multi}"/>${xml.join("")}</w:abstractNum>`);
@@ -66,7 +70,7 @@ export class ListNumbering {
   }
 
   private instance(abstract: number, override = ""): number {
-    const id = this.instances.length + 1;
+    const id = this.instances.length + (this.after?.num ?? 1);
     this.instances.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="${abstract}"/>${override}</w:num>`);
     return id;
   }
@@ -121,6 +125,14 @@ export class ListNumbering {
 
   /** The children of `<w:numbering>`: all definitions before all instances. */
   xml(): string {
-    return this.abstracts.join("") + this.instances.join("");
+    return this.definitions + this.uses;
+  }
+
+  get definitions(): string {
+    return this.abstracts.join("");
+  }
+
+  get uses(): string {
+    return this.instances.join("");
   }
 }

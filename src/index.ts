@@ -16,7 +16,7 @@ import { type Diagnostic, Diagnostics, type Fix, offsetToPos } from "./diagnosti
 import { applyFixes, closestFix } from "./fixes.js";
 import { type Outline, buildOutline } from "./outline.js";
 import { type ParseContext, fileContext, memoryContext } from "./parse/context.js";
-import { parseDocx } from "./parse/docx/index.js";
+import { type DocxShell, parseDocx, readShell } from "./parse/docx/index.js";
 import { parseJsonDocument } from "./parse/json.js";
 import { parseLatex } from "./parse/latex.js";
 import { parseMarkdown } from "./parse/markdown.js";
@@ -50,6 +50,7 @@ import { type TextEncodingName, TextFileError, encodeText, noteEncoding, readInc
 import { type Brand, DEFAULT_BRAND, documentBrand, listBrands } from "./brand.js";
 import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck, withoutNotes } from "./slides/index.js";
 import { writeDocx } from "./ooxml/docx/index.js";
+import { ZipError } from "./ooxml/unzip.js";
 import { writePptx } from "./ooxml/pptx/index.js";
 
 export type { Document, Block, Inline, Meta, Pos } from "./ast.js";
@@ -63,7 +64,7 @@ export { type Outline, type OutlineItem, formatOutline } from "./outline.js";
 export { documentJsonSchema, diagnosticJsonSchema, qualityJsonSchema } from "./schema.js";
 export { listBrands, listThemes };
 export type { Brand } from "./brand.js";
-export { type DocxShell, readShell } from "./parse/docx/index.js";
+export { type DocxShell, readShell };
 export { writeMarkdown } from "./write/markdown.js";
 export type { MediaFile } from "./write/pictures.js";
 
@@ -93,6 +94,11 @@ export interface ConvertOptions {
   brand?: string;
   /** Folders brand files may also be read from, besides the document's own. */
   brandPaths?: string[];
+  /**
+   * For Word output: another Word file, by path or content, whose styles, theme, page setup, headers and
+   * footers the new one takes. A document that was read from it gets its looks back this way.
+   */
+  template?: string | Uint8Array;
   /** Lay the document out as slides (PDF and previews). PowerPoint output always does. */
   slides?: boolean;
   /** Paths of extra stylesheets. */
@@ -744,7 +750,11 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     } else if (opts.to === "docx" || opts.to === "pptx" || wantsDeck(opts, doc)) {
       try {
         const images = { ...base.images, embed: false };
-        if (opts.to === "docx") data = writeDocx({ ...wctx, doc: withoutNotes(doc) }, { images, brand, layout });
+        if (opts.to === "docx") {
+          const template = templateOf(opts, doc, p.ctx);
+          // Without the looks that were asked for the file would only be wrong.
+          if (template || opts.template === undefined) data = writeDocx({ ...wctx, doc: withoutNotes(doc) }, { images, brand, layout, template });
+        }
         else {
           const scene = deck(wctx, images, brand);
           data = opts.to === "pptx" ? writePptx(scene, wctx) : deckPdf(scene, wctx);
@@ -789,6 +799,34 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   stats.ms = Date.now() - started;
   const ok = !diagnostics.hasErrors(opts.strict) && (output !== undefined || data !== undefined);
   return { ok, diagnostics: diagnostics.sorted(), output, data, document: doc, stats, ...(placement ? { placement } : {}), ...(media.length ? { media } : {}) };
+}
+
+/** The Word file to write into, read; undefined, and reported, when it can't be. */
+function templateOf(opts: ConvertOptions, doc: Document, ctx: ParseContext): DocxShell | undefined {
+  const { diagnostics } = ctx;
+  const { template } = opts;
+  if (template === undefined) return undefined;
+  const file = typeof template === "string" ? template : undefined;
+  if (file && opts.output && sameFile(opts.output, file)) {
+    diagnostics.add("IO001", "The output would replace the template; give another name with -o", { file });
+    return undefined;
+  }
+  const bytes = typeof template === "string" ? readWordFile(template, diagnostics) : template;
+  if (!bytes) return undefined;
+  try {
+    const shell = readShell(bytes);
+    // Its page is the page. Front matter that came from it says the same; what was changed since is not followed, and that is said.
+    const theirs = parseDocx(bytes, { diagnostics: new Diagnostics() }).meta.extra ?? {};
+    const ours = doc.meta.extra ?? {};
+    const locate = frontMatterLocator(diagnostics, ctx.file);
+    const changed = ["papersize", "landscape", "margin", "header", "footer", "fontsize", "page-numbers"].filter((k) => ours[k] !== undefined && ours[k] !== false && String(ours[k]) !== String(theirs[k] ?? ""));
+    if (changed.length) diagnostics.add("OFF002", `The template decides the page, its header and its footer, so ${changed.join(", ")} in the front matter ${changed.length > 1 ? "are" : "is"} not used`, locate(changed[0]!), { hint: "Change it in the template, or write without --template" });
+    return shell;
+  } catch (e) {
+    if (!(e instanceof ZipError || e instanceof RangeError)) throw e;
+    diagnostics.add("DOCX001", `The template can't be read: ${e instanceof ZipError ? e.message : "it nests too deeply or holds too much"}`, file ? { file } : undefined, { hint: "Give a Word file (.docx or .dotx) without a password" });
+    return undefined;
+  }
 }
 
 const sameFile = (a: string, b: string): boolean => {

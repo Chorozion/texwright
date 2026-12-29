@@ -51,8 +51,18 @@ const MAX_COLUMNS = 63;
 const isText = (b: Block | undefined): b is Of<"Para"> | Of<"Plain"> => b?.t === "Para" || b?.t === "Plain";
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** What a template's own styles do, where the writer has to know. */
+export interface Fitting {
+  /** Whether the heading style of a level numbers itself. */
+  numbered(level: number): boolean;
+  /** Whether the table style makes the header row bold. */
+  boldHead: boolean;
+}
+
 /** Headings of the document proper, and the ones Word lists in its contents. */
-export function headingTop(ctx: WriteContext): number {
+export function headingTop(ctx: WriteContext, template?: Fitting): number {
+  // A template's styles are taken by the level the text says: its own text came from there.
+  if (template) return 1;
   let top = 6;
   for (const b of ctx.doc.blocks) if (b.t === "Heading") top = Math.min(top, b.level);
   return top;
@@ -63,8 +73,8 @@ export function headingTop(ctx: WriteContext): number {
  * numbering when it does, and the first numbered level either way. Any difference (a skipped level, a list edited by hand)
  * turns native numbers off for the whole document, so that no number is wrong.
  */
-export function planHeadings(ctx: WriteContext, headingSizes: number[]): { plan?: HeadingPlan; appendix: boolean } {
-  const top = headingTop(ctx);
+export function planHeadings(ctx: WriteContext, headingSizes: number[], template?: Fitting): { plan?: HeadingPlan; appendix: boolean } {
+  const top = headingTop(ctx, template);
   const level = (b: Of<"Heading">) => Math.max(1, Math.min(6, b.level - top + 1));
   const numbered: Of<"Heading">[] = [];
   walkBlocks(ctx.doc.blocks, (b) => {
@@ -116,11 +126,12 @@ export class DocxWriter extends InlineWriter {
     private readonly lists: ListNumbering,
     private readonly native: boolean,
     private readonly page: { width: number; height: number },
+    private readonly template?: Fitting,
   ) {
     super(ctx, images, styles);
     this.size = styles.look.size;
     this.step = tw(this.size * 1.9);
-    this.top = headingTop(ctx);
+    this.top = headingTop(ctx, template);
     if (native) {
       let first = 6;
       walkBlocks(ctx.doc.blocks, (b) => {
@@ -228,6 +239,8 @@ export class DocxWriter extends InlineWriter {
 
   private styleLeft(style: string | undefined): [number, number] {
     const s = this.size;
+    // Its indents are the template's own there; what stands under a list item or a term has to line up with it.
+    if (this.template && (style === "ListContinue" || style === "Definition")) return [-1, 0];
     switch (style) {
       case "Quote":
         return [tw(s * 1.6), tw(s * 1.6)];
@@ -367,10 +380,10 @@ export class DocxWriter extends InlineWriter {
       const appendix = this.inAppendix(b);
       // The style numbers it; an appendix, or a style based on it, says so itself.
       if (appendix) num = [this.lists.appendix, at];
-      else if (!listed) num = [this.lists.heading, at];
+      else if (this.template ? !this.template.numbered(n) : !listed) num = [this.lists.heading, at];
     } else {
       if (b.number) content = this.run(`${b.number} `, { ...f, style: "SectionNumber" });
-      if (this.native && n >= this.sectionLevel) num = [0, at];
+      if (this.template ? this.template.numbered(n) : this.native && n >= this.sectionLevel) num = [0, at];
     }
     if (n === this.sectionLevel && listed) this.section = { count: this.section.count + 1, number: this.native ? b.number : undefined };
     const id = b.id ?? "";
@@ -435,7 +448,7 @@ export class DocxWriter extends InlineWriter {
     let out = "";
     if (append || !(at > 0 && blocks[at - 1]!.t === "Heading")) {
       const title = meta.extra?.["reference-section-title"];
-      out += this.para(this.run(typeof title === "string" ? title : "References", this.fmt(env, { bold: true, baseBold: true })), { style: "Heading1Unlisted", ...(this.native ? { num: [0, 0] as [number, number], left: 0, firstLine: 0 } : {}) }, env);
+      out += this.para(this.run(typeof title === "string" ? title : "References", this.fmt(env, { bold: true, baseBold: true })), { style: "Heading1Unlisted", ...((this.template ? this.template.numbered(1) : this.native) ? { num: [0, 0] as [number, number], left: 0, firstLine: 0 } : {}) }, env);
     }
     // Labels longer than the style's indent ("[Doe20]") widen it for all entries.
     const label = Math.max(0, ...items.map((it) => (it.label ? textWidth(it.label, this.size * 0.95) + this.size * 0.6 : 0)));
@@ -651,7 +664,7 @@ export class DocxWriter extends InlineWriter {
           (more && headed ? shdEl(ink.primary) : "") +
           (p.down ? '<w:vAlign w:val="center"/>' : "");
         const a = align(p);
-        const text: Partial<Fmt> = head && headed ? { bold: true, baseBold: !more, ...(more ? { color: `#${ink.onPrimary.hex}` } : {}) } : {};
+        const text: Partial<Fmt> = head && headed ? { bold: true, baseBold: !more && this.template?.boldHead !== false, ...(more ? { color: `#${ink.onPrimary.hex}` } : {}) } : {};
         const content = this.text(p.cell?.content ?? [], cellEnv(p), { style: "TableText", props: { ...(a && a !== "left" ? { align: a } : {}), ...(head ? { keepNext: true } : {}) }, f: text });
         return `<w:tc><w:tcPr>${props}</w:tcPr>${content}</w:tc>`;
       };

@@ -41,8 +41,8 @@ interface Caption {
   content: Inline[];
 }
 
-const FIGURE = /^(figures?|fig|abbildung|abb|bild|figura|afbeelding|figur|illustration|chart|diagram|diagramm|graph|graphic|image|photo|picture|scheme|plate|exhibit|kuva|рисунок|рис|图|圖|図|그림)$/i;
-const TABLE = /^(tables?|tab|tabelle|tableau|tabla|tabella|tabela|tabel|tabell|taulukko|таблица|табл|表|표)$/i;
+export const FIGURE = /^(figures?|fig|abbildung|abb|bild|figura|afbeelding|figur|illustration|chart|diagram|diagramm|graph|graphic|image|photo|picture|scheme|plate|exhibit|kuva|рисунок|рис|图|圖|図|그림)$/i;
+export const TABLE = /^(tables?|tab|tabelle|tableau|tabla|tabella|tabela|tabel|tabell|taulukko|таблица|табл|表|표)$/i;
 const LISTING = /^(listing|code|quelltext|snippet)$/i;
 const TYPED = /^\s*(?:supplementary\s+)?(\p{L}+)\.?\s*\u00a0?\s*((?:[A-Z]?\d+(?:[.-]\d+)*)|[IVX]+)\s*(?:[:.)|\u2013\u2014-]\s*|\s+|$)/u;
 

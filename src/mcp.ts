@@ -161,6 +161,7 @@ const RENDER_PROPERTIES: Record<string, JsonSchema> = {
   to: TO,
   output_path: { type: "string", description: "Where to write the result, inside the workspace; default next to `path`, or a fresh temporary folder for `source`" },
   theme: { type: "string", enum: ["article", "modern", "compact"] },
+  template: { type: "string", description: "For Word output: a .docx or .dotx in the workspace whose styles, page setup, headers and footers the result keeps. Give the original when writing an edited document back" },
   toc: { type: "boolean" },
   number_sections: { type: "boolean" },
   title: { type: "string" },
@@ -186,6 +187,7 @@ interface RenderArgs extends InputArgs {
   to?: OutputFormat;
   output_path?: string;
   theme?: "article" | "modern" | "compact";
+  template?: string;
   toc?: boolean;
   number_sections?: boolean;
   title?: string;
@@ -295,6 +297,10 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
           if (args.number_sections !== undefined) opts.meta.numberSections = args.number_sections;
           if (args.title) opts.meta.titleText = args.title;
           opts.theme = args.theme;
+          if (args.template) {
+            if (to !== "docx") throw new ArgumentError("`template` is for Word output: give it with to: \"docx\"");
+            opts.template = inRoot(args.template, "template");
+          }
           opts.paper = args.paper;
           if (args.max_pages) opts.maxPages = args.max_pages;
           opts.output = args.output_path
