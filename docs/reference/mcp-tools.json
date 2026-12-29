@@ -1,10 +1,10 @@
 {
-  "version": "0.3.4",
+  "version": "0.6.0",
   "tools": [
     {
       "name": "render_document",
       "title": "Render a document",
-      "description": "Convert Markdown, LaTeX or a texwright JSON document to PDF, HTML or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
+      "description": "Convert Markdown, LaTeX, a Word file (.docx) or a texwright JSON document to PDF, HTML, Word (docx), PowerPoint (pptx), Markdown (md) or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -14,16 +14,17 @@
           },
           "path": {
             "type": "string",
-            "description": "Path of a .md, .tex or .json file inside the workspace. Give this or `source`."
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
           },
           "format": {
             "type": "string",
             "enum": [
               "markdown",
               "latex",
-              "json"
+              "json",
+              "docx"
             ],
-            "description": "Input format; inferred from the path extension, default markdown"
+            "description": "Input format (docx only with `path`); inferred from the path extension, default markdown"
           },
           "base_dir": {
             "type": "string",
@@ -50,6 +51,14 @@
               "author-year"
             ]
           },
+          "brand": {
+            "type": "string",
+            "description": "Company look for every output: the name of a brand file (acme for acme.yaml or brands/acme.yaml), its path, or a bundled brand (slate, forest)"
+          },
+          "slides": {
+            "type": "boolean",
+            "description": "Lay the document out as slides (pptx always does); ## headings start slides, ::: notes holds speaker notes"
+          },
           "strict": {
             "type": "boolean",
             "description": "Treat warnings as errors"
@@ -63,9 +72,13 @@
             "enum": [
               "pdf",
               "html",
-              "json"
+              "docx",
+              "pptx",
+              "json",
+              "md"
             ],
-            "default": "pdf"
+            "default": "pdf",
+            "description": "docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it"
           },
           "output_path": {
             "type": "string",
@@ -78,6 +91,10 @@
               "modern",
               "compact"
             ]
+          },
+          "template": {
+            "type": "string",
+            "description": "For Word output: a .docx or .dotx in the workspace whose styles, page setup, headers and footers the result keeps. Give the original when writing an edited document back"
           },
           "toc": {
             "type": "boolean"
@@ -125,16 +142,17 @@
           },
           "path": {
             "type": "string",
-            "description": "Path of a .md, .tex or .json file inside the workspace. Give this or `source`."
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
           },
           "format": {
             "type": "string",
             "enum": [
               "markdown",
               "latex",
-              "json"
+              "json",
+              "docx"
             ],
-            "description": "Input format; inferred from the path extension, default markdown"
+            "description": "Input format (docx only with `path`); inferred from the path extension, default markdown"
           },
           "base_dir": {
             "type": "string",
@@ -160,6 +178,14 @@
               "numeric",
               "author-year"
             ]
+          },
+          "brand": {
+            "type": "string",
+            "description": "Company look for every output: the name of a brand file (acme for acme.yaml or brands/acme.yaml), its path, or a bundled brand (slate, forest)"
+          },
+          "slides": {
+            "type": "boolean",
+            "description": "Lay the document out as slides (pptx always does); ## headings start slides, ::: notes holds speaker notes"
           },
           "strict": {
             "type": "boolean",
@@ -203,16 +229,17 @@
           },
           "path": {
             "type": "string",
-            "description": "Path of a .md, .tex or .json file inside the workspace. Give this or `source`."
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
           },
           "format": {
             "type": "string",
             "enum": [
               "markdown",
               "latex",
-              "json"
+              "json",
+              "docx"
             ],
-            "description": "Input format; inferred from the path extension, default markdown"
+            "description": "Input format (docx only with `path`); inferred from the path extension, default markdown"
           },
           "base_dir": {
             "type": "string",
@@ -239,6 +266,14 @@
               "author-year"
             ]
           },
+          "brand": {
+            "type": "string",
+            "description": "Company look for every output: the name of a brand file (acme for acme.yaml or brands/acme.yaml), its path, or a bundled brand (slate, forest)"
+          },
+          "slides": {
+            "type": "boolean",
+            "description": "Lay the document out as slides (pptx always does); ## headings start slides, ::: notes holds speaker notes"
+          },
           "strict": {
             "type": "boolean",
             "description": "Treat warnings as errors"
@@ -263,7 +298,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Path of a .md, .tex or .json file inside the workspace. Give this or `source`."
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
           },
           "bibliography": {
             "type": "array",
@@ -297,7 +332,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Path of a .md, .tex or .json file inside the workspace. Give this or `source`."
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
           },
           "bibliography": {
             "type": "array",
@@ -311,9 +346,13 @@
             "enum": [
               "pdf",
               "html",
-              "json"
+              "docx",
+              "pptx",
+              "json",
+              "md"
             ],
-            "default": "pdf"
+            "default": "pdf",
+            "description": "docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it"
           },
           "output_path": {
             "type": "string",
@@ -341,9 +380,9 @@
       }
     },
     {
-      "name": "outline_document",
-      "title": "Outline a document",
-      "description": "What is where in a document, without reading all of it: headings, figures, tables, equations, theorems and listings in order, with numbers, labels, source lines and how often each is referenced, plus cited keys and a word count. Use it to navigate long documents and to find unreferenced figures or tables.",
+      "name": "quality_report",
+      "title": "Quality report",
+      "description": "Lay the document out, draw its pages and check everything at once: structure, references, math, layout (overflow, overlaps, blank pages), typography, tables, images and accessibility. Returns a pass or fail at the chosen strictness, a 0 to 100 score with the points each problem cost, and per finding its code, page, box in points, source line, and whether the layout already repaired it, an edit fixes it (`fix`), or it needs a look. Use it before handing a document over. With `compact` (default true) the report is short text lines; `compact: false` gives the JSON described by `texwright schema report`. Writes nothing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -353,16 +392,17 @@
           },
           "path": {
             "type": "string",
-            "description": "Path of a .md, .tex or .json file inside the workspace. Give this or `source`."
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
           },
           "format": {
             "type": "string",
             "enum": [
               "markdown",
               "latex",
-              "json"
+              "json",
+              "docx"
             ],
-            "description": "Input format; inferred from the path extension, default markdown"
+            "description": "Input format (docx only with `path`); inferred from the path extension, default markdown"
           },
           "base_dir": {
             "type": "string",
@@ -388,6 +428,92 @@
               "numeric",
               "author-year"
             ]
+          },
+          "brand": {
+            "type": "string",
+            "description": "Company look for every output: the name of a brand file (acme for acme.yaml or brands/acme.yaml), its path, or a bundled brand (slate, forest)"
+          },
+          "slides": {
+            "type": "boolean",
+            "description": "Lay the document out as slides (pptx always does); ## headings start slides, ::: notes holds speaker notes"
+          },
+          "strictness": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "standard",
+              "strict"
+            ],
+            "description": "draft: no errors. standard (default): no errors, at least 80 points and nothing cut off by the edge of the page. strict: no errors and no warnings"
+          },
+          "compact": {
+            "type": "boolean",
+            "description": "Short text lines instead of JSON (default true)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "outline_document",
+      "title": "Outline a document",
+      "description": "What is where in a document, without reading all of it: headings, figures, tables, equations, theorems and listings in order, with numbers, labels, source lines and how often each is referenced, plus cited keys and a word count. Use it to navigate long documents and to find unreferenced figures or tables.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Document text. Give this or `path`."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path of a .md, .tex, .json or .docx file inside the workspace. Give this or `source`."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "latex",
+              "json",
+              "docx"
+            ],
+            "description": "Input format (docx only with `path`); inferred from the path extension, default markdown"
+          },
+          "base_dir": {
+            "type": "string",
+            "description": "Folder inside the workspace that images, \\input files and bibliographies resolve against when using `source`"
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "In-memory files for `source` input, e.g. {\"refs.bib\": \"@article{...}\"}"
+          },
+          "bibliography": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Bibliography files (.bib or CSL-JSON), relative to the document"
+          },
+          "citation_style": {
+            "type": "string",
+            "enum": [
+              "numeric",
+              "author-year"
+            ]
+          },
+          "brand": {
+            "type": "string",
+            "description": "Company look for every output: the name of a brand file (acme for acme.yaml or brands/acme.yaml), its path, or a bundled brand (slate, forest)"
+          },
+          "slides": {
+            "type": "boolean",
+            "description": "Lay the document out as slides (pptx always does); ## headings start slides, ::: notes holds speaker notes"
           },
           "strict": {
             "type": "boolean",
@@ -424,13 +550,17 @@
     {
       "name": "get_guide",
       "title": "Writing guide",
-      "description": "How to write documents for texwright: Markdown and LaTeX syntax, math, references, citations, figures, tables, layout keys, diagnostics and the fix-and-retry workflow. Pass short: true for a one-page cheat sheet.",
+      "description": "How to write documents for texwright: Markdown and LaTeX syntax, math, references, citations, figures, tables, layout keys, diagnostics and the fix-and-retry workflow. Pass short: true for a one-page cheat sheet, or code: 'REF001' for what one diagnostic code means, its usual cause and an example of the repair.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "short": {
             "type": "boolean",
             "description": "The one-page cheat sheet instead of the full guide"
+          },
+          "code": {
+            "type": "string",
+            "description": "Explain this diagnostic code instead"
           }
         }
       },
@@ -440,9 +570,37 @@
       }
     },
     {
+      "name": "import_brand",
+      "title": "Make a brand from an Office template",
+      "description": "Turn a company's PowerPoint or Word template (.pptx, .potx, .docx, .dotx) into a brand file: colors, typefaces, sizes, footer and logo. Writes the brand (and the logo beside it) in the workspace and returns it with notes on what to check. Then use it with `brand` in a document's front matter or as a render argument.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "description": "The template, inside the workspace"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where to write the brand, e.g. brands/acme.yaml; existing files are not overwritten"
+          }
+        },
+        "required": [
+          "template",
+          "path"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "new_document",
       "title": "Start from a template",
-      "description": "A complete, valid starter document to fill in. Kinds: paper (Research paper: abstract, numbered sections, equations, theorem and proof, results table, citations); report (Report: summary first, findings with a table, footnote, callout, recommendations, contents); homework (Problem set solutions: unnumbered problems, derivations, an induction proof, matrices); notes (Lecture notes: definitions, lemmas, theorems with proofs, examples, exercises); cv (One-page résumé (max-pages: 1, compact theme)); letter (Formal letter on one page: addresses, subject line, body, closing); memo (Decision memo: header table, decision needed, options table, next steps); proposal (Project proposal: problem, solution, timeline and budget tables, measures, risks). With `path`, writes it (and any files it uses, such as refs.bib) into the workspace; existing files are not overwritten.",
+      "description": "A complete, valid starter document to fill in. Kinds: paper (Research paper: abstract, numbered sections, equations, theorem and proof, results table, citations); report (Report: summary first, findings with a table, footnote, callout, recommendations, contents); homework (Problem set solutions: unnumbered problems, derivations, an induction proof, matrices); notes (Lecture notes: definitions, lemmas, theorems with proofs, examples, exercises); cv (One-page résumé (max-pages: 1, compact theme)); letter (Formal letter on one page: addresses, subject line, body, closing); memo (Decision memo: header table, decision needed, options table, next steps); proposal (Project proposal: problem, solution, timeline and budget tables, measures, risks); slides (Slide deck (PDF or PowerPoint): title, agenda, sections, table, chart, comparison, quote, next steps, speaker notes); brand (Brand file: a company's colors, fonts, logo, page setup and slide sizes, for every output). With `path`, writes it (and any files it uses, such as refs.bib) into the workspace; existing files are not overwritten.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -456,7 +614,9 @@
               "cv",
               "letter",
               "memo",
-              "proposal"
+              "proposal",
+              "slides",
+              "brand"
             ]
           },
           "path": {

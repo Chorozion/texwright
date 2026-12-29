@@ -13,7 +13,7 @@ import { availableParallelism } from "node:os";
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const TIMED = ["performance", "markdown", "robustness"];
+const TIMED = ["performance", "markdown", "robustness", "svg", "slides", "tikz3d"];
 
 const args = process.argv.slice(2);
 const at = args.indexOf("--dist");

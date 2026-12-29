@@ -403,6 +403,8 @@ export interface Page {
   floatPage: boolean;
   /** A landscape page for a float that asked for one; its text area is `sideways` of the options. */
   sideways?: boolean;
+  /** A page break in the document ends it. */
+  ended?: boolean;
 }
 
 export interface PageBuildResult {
@@ -530,6 +532,7 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
     footnotes: number;
     floatPage: boolean;
     sideways?: boolean;
+    ended?: boolean;
   }
   const divided: Splitter[] = [];
   const built: Built[] = [];
@@ -883,6 +886,12 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
     if ((fired || overfullAtEnd) && page.best) {
       const best = page.best;
       finish(best);
+      // sx: only a break the document asked for; the ones put in here to divide a box or move a heading are `eject`.
+      const at = items[best.index];
+      if (at?.t === "penalty" && at.penalty <= EJECT_PENALTY && at !== eject) for (let k = built.length - 1; k >= 0; k--) if (built[k].text) {
+        built[k].ended = true;
+        break;
+      }
       // A break always lies after the page's first box, so this moves forward; the guard is belt and braces.
       i = best.index > start ? best.index : start + 1;
     } else {
@@ -944,6 +953,7 @@ export function buildPages(input: readonly VNode[], o: PageBuilderOptions): Page
       marks,
       floatPage: b.floatPage,
       ...(b.sideways ? { sideways: true } : {}),
+      ...(b.ended ? { ended: true } : {}),
     });
   });
   return { pages, anchors, overfull, warnings, divided };

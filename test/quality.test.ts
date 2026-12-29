@@ -151,10 +151,32 @@ describe("layout repair", () => {
       assert.ok(on.stats.pages! <= off.stats.pages!);
       if (on.stats.pages! < off.stats.pages!) {
         pulled++;
-        assert.ok(on.diagnostics.some((d) => d.code === "LAY007" && /^Last page held/.test(d.message)));
+        assert.ok(on.diagnostics.some((d) => d.code === "LAY007" && /^A page held one/.test(d.message)));
       }
     }
     assert.ok(pulled >= 1 && pulled <= 6, String(pulled));
+  });
+  test("a line or two left over before a page break are pulled back too", async () => {
+    let pulled = 0;
+    for (let n = 28; n < 44; n++) {
+      const src = `${FM}${Array.from({ length: n }, () => WORDS + WORDS).join("\n\n")}\n\n\\newpage\n\nThe next part.\n`;
+      const on = await pdf(src);
+      const off = await pdf(src, { layoutRepair: false });
+      if (on.stats.pages! < off.stats.pages!) {
+        pulled++;
+        assert.ok(on.diagnostics.some((d) => d.code === "LAY007" && /^A page held one/.test(d.message)));
+        const seen = (layoutRepair: boolean) => quality({ source: src, layoutRepair }).findings.some((f) => f.code === "VIS002" && f.severity === "warning");
+        assert.equal(seen(true), false);
+        assert.equal(seen(false), true);
+      }
+    }
+    assert.ok(pulled >= 1 && pulled <= 6, String(pulled));
+    // A page someone meant to be short is theirs.
+    const own = `${FM}One.\n\n\\newpage\n\nTwo.\n\n\\newpage\n\nThree.\n`;
+    const r = await pdf(own);
+    assert.equal(r.stats.pages, 3);
+    assert.ok(!r.diagnostics.some((d) => d.code === "LAY007"));
+    assert.deepEqual(quality({ source: own }).findings.filter((f) => f.code === "VIS002").map((f) => f.severity), ["info"]);
   });
   test("a callout longer than a page goes on in a second box", async () => {
     const src = `${FM}::: note\n${Array.from({ length: 16 }, () => WORDS.repeat(4)).join("\n\n")}\n:::\n`;

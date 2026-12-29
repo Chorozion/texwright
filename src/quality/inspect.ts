@@ -27,6 +27,8 @@ export interface PageGeometry {
   margins: { top: number; left: number; right: number; bottom: number };
   /** How far the running head reaches up from the text, when a logo makes it taller than a line. */
   head?: number;
+  /** The page before ran on into this one; no page break stands between them. */
+  leftover?: boolean;
 }
 
 export interface PlacedElement {

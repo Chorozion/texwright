@@ -70,6 +70,10 @@
             "type": "string"
           }
         },
+        "pageTitle": {
+          "type": "string",
+          "description": "Title for file properties, tabs and screen readers, without printing it"
+        },
         "lang": {
           "type": "string",
           "description": "Language tag, e.g. \"en-GB\""
@@ -114,6 +118,13 @@
             1
           ],
           "description": "Section depth prefixed to equation and figure numbers: 0 gives 3, 1 gives 2.3"
+        },
+        "numberWithinFor": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Counters numberWithin applies to: equation, figure, table; all when absent"
         },
         "extra": {
           "type": "object",

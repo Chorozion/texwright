@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
-__version__ = "0.3.4"
+__version__ = "0.6.0"
 __all__ = ["Texwright", "TexwrightError", "Diagnostic", "Fix", "Result", "Page"]
 
 FileContent = Union[str, bytes, "os.PathLike[str]"]
@@ -199,7 +199,7 @@ class Texwright:
     # ---------------------------------------------------------------- documents
 
     def render(self, source: str, to: str = "pdf", *, files: Optional[Mapping[str, FileContent]] = None, **options: Any) -> Result:
-        """Convert to pdf, html, docx, pptx or json. Options as in the REST API: format, brand,
+        """Convert to pdf, html, docx, pptx, md or json. Options as in the REST API: format, brand,
         slides, theme, paper, margin, max_pages, toc, number_sections, title, bibliography,
         citation_style, strict."""
         return self._document("render", source, files, {"to": to, **options})

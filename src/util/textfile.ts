@@ -42,7 +42,7 @@ const C1 = "\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u20
 const has = (b: Uint8Array, at: number, bytes: readonly number[]): boolean => bytes.every((x, k) => b[at + k] === x);
 const ascii = (s: string): number[] => Array.from(s, (c) => c.charCodeAt(0));
 
-const CONVERT = "Give texwright Markdown (.md), LaTeX (.tex) or its JSON document tree (.json)";
+const CONVERT = "Give texwright Markdown (.md), LaTeX (.tex) its JSON document tree (.json) or a Word file (.docx)";
 
 /** What a binary file is, by its first bytes. */
 function binaryKind(b: Uint8Array, name: string): string | undefined {

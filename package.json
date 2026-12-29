@@ -1,7 +1,7 @@
 {
   "name": "texwright",
-  "version": "0.3.4",
-  "description": "Markdown and LaTeX to PDF and HTML with its own TeX-style typesetting engine: Knuth-Plass line breaking, TeX math layout, footnotes, floats and exact page references. No TeX, no browser, no runtime dependencies. Built for AI agents: structured diagnostics, JSON in and out, and an MCP server.",
+  "version": "0.6.0",
+  "description": "Markdown, LaTeX and Word files to PDF, Word, PowerPoint and HTML with its own TeX-style typesetting engine: Knuth-Plass line breaking, TeX math layout, footnotes, floats and exact page references. No TeX, no browser, no runtime dependencies. Built for AI agents: structured diagnostics, JSON in and out, and an MCP server.",
   "type": "module",
   "license": "MIT",
   "author": "Thomas Garren (SOPHIA XT LLC)",

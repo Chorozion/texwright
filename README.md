@@ -1,6 +1,6 @@
 # texwright
 
-**Markdown and LaTeX to PDF, Word, PowerPoint and HTML for AI agents.** A TypeScript document engine with TeX-style mathematics, citations, cross-references, diagrams, footnotes and slides, a report on what is wrong with the finished pages, and a Model Context Protocol (MCP) server. It also accepts a structured JSON document tree.
+**Markdown, LaTeX and Word files to PDF, Word, PowerPoint and HTML for AI agents.** A TypeScript document engine with TeX-style mathematics, citations, cross-references, diagrams, footnotes and slides, a report on what is wrong with the finished pages, and a Model Context Protocol (MCP) server. It also accepts a structured JSON document tree.
 
 No TeX installation. No browser. No runtime npm dependencies. Requires **Node.js 20+**.
 
@@ -137,6 +137,7 @@ LaTeX works too: `\documentclass{article}` documents with sections, figures, tab
 - **PDF**: set in Latin Modern (LaTeX's own Computer Modern, with ligatures and kerning) and hyphenated with TeX's patterns. Letter, A4, A5, Legal or B5, portrait or landscape, with page numbers, an optional running head, bookmarks, links and searchable text. Fonts are subset, so a typical paper is a hundred-odd KB. SVG figures are drawn as vectors, with gradients, transparency, masks, blend modes, text on paths and HTML labels, much as a browser draws them; a filter's blur or shadow becomes an image under the shape. PNG and JPEG images are embedded. The PDF is tagged for screen readers: headings, lists, tables with header cells, descriptions of figures and formulas, in reading order. Set `SOURCE_DATE_EPOCH` and the same input gives the same bytes.
 - **HTML**: one self-contained file with fonts and images embedded, math as MathML, and no scripts.
 - **Word**: `texwright paper.md -o paper.docx`. Headings are Word's own styles, equations are Word equations, tables and charts can be edited, and numbers, references and the table of contents are fields that Word updates.
+- **Editing a Word file**: `texwright report.docx -t md -o report.md` turns it into Markdown with its pictures beside it, and `texwright report.md -o new.docx --template report.docx` writes it back with the original's styles, headers, footers and page setup. Comments, text box positions and macros do not survive, and tracked changes are read as accepted; each of these is reported. Formatting put on single paragraphs by hand is lost without a word, so keep the original.
 - **PowerPoint**: `texwright talk.md -o talk.pptx`. Text, tables and charts can be edited, each layout has its slide master and placeholders, and speaker notes go with their slides.
 - **JSON**: the document tree after numbering, for tooling.
 

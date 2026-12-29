@@ -623,7 +623,7 @@ export class Assembler implements InlineHost {
       task.push(marker.checked);
       if (marker.checked !== null) anyTask = true;
     }
-    const list: Extract<Block, { t: "List" }> = { t: "List", ordered: b.ordered, tight, items };
+    const list: Extract<Block, { t: "List" }> = { t: "List", ordered: b.ordered, tight, items, ...(b.ordered && b.bullet === ")" ? { delim: ")" as const } : {}) };
     if (b.ordered) list.start = b.start;
     if (anyTask) list.task = task;
     list.pos = pos;

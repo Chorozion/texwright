@@ -90,8 +90,8 @@ An npm owner must authenticate on the publishing machine. Do not put tokens in t
 
 ~~~sh
 npm login
-npm publish .mybuild/release/texwright-0.3.4.tgz --access public
-npm view texwright@0.3.4 version dist.integrity mcpName
+npm publish .mybuild/release/texwright-0.6.0.tgz --access public
+npm view texwright@0.6.0 version dist.integrity mcpName
 ~~~
 
 The desired npm name is texwright; availability is only confirmed when publication succeeds. If the owner chooses a scoped package instead, update package.json, package-lock.json, server.json, and the installation examples before rebuilding. npm may require browser or two-factor confirmation.
@@ -103,6 +103,6 @@ mcp-publisher login github
 mcp-publisher publish server.json
 ~~~
 
-Authenticate as Chorozion for the io.github.Chorozion/texwright namespace. Verify the result through the [MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Chorozion%2Ftexwright). After both publications succeed, update the pending status in this file, README.md, and llms.txt. Only then advertise npx texwright@0.3.4 mcp as an npm installation.
+Authenticate as Chorozion for the io.github.Chorozion/texwright namespace. Verify the result through the [MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Chorozion%2Ftexwright). After both publications succeed, update the pending status in this file, README.md, and llms.txt. Only then advertise npx texwright@0.6.0 mcp as an npm installation.
 
 For later npm releases, [trusted publishing](https://docs.npmjs.com/trusted-publishers/) can use GitHub Actions OIDC after the package owner configures the trusted publisher. Do not assume that repository access alone grants npm publishing rights.

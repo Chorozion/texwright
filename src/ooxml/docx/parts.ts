@@ -46,6 +46,14 @@ export class Rels {
     return id;
   }
 
+  /** A relationship to a part of another file that comes along: its whole type, and the part's name from the package's root. */
+  addPart(type: string, part: string): string {
+    const id = `rId${this.ids.size + 1}`;
+    this.ids.set(`part|${id}`, id);
+    this.xml.push(el("Relationship", { Id: id, Type: type, Target: `/${part}` }));
+    return id;
+  }
+
   toXml(): string | undefined {
     return this.xml.length ? `${XML_HEAD}<Relationships xmlns="${PKG}/relationships">${this.xml.join("")}</Relationships>` : undefined;
   }
@@ -56,13 +64,15 @@ export class Media {
   readonly charts: ChartParts[] = [];
   readonly files: { name: string; bytes: Uint8Array; ext: string }[] = [];
   private readonly byHash = new Map<string, string>();
+  /** What picture names begin with; another word when a template's pictures have this one. */
+  prefix = "image";
 
   /** The target of the relationship, relative to the word folder. */
   add(bytes: Uint8Array, ext: string): string {
     const key = `${ext}:${createHash("sha256").update(bytes).digest("hex")}`;
     let name = this.byHash.get(key);
     if (!name) {
-      name = `media/image${this.files.length + 1}.${ext}`;
+      name = `media/${this.prefix}${this.files.length + 1}.${ext}`;
       this.byHash.set(key, name);
       this.files.push({ name, bytes, ext });
     }
@@ -125,7 +135,13 @@ export interface Part {
   rels?: Rels;
 }
 
-export function packageDocx(parts: Part[], media: Media, props: Properties): Uint8Array {
+/** Parts of a template, by their names from the package's root, with the types of extensions they need. */
+export interface OtherParts {
+  parts: { name: string; contentType: string; bytes: Uint8Array }[];
+  defaults: Record<string, string>;
+}
+
+export function packageDocx(parts: Part[], media: Media, props: Properties, others: OtherParts = { parts: [], defaults: {} }): Uint8Array {
   const zip = new ZipWriter();
   const mime = (t: string) => (t.includes("/") ? t : `${WML}.${t}+xml`);
   const chart = (k: number) => `charts/chart${k + 1}.xml`;
@@ -134,7 +150,9 @@ export function packageDocx(parts: Part[], media: Media, props: Properties): Uin
   const types =
     `${XML_HEAD}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
     exts.map((e) => el("Default", { Extension: e, ContentType: IMAGE_MIME[e]! })).join("") +
+    Object.entries(others.defaults).filter(([e]) => !/^(rels|xml)$/.test(e) && !exts.includes(e) && others.parts.some((p) => p.name.toLowerCase().endsWith(`.${e}`))).map(([e, t]) => el("Default", { Extension: e, ContentType: t })).join("") +
     parts.map((p) => el("Override", { PartName: `/word/${p.name}`, ContentType: mime(p.type) })).join("") +
+    others.parts.filter((p) => /\.xml$/i.test(p.name)).map((p) => el("Override", { PartName: `/${p.name}`, ContentType: p.contentType })).join("") +
     media.charts.map((c, k) => el("Override", { PartName: `/word/${chart(k)}`, ContentType: c.chartType }) + el("Override", { PartName: `/word/${workbook(k)}`, ContentType: c.workbookType })).join("") +
     '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>';
   zip.add("[Content_Types].xml", types);
@@ -153,6 +171,7 @@ export function packageDocx(parts: Part[], media: Media, props: Properties): Uin
     zip.add(`word/charts/_rels/chart${k + 1}.xml.rels`, chartRels(`../${workbook(k)}`));
     zip.add(`word/${workbook(k)}`, c.workbook);
   });
+  for (const p of others.parts) zip.add(p.name, p.bytes);
   zip.add("docProps/core.xml", core(props));
   zip.add("docProps/app.xml", APP);
   return zip.finish();

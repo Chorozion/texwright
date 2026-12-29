@@ -37,6 +37,8 @@ const HEAD_BAND = 42;
 const FOOT_BAND = 42;
 /** A page inside the document with less of its height used than this is nearly empty. */
 const NEARLY_EMPTY = 0.12;
+/** With less than this it holds a line or two. Left over from the page before, nobody planned them: a warning, not a note. */
+const A_LINE_OR_TWO = 0.05;
 /** Findings of one kind kept per page. */
 const PER_PAGE = 4;
 /** An overlap this many points across and pixels in all is letters on letters, not a slash through a symbol. */
@@ -487,7 +489,7 @@ function judge(px: Uint8Array, notes: Notes, page: number, count: number, g: Pag
   if (count > 1) {
     if (filled === 0) add("VIS002", `Page ${page} is blank`, "Remove the extra page break", undefined, { filled: 0 });
     // sx: a first page may be a title page, and a last page ends where the text ends.
-    else if (page > 1 && page < count && filled < NEARLY_EMPTY) add("VIS002", `Page ${page} is nearly empty: ${Math.round(filled * 100)}% of its height is used`, "Remove a page break, or move what follows up", undefined, { filled: Math.round(filled * 100) / 100 }, "info");
+    else if (page > 1 && page < count && filled < NEARLY_EMPTY) add("VIS002", `Page ${page} is nearly empty: ${Math.round(filled * 100)}% of its height is used`, "Remove a page break, shorten the page before, or move what follows up", undefined, { filled: Math.round(filled * 100) / 100 }, g.leftover && filled < A_LINE_OR_TWO ? "warning" : "info");
   }
   const big = (c: Cluster) => c.n >= OVERLAP_PIXELS && (c.x1 - c.x0 + 1) / k >= OVERLAP_WIDTH;
   for (const c of notes.textOverText.filter(big).slice(0, PER_PAGE)) add("VIS003", `Text is drawn over other text on page ${page}`, "Move one of them; both are unreadable where they cross", points(c), { pixels: c.n });

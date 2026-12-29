@@ -185,6 +185,15 @@ Content that doesn't fit is set tighter, then smaller (never under the brand's `
 
 What Word or PowerPoint can't show as written is OFF002, with what was used instead. One case is common: page numbers in a table of contents and in `\pageref` appear once Word has laid out the pages, so press Ctrl+A, then F9 after opening the file.
 
+To change a Word file someone gives you, turn it into Markdown, edit that, and write it back into the original:
+
+```sh
+texwright report.docx -t md -o report.md
+texwright report.md -o new.docx --template report.docx
+```
+
+`--template` (MCP: `template` on `render_document`) keeps the original's styles, theme, page setup, headers and footers; the text comes from the Markdown. Pictures land in `report-media/`. Comments, text boxes' places, SmartArt and embedded objects don't survive, and DOCX002 says how many there were and where. Without `template`, the new file has texwright's own look.
+
 ## LaTeX
 
 Write a normal article. Supported: `\documentclass` and `\usepackage` (ignored), `\title`, `\author` with `\and`, `\date`, `\maketitle`, `abstract`, `\tableofcontents`, `\section` to `\paragraph` and starred forms, `\appendix`, `\label`, `\ref`, `\eqref`, `\pageref`, `\autoref`, `\cref`, `\cite`, `\citep`, `\citet`, `\citeauthor`, `\citeyear`, `\nocite`, `\footnote`, text styles, `\url`, `\href`, `itemize`, `enumerate`, `description`, `quote`, `verbatim`, `lstlisting`, `minted`, `figure` with `\includegraphics`, `\caption` and `subfigure`, `table` with `tabular` (booktabs rules, `\multicolumn`, `\multirow`), `equation`, `align`, `gather`, `multline`, `alignat` and starred forms, `\newcommand`, `\DeclareMathOperator`, `\newtheorem` and `proof`, `\input` and `\include`, `\bibliography` and `\printbibliography`, `thebibliography` with `\bibitem`, `algorithm` with `algorithmic` (algpseudocode's `\State`, `\If`, `\For`, `\Require` ... and the older `\STATE`, `\IF`), the `letter` class (`\address`, `\opening`, `\closing`, `\signature`, `\encl`), the `exam` class (`questions`, `parts`, `choices`, bonus questions, `solution` shown with `\printanswers`, `\gradetable`, `\numquestions`, `\numpoints`, `\numpages`), `tcolorbox` and `\newtcolorbox` (drawn as a coloured box with its title), `center` and `flushright`, `\hfill`, `\setlength{\parindent}`, colours (`\textcolor`, `\color`, `\definecolor`, `blue!60!black`), size switches (`\Large`), `\DeclareSIUnit`, `\DeclarePairedDelimiterX`, `\includesvg`, `\rule`, `\hrule`, `\hrulefill`, counters (`\newcounter`, `\stepcounter`, `\theX`, `\arabic`), `\iftrue`/`\iffalse`/`\newif` conditionals, `\DeclarePairedDelimiter`, `\texorpdfstring`, and siunitx and mhchem commands in running text. Classes and packages beyond the article: `report`, `book` and `memoir` (`\chapter`, `\part`, `\frontmatter` and `\mainmatter`), the title pages of IEEEtran (`\IEEEauthorblockN` and `\IEEEauthorblockA`), revtex and amsart (`\affiliation`, `\address`, `\email`), elsarticle, llncs (`\inst`, `\institute`) and authblk (`\author[1]`, `\affil`), moderncv (`\cventry`, `\cvitem`, `\makecvtitle`), KOMA-Script (`\minisec`, `labeling`), algorithm2e (`\KwIn`, `\For`, `\eIf`, `\;`, `\SetKwFunction` ...), threeparttable notes, `\makecell`, `\crefrange`, `\subref`, minted's `listing`, mdframed, framed and shaded boxes, todonotes, `\marginpar` and `\sidenote` (set as footnotes), `\epigraph`, `displayquote`, glossaries and acronym (`\gls`, `\ac`, `\printglossaries`), lipsum and blindtext, xparse's `\NewDocumentCommand`, `\ifthenelse`, `\ifdefined`, `\xspace`, `\MakeUppercase`, soul and ulem underlines, pifont's `\ding`, and enumitem's `resume`. Two are approximations reported once as info LTX007: beamer (each frame becomes a slide and overlays show at once) and chemfig (a chain is set as its formula; a structure with rings is shown as source). titlesec, fancyhdr and similar styling commands are accepted and ignored.
@@ -248,10 +257,12 @@ Emit the document tree directly when that is easier than text: `texwright schema
 | SLD002 | Two boxes on a slide overlap | Choose another `layout`, or move one to its own slide |
 | SLD003 | Slide text under the brand's readable size | Split the slide, or make the diagram simpler |
 | OFF002 | Word or PowerPoint can't show something as written | The message names what was used; often nothing to do |
+| DOCX001 | The Word file can't be read | Save it as .docx in Word, without a password |
+| DOCX002 | Something in the Word file has no place here and was left out or simplified | Tell the person what is missing; the message says where |
 | OPT001 | A front matter or option value texwright can't use | The hint lists the accepted values |
 | OPT002 | Unknown front-matter key that looks like a typo | Apply the fix |
 | MATH003 | (info) An undefined shorthand such as `\R` was read the usual way | Nothing, or define it |
 
 ## Options that matter
 
-`--to pdf|html|docx|pptx|json`, `--slides`, `--brand acme`, `--theme article|modern|compact`, `--toc`, `-N`, `--paper a4`, `--bibliography refs.bib`, `--citation-style author-year`, `--diagnostics json`, `--strict`. Images load only from the document's folder. Nothing is fetched from the network: remote images are left out of PDF output, and kept as links in HTML only with `--allow-net`.
+`--to pdf|html|docx|pptx|json|md`, `--slides`, `--brand acme`, `--theme article|modern|compact`, `--toc`, `-N`, `--paper a4`, `--bibliography refs.bib`, `--citation-style author-year`, `--diagnostics json`, `--strict`. Images load only from the document's folder. Nothing is fetched from the network: remote images are left out of PDF output, and kept as links in HTML only with `--allow-net`.

@@ -449,6 +449,21 @@ export const EXPLANATIONS: Record<Code, Explanation> = {
     means: "A slide fits, but holds more than an audience takes in.",
     cause: "Too many lines or words. Keep the main point and say the rest, or split the slide.",
   },
+  DOCX001: {
+    means: "The Word file could not be read, so there is no document.",
+    cause: "It is damaged, protected by a password, larger than 256 MB, in the old .doc format, or no Word file at all. The message says which. Open it in Word and save it as .docx without a password.",
+    lang: "sh",
+    before: "texwright report.doc -t md --from docx",
+    after: "texwright report.docx -t md",
+  },
+  DOCX002: {
+    means: "Something in the Word file has no place in a texwright document (a comment, a text box, SmartArt, a macro, a picture in a format of Windows only) and was left out or simplified. There is one report for each kind, with how many there were and where the first one stands.",
+    cause: "Word can do it and the document tree can't. Nothing is wrong with the file. What must stay has to be put into the text in Word, or added after the conversion.",
+  },
+  DOCX003: {
+    means: "The Word file did not say what something is, so it was read the likely way: tracked changes as accepted, bold lines as headings, text in a typewriter face as code.",
+    cause: "Formatting by hand where Word has a style. Look at the places named; in Word, the styles Heading 1, Quote, Caption and so on say it for certain.",
+  },
   OFF001: {
     means: "The Word or PowerPoint file could not be made.",
     cause: "A mistake in texwright, rarely in the document. Please report it with the document; PDF output may still work.",

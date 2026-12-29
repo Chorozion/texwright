@@ -2,7 +2,7 @@
 title: "texwright"
 subtitle: "Technical documents, from an agent's first draft to the finished page"
 author: [Sophia, Xe5, Thomas Garren]
-date: "Version 0.3.4"
+date: "Version 0.6.0"
 lang: en
 theme: modern
 papersize: a4
@@ -57,6 +57,7 @@ Node.js 20 or later is required. Rendering needs no TeX installation, browser, o
 | Page design | Three themes, company brands, margins, running heads |
 | Slides | 12 layouts, notes, overflow and overlap checks |
 | Office | Word and PowerPoint with editable tables, charts, equations |
+| Word files | Read into Markdown, edited, written back in their own style |
 | Accessibility | Tagged PDF; checks of headings, tables, links, contrast |
 | Automation | CLI, JavaScript, Python, REST, MCP, structured diagnostics |
 

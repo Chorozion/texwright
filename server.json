@@ -3,7 +3,7 @@
   "name": "io.github.Chorozion/texwright",
   "title": "texwright",
   "description": "Create PDF and HTML from Markdown, LaTeX or JSON, with math, citations, diagrams and page previews.",
-  "version": "0.3.4",
+  "version": "0.6.0",
   "repository": {
     "url": "https://github.com/Chorozion/texwright",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "texwright",
-      "version": "0.3.4",
+      "version": "0.6.0",
       "transport": {
         "type": "stdio"
       },

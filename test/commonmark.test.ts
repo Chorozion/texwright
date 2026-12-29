@@ -60,6 +60,8 @@ const hr: Block = { t: "HorizontalRule" };
 const html = (text: string): Block => ({ t: "RawBlock", format: "html", text });
 const pre = (text: string, lang?: string): Block => (lang ? { t: "CodeBlock", text, lang } : { t: "CodeBlock", text });
 const ul = (tight: boolean, ...items: Block[][]): Block => ({ t: "List", ordered: false, tight, items });
+/** The same list written 1) 2) 3), which the page keeps. */
+const paren = (list: ReturnType<typeof ol>) => ({ ...list, delim: ")" as const });
 const ol = (start: number, tight: boolean, ...items: Block[][]): Block => ({ t: "List", ordered: true, start, tight, items });
 
 interface Case {
@@ -470,8 +472,8 @@ run("list items", [
     out: [ul(true, [plain("foo"), ul(true, [plain("bar"), ul(true, [plain("baz"), ul(true, [plain("boo")])])])])],
   },
   { ex: 295, md: "- foo\n - bar\n  - baz\n   - boo", out: [ul(true, [plain("foo")], [plain("bar")], [plain("baz")], [plain("boo")])] },
-  { ex: 296, md: "10) foo\n    - bar", out: [ol(10, true, [plain("foo"), ul(true, [plain("bar")])])] },
-  { ex: 297, md: "10) foo\n   - bar", out: [ol(10, true, [plain("foo")]), ul(true, [plain("bar")])] },
+  { ex: 296, md: "10) foo\n    - bar", out: [paren(ol(10, true, [plain("foo"), ul(true, [plain("bar")])]))] },
+  { ex: 297, md: "10) foo\n   - bar", out: [paren(ol(10, true, [plain("foo")])), ul(true, [plain("bar")])] },
   { ex: 298, md: "- - foo", out: [ul(true, [ul(true, [plain("foo")])])] },
   { ex: 299, md: "1. - 2. foo", out: [ol(1, true, [ul(true, [ol(2, true, [plain("foo")])])])] },
   { ex: 300, md: "- # Foo\n- Bar\n  ---\n  baz", out: [ul(true, [h(1, "Foo")], [h(2, "Bar"), plain("baz")])] },
@@ -479,7 +481,7 @@ run("list items", [
 
 run("lists", [
   { ex: 301, md: "- foo\n- bar\n+ baz", out: [ul(true, [plain("foo")], [plain("bar")]), ul(true, [plain("baz")])] },
-  { ex: 302, md: "1. foo\n2. bar\n3) baz", out: [ol(1, true, [plain("foo")], [plain("bar")]), ol(3, true, [plain("baz")])] },
+  { ex: 302, md: "1. foo\n2. bar\n3) baz", out: [ol(1, true, [plain("foo")], [plain("bar")]), paren(ol(3, true, [plain("baz")]))] },
   { ex: 303, md: "Foo\n- bar\n- baz", out: [p("Foo"), ul(true, [plain("bar")], [plain("baz")])] },
   { ex: 304, md: "The number of windows in my house is\n14.  The number of doors is 6.", out: [p("The number of windows in my house is", sb, "14.  The number of doors is 6.")] },
   { ex: 305, md: "The number of windows in my house is\n1.  The number of doors is 6.", out: [p("The number of windows in my house is"), ol(1, true, [plain("The number of doors is 6.")])] },

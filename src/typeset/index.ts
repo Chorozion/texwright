@@ -140,15 +140,23 @@ interface Tweak {
   topFraction?: number;
 }
 
-/** A page this empty at the end of a document, in lines, is pulled back when a small tightening does it. */
+/** A page this empty at the end of a document, or before a page break in it, in lines, is pulled back when a small tightening does it. */
 const SHORT_LAST_PAGE = 2;
 
 const placeKey = (pos: Pos | undefined): string => (pos ? `${pos.file ?? ""}:${pos.line}:${pos.col}` : "");
 
-/** Lines of text on the last page when that is all it holds, else Infinity. */
-function linesOnLastPage(pages: readonly Page[]): number {
-  const last = pages[pages.length - 1];
-  if (!last?.text || last.floats || last.footnotes) return Infinity;
+/** The number of lines on each page that holds only the line or two left over from the page before. */
+function shortPages(pages: readonly Page[]): number[] {
+  return pages.flatMap((p, k) => {
+    if (k === 0 || pages[k - 1]!.ended || !(p.ended || k === pages.length - 1)) return [];
+    const lines = linesOn(p);
+    return lines > 0 && lines <= SHORT_LAST_PAGE ? [lines] : [];
+  });
+}
+
+/** Lines of text on a page when that is all it holds, else Infinity. */
+function linesOn(last: Page): number {
+  if (!last.text || last.floats || last.footnotes) return Infinity;
   let lines = 0;
   for (const c of last.text.children) {
     if (c.t !== "hbox" && c.t !== "vbox" && c.t !== "image" && c.t !== "drawing" && c.t !== "rule") continue;
@@ -313,14 +321,21 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
       const pagesBefore = best.result.pages.length;
       if (take({ ...tweak, topFraction: 0.92 }, (b) => drifted(b) < drift && trouble(b) <= before && b.result.pages.length <= pagesBefore + 1)) extra.push({ message: "More of each page given to figures and tables, to keep them near their references" });
     }
-    const lines = linesOnLastPage(best.result.pages);
-    if (best.result.pages.length > 1 && lines <= SHORT_LAST_PAGE) {
+    const short = shortPages(best.result.pages);
+    if (short.length) {
       const before = trouble(best);
-      const count = best.result.pages.length;
+      let left = short.length;
+      let used: { skips: number; extra?: number } | undefined;
       for (const w of [{ skips: 0.9 }, { skips: 0.8 }, { skips: 0.8, extra: t.baselineSkip }]) {
-        if (!take({ ...tweak, ...w }, (b) => b.result.pages.length < count && trouble(b) <= before)) continue;
-        extra.push({ message: `Last page held ${lines === 1 ? "one line" : `${lines} lines`}: pulled back by ${w.extra ? "one more line a page and " : ""}${Math.round((1 - w.skips) * 100)}% less space between paragraphs` });
-        break;
+        const count = best.result.pages.length;
+        if (!take({ ...tweak, ...w }, (b) => b.result.pages.length < count && shortPages(b.result.pages).length < left && trouble(b) <= before)) continue;
+        used = w;
+        left = shortPages(best.result.pages).length;
+        if (!left) break;
+      }
+      if (used) {
+        const held = short.length - left > 1 ? `${short.length - left} pages held one or two lines each` : `A page held ${Math.max(...short) === 1 ? "one line" : "one or two lines"}`;
+        extra.push({ message: `${held}: pulled back by ${used.extra ? "one more line a page and " : ""}${Math.round((1 - used.skips) * 100)}% less space between paragraphs` });
       }
     }
   }
