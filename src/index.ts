@@ -533,7 +533,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   let data: string | Uint8Array | undefined;
   let placement: Placement[] | undefined;
 
-  if (opts.to !== "pdf") {
+  if (opts.to !== "pdf" && opts.to !== "docx") {
     allInlines(doc, (i) => {
       if (i.t === "Ref" && i.style === "page") diagnostics.add("REF004", `Page reference to "${i.label}" has a number only in PDF output`, i.pos);
     });

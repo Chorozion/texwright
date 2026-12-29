@@ -25,7 +25,8 @@ function documents(): string[] {
   return files;
 }
 
-const words = (s: string): string[] => s.normalize("NFKC").toLowerCase().match(/[\p{Ll}\p{Lu}\p{Lo}\p{N}]+/gu) ?? [];
+// Upper case, since a sigma has two lower-case forms and "ß" none of its own.
+const words = (s: string): string[] => s.normalize("NFKC").toUpperCase().match(/[\p{Ll}\p{Lu}\p{Lo}\p{N}]+/gu) ?? [];
 
 /** The words a reader of the HTML sees. */
 function htmlWords(html: string): string[] {
@@ -33,17 +34,18 @@ function htmlWords(html: string): string[] {
     .replace(/^[^]*?<body[^>]*>/, "")
     .replace(/<annotation[^>]*>[^]*?<\/annotation>/g, "")
     .replace(/<svg[^]*?<\/svg>/g, " ")
-    .replace(/<[^>]+>/g, (m) => (/^<\/?(a|b|i|em|strong|span|code|u|s|mi|mn|mo|mrow)\b/.test(m) ? "" : " "))
+    .replace(/<[^>]+>/g, (m) => (/^<\/?(a|b|i|em|strong|span|code|u|s|mi|mo|mrow)\b/.test(m) ? "" : " "))
     .replace(/&(#x?[0-9a-f]+|\w+);/gi, (_, x: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"' })[x] ?? (x[0] === "#" ? String.fromCodePoint(/^#x/i.test(x) ? parseInt(x.slice(2), 16) : Number(x.slice(1))) : " "));
   return words(text);
 }
 
-/** All letters and digits in the Word file's text, run together, and then the numbers Word prints before paragraphs. */
+/** All letters and digits in the Word file's text, run together, with the numbers Word prints for notes and before paragraphs. */
 function wordLetters(parts: (Xml | undefined)[], labels: string[]): string {
   let out = "";
   const visit = (n: Xml) => {
     for (const c of n.children) {
       if (!isXml(c)) out += n.name === "w:t" || n.name === "m:t" ? c : "";
+      else if (c.name === "w:footnoteReference") out += c.attrs["w:id"];
       else if (c.name !== "w:instrText") visit(c);
     }
   };

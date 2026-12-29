@@ -1,7 +1,8 @@
 /**
  * Images for Word: reading them under the document's image rules, their size on the page, and the
  * DrawingML that shows them. PNG, JPEG, GIF and BMP go in as they are; SVG goes in as SVG with a
- * PNG beside it for readers that cannot draw it. It converts no other format.
+ * PNG beside it for readers that cannot draw it. A picture that carries its numbers becomes a chart
+ * Word can edit. It converts no other format.
  *
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
@@ -10,11 +11,13 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type Inline, plainText } from "../../ast.js";
 import type { BrandLogo } from "../../brand.js";
+import type { ChartSpec } from "../../chart.js";
 import type { Diagnostics } from "../../diagnostics.js";
 import { isJpeg, parseJpeg } from "../../pdf/jpeg.js";
 import { isPng } from "../../pdf/png.js";
 import { svgToDrawing } from "../../svg/index.js";
 import { type ImagePolicy, resolveImage } from "../../write/assets.js";
+import { type ChartStyle, chartGraphic, chartParts } from "../chart.js";
 import { svgToPng } from "../picture.js";
 import { el } from "../xml.js";
 import type { Media, Rels } from "./parts.js";
@@ -89,6 +92,7 @@ export class Images {
     private readonly policy: ImagePolicy,
     private readonly diagnostics: Diagnostics,
     private readonly media: Media,
+    private readonly chartStyle: ChartStyle,
   ) {}
 
   /** The picture for an image, or undefined when it cannot be shown (reported). */
@@ -161,10 +165,24 @@ export class Images {
     return { bytes: png, ext: "png", ...(svg ? { svg } : {}), ...size };
   }
 
+  /** `<w:drawing>` for the numbers behind a picture, as a chart Word can edit; undefined when they make none. */
+  chart(i: ImageNode, spec: ChartSpec, p: Picture, id: number, rels: Rels, alt: string): string | undefined {
+    let made: ReturnType<typeof chartParts>;
+    try {
+      made = chartParts(spec, this.chartStyle);
+    } catch (e) {
+      this.diagnostics.add("OFF002", `The chart "${(alt || spec.title || "").slice(0, 60)}" is a picture in Word: ${(e as Error).message.split("\n")[0]}`, i.pos);
+      return undefined;
+    }
+    const n = this.media.charts.length + 1;
+    this.media.charts.push(made);
+    const names = { id, name: `Chart ${id}`, descr: alt || spec.title || undefined, title: i.title || undefined };
+    return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${el("wp:extent", extent(p))}<wp:effectExtent l="0" t="0" r="0" b="0"/>${el("wp:docPr", names)}<wp:cNvGraphicFramePr/>${chartGraphic(rels.add("chart", `charts/chart${n}.xml`))}</wp:inline></w:drawing>`;
+  }
+
   /** `<w:drawing>` for a picture. `id` is unique in the document; the relationships go to `rels`. */
   drawing(p: Picture, id: number, rels: Rels, alt: string, title?: string): string {
-    const emu = (pt: number) => Math.round(Math.max(MIN_SIDE, Math.min(MAX_SIDE, pt)) * 12700);
-    const size = { cx: emu(p.width), cy: emu(p.height) };
+    const size = extent(p);
     const rid = rels.add("image", this.media.add(p.bytes, p.ext));
     const ext = p.svg
       ? `<a:extLst><a:ext uri="{28A0092B-C50C-407E-A947-70E740481C1C}"><a14:useLocalDpi xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" val="0"/></a:ext><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${rels.add("image", this.media.add(p.svg, "svg"))}"/></a:ext></a:extLst>`
@@ -182,6 +200,12 @@ export class Images {
   alt(i: ImageNode): string {
     return plainText(i.alt).trim();
   }
+}
+
+/** A picture's size in EMU, within what Word takes. */
+function extent(p: Picture): { cx: number; cy: number } {
+  const emu = (pt: number) => Math.round(Math.max(MIN_SIDE, Math.min(MAX_SIDE, pt)) * 12700);
+  return { cx: emu(p.width), cy: emu(p.height) };
 }
 
 /** Natural size, then what the source asks for, then no larger than the space. */

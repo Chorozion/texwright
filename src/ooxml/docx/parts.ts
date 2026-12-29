@@ -7,6 +7,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { type ChartParts, chartRels } from "../chart.js";
 import { XML_HEAD, el, xmlText } from "../xml.js";
 import { ZipWriter } from "../zip.js";
 
@@ -50,8 +51,9 @@ export class Rels {
   }
 }
 
-/** Pictures by content: the same bytes used twice are stored once. */
+/** Pictures by content: the same bytes used twice are stored once. And the charts, in order. */
 export class Media {
+  readonly charts: ChartParts[] = [];
   readonly files: { name: string; bytes: Uint8Array; ext: string }[] = [];
   private readonly byHash = new Map<string, string>();
 
@@ -123,15 +125,17 @@ export interface Part {
   rels?: Rels;
 }
 
-export function packageDocx(parts: Part[], media: Media, props: Properties, extra: { name: string; type: string; bytes: string | Uint8Array }[] = []): Uint8Array {
+export function packageDocx(parts: Part[], media: Media, props: Properties): Uint8Array {
   const zip = new ZipWriter();
   const mime = (t: string) => (t.includes("/") ? t : `${WML}.${t}+xml`);
+  const chart = (k: number) => `charts/chart${k + 1}.xml`;
+  const workbook = (k: number) => `embeddings/Microsoft_Excel_Worksheet${k + 1}.xlsx`;
   const exts = [...new Set(media.files.map((f) => f.ext))].sort();
   const types =
     `${XML_HEAD}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
     exts.map((e) => el("Default", { Extension: e, ContentType: IMAGE_MIME[e]! })).join("") +
     parts.map((p) => el("Override", { PartName: `/word/${p.name}`, ContentType: mime(p.type) })).join("") +
-    extra.map((p) => el("Override", { PartName: `/word/${p.name}`, ContentType: p.type })).join("") +
+    media.charts.map((c, k) => el("Override", { PartName: `/word/${chart(k)}`, ContentType: c.chartType }) + el("Override", { PartName: `/word/${workbook(k)}`, ContentType: c.workbookType })).join("") +
     '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>';
   zip.add("[Content_Types].xml", types);
   zip.add(
@@ -144,7 +148,11 @@ export function packageDocx(parts: Part[], media: Media, props: Properties, extr
     if (rels) zip.add(`word/_rels/${p.name}.rels`, rels);
   }
   for (const f of media.files) zip.add(`word/${f.name}`, f.bytes);
-  for (const p of extra) zip.add(`word/${p.name}`, p.bytes);
+  media.charts.forEach((c, k) => {
+    zip.add(`word/${chart(k)}`, c.chart);
+    zip.add(`word/charts/_rels/chart${k + 1}.xml.rels`, chartRels(`../${workbook(k)}`));
+    zip.add(`word/${workbook(k)}`, c.workbook);
+  });
   zip.add("docProps/core.xml", core(props));
   zip.add("docProps/app.xml", APP);
   return zip.finish();

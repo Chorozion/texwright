@@ -123,7 +123,7 @@ describe("Office equations", () => {
         assert.deepEqual(checkElements(root), [], tex);
         // Every letter and digit of the MathML is in the equation too.
         const letters = (s: string) => [...s.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "")].sort().join("");
-        const html = mathml(tex, { display, macros: {}, diagnostics: new Diagnostics() }).replace(/<annotation[^>]*>.*?<\/annotation>/gs, "").replace(/<mphantom>.*?<\/mphantom>/gs, "").replace(/<[^>]+>/g, "").replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)));
+        const html = mathml(tex, { display, macros: {}, diagnostics: new Diagnostics() }).replace(/<annotation[^>]*>.*?<\/annotation>/gs, "").replace(/<mphantom>.*?<\/mphantom>/gs, "").replace(/<[^>]+>/g, "").replace(/&(lt|gt|amp);/g, "").replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)));
         const have = letters(textOfXml(root));
         for (const c of new Set(letters(html))) assert.ok(have.includes(c), `${tex}: ${c} is missing from ${have}`);
       }

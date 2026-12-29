@@ -11,6 +11,7 @@
  */
 
 import { type Block, type Inline, plainText } from "../../ast.js";
+import { chartOf } from "../../chart.js";
 import { type OmmlRun, omml } from "../../math/omml.js";
 import { liftMacros } from "../../transform/math.js";
 import { type LabelInfo, refText } from "../../transform/numbering.js";
@@ -107,7 +108,7 @@ export function externalUrl(url: string): string | undefined {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(u)?.[1]?.toLowerCase();
   if (scheme && !/^(https?|mailto)$/.test(scheme)) return undefined;
   // sx! A backslash path could name another machine; "\\host" must never reach a relationship.
-  u = u.replace(/\\/g, "/").replace(/%(?![0-9a-f]{2})/gi, "%25");
+  u = u.replace(/\\|%5c/gi, "/").replace(/%(?![0-9a-f]{2})/gi, "%25");
   if (!scheme && u.startsWith("//")) return undefined;
   try {
     u = encodeURI(u).replace(/%25([0-9a-f]{2})/gi, "%$1").replace(/[[\]]/g, (c) => (c === "[" ? "%5B" : "%5D"));
@@ -156,7 +157,7 @@ export abstract class InlineWriter {
     images: ConstructorParameters<typeof Images>[0],
     protected readonly styles: Styles,
   ) {
-    this.images = new Images(images, ctx.diagnostics, this.media);
+    this.images = new Images(images, ctx.diagnostics, this.media, styles.chartStyle());
     this.rels = this.documentRels;
   }
 
@@ -386,7 +387,10 @@ export abstract class InlineWriter {
     const alt = this.images.alt(i);
     const pic = this.images.load(i, f.bounds);
     if (!pic) return `<w:r>${this.props({ ...f, style: "PlaceholderText" })}${runText(`[image: ${/^data:/i.test(i.src) ? alt || "data" : i.src}${alt && !/^data:/i.test(i.src) ? ` (${alt})` : ""}]`)}</w:r>`;
-    return `<w:r><w:rPr><w:noProof/></w:rPr>${this.images.drawing(pic, ++this.drawings, this.rels, alt, i.title)}</w:r>`;
+    const spec = chartOf(i);
+    const id = ++this.drawings;
+    const drawing = (spec && this.images.chart(i, spec, pic, id, this.rels, alt)) ?? this.images.drawing(pic, id, this.rels, alt, i.title);
+    return `<w:r><w:rPr><w:noProof/></w:rPr>${drawing}</w:r>`;
   }
 
   /** The brand's logo, for a header. */

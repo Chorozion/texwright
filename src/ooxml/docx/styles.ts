@@ -46,6 +46,7 @@
  *   Math              m:oMath
  *   Link              w:hyperlink; to an anchor of the document, by bookmark name
  *   Image             DrawingML picture; alt in descr, title in title
+ *   Image (chart)     DrawingML chart with its workbook; alt in descr
  *   Ref number        REF <label> \h (headings: \n \h); a target without a number: a hyperlink
  *   Ref auto, eq      the same inside a content control "ref:auto" or "ref:eq" that also holds the
  *                     kind's name or the parentheses
@@ -53,6 +54,11 @@
  *   Cite              an ADDIN TEXWRIGHT CITE field whose code is the citation as JSON:
  *                     {"mode":"paren","items":[{"key":"doe2020","locator":"p. 4"}]}
  *   Note              footnote
+ *
+ *   Content-control tags, all of them: quote, figure, algorithm, div:<classes apart by spaces>,
+ *   div:algorithmic (pseudocode without a caption), theorem:<kind>, ref:auto, ref:eq, ref:number.
+ *   A tag holds 64 characters: longer div and ref tags are left out with their control, a longer
+ *   theorem kind is cut. Check boxes and the contents have controls without a tag.
  *
  *   Labels are bookmark names (see bookmarkName): "fig:plot" is fig_3aplot. The bookmark encloses
  *   the number (or the heading's text). Names that start with _h, _k and _T are anchors that are
@@ -64,6 +70,7 @@
 
 import type { Brand } from "../../brand.js";
 import type { TokenKind } from "../../util/highlight.js";
+import type { ChartStyle } from "../chart.js";
 import { XML_HEAD, el, xmlAttr } from "../xml.js";
 import { type Ink, type ParaProps, type RunProps, hex6, pPr, paraProps, rPr, runProps, shdEl, side, tw } from "./props.js";
 
@@ -433,19 +440,37 @@ export class Styles {
     return `${XML_HEAD}<w:styles xmlns:w="${NS_W}">${defaults}${latents}${this.defs.map((d) => this.style(d)).join("")}${list}</w:styles>`;
   }
 
-  themeXml(): string {
+  /** The theme's colours by slot, "RRGGBB". */
+  private scheme(): [string, string][] {
     const c = this.brand.colors;
-    const color = (slot: string, v: string) => `<a:${slot}><a:srgbClr val="${hex6(v)}"/></a:${slot}>`;
     const more = c.chart.filter((x) => ![c.primary, c.secondary, c.accent].includes(x));
     while (more.length < 3) more.push([c.secondary, c.accent, c.muted][more.length]!);
-    const scheme =
-      color("dk1", c.text) +
-      color("lt1", c.background) +
-      color("dk2", c.primary) +
-      color("lt2", c.surface) +
-      [c.primary, c.secondary, c.accent, more[0]!, more[1]!, more[2]!].map((x, i) => color(`accent${i + 1}`, x)).join("") +
-      color("hlink", c.link) +
-      color("folHlink", c.link);
+    const accents = [c.primary, c.secondary, c.accent, more[0]!, more[1]!, more[2]!];
+    const slots: [string, string][] = [["dk1", c.text], ["lt1", c.background], ["dk2", c.primary], ["lt2", c.surface], ...accents.map((x, k): [string, string] => [`accent${k + 1}`, x]), ["hlink", c.link], ["folHlink", c.link]];
+    return slots.map(([slot, v]) => [slot, hex6(v)]);
+  }
+
+  /** How charts look: the brand's colours, by theme slot where there is one, so a new theme recolours them. */
+  chartStyle(): ChartStyle {
+    const c = this.brand.colors;
+    // "dk1" is "tx1" in a drawing: Word maps the names in settings.xml. "dk2" is the first accent again.
+    const named = new Map(this.scheme().filter(([slot]) => slot !== "dk2").reverse().map(([slot, v]) => [v, slot.replace("dk", "tx").replace("lt", "bg")]));
+    return {
+      colors: c.chart,
+      text: c.text,
+      muted: c.muted,
+      rule: c.rule,
+      background: c.background,
+      size: Math.max(8, Math.round(this.look.size * 0.85)),
+      lang: this.o.lang,
+      paint: (hex) => (named.has(hex6(hex)) ? `<a:schemeClr val="${named.get(hex6(hex))}"/>` : `<a:srgbClr val="${hex6(hex)}"/>`),
+    };
+  }
+
+  themeXml(): string {
+    const scheme = this.scheme()
+      .map(([slot, v]) => `<a:${slot}><a:srgbClr val="${v}"/></a:${slot}>`)
+      .join("");
     const font = (name: string, face: string) => `<a:${name}><a:latin typeface="${xmlAttr(face)}"/><a:ea typeface=""/><a:cs typeface=""/></a:${name}>`;
     const ph = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
     const line = (w: number) => `<a:ln w="${w}" cap="flat" cmpd="sng" algn="ctr">${ph}<a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>`;

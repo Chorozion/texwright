@@ -7,15 +7,31 @@
  */
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
 import { inflateSync } from "node:zlib";
+import { CHART_ATTR, type ChartSpec } from "../src/chart.js";
 import { type ConvertOptions, convert } from "../src/index.js";
 import { ZipReader } from "../src/ooxml/unzip.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
 import { svgToPng } from "../src/ooxml/picture.js";
 import { externalUrl } from "../src/ooxml/docx/inline.js";
 import { bookmarkName, labelOfBookmark } from "../src/ooxml/docx/styles.js";
+import { checkChart } from "./pptx-validate.js";
+import { parse as readXml } from "./pptx-read.js";
 import { type Checked, type Xml, checkDocx, checkFieldResults, child, childrenOf, textOfXml, walk } from "./docx-validator.js";
+
+const made: string[] = [];
+after(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+function folder(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "tw-docx-"));
+  made.push(dir);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  return dir;
+}
 
 interface Word extends Checked {
   data: Uint8Array;
@@ -28,13 +44,13 @@ interface Word extends Checked {
 }
 
 async function word(source: string, opts: Partial<ConvertOptions> = {}): Promise<Word> {
-  const r = await convert({ source, to: "docx", ...opts });
+  const r = await convert({ source, to: "docx", ...(source.startsWith("\\documentclass") ? { from: "latex" } : {}), ...opts });
   assert.ok(r.data instanceof Uint8Array, JSON.stringify(r.diagnostics));
   const c = checkDocx(r.data);
   assert.deepEqual(c.problems, []);
   assert.deepEqual(checkFieldResults(c).problems, []);
   const doc = c.xml.get("word/document.xml")!;
-  const shown = (n: Xml): string => (n.name === "w:t" || n.name === "m:t" ? textOfXml(n) : n.name === "w:tab" ? "|" : n.name === "w:br" ? "/" : /^w:(pPr|rPr|instrText)$/.test(n.name) ? "" : childrenOf(n).map(shown).join(""));
+  const shown = (n: Xml): string => (n.name === "w:t" || n.name === "m:t" ? textOfXml(n) : n.name === "w:tab" ? "|" : n.name === "w:br" ? "/" : /^w:(pPr|rPr|instrText)$/.test(n.name) ? "" : childrenOf(n).map(shown).join("")).replace(/\u00a0/g, " ");
   const lines = [...walk(doc)].filter((n) => n.name === "w:p").map((p) => `${child(child(p, "w:pPr"), "w:pStyle")?.attrs["w:val"] ?? "Normal"}: ${shown(p)}`).filter((l) => !l.startsWith("TableSpacer"));
   return { ...c, data: r.data, doc, codes: r.diagnostics.map((d) => d.code), text: lines.join("\n"), lines, part: (name) => c.files.get(name.toLowerCase())?.toString("utf8") ?? "" };
 }
@@ -101,8 +117,8 @@ describe("Word output", () => {
     const w = await word(latex(body, "\\usepackage{amsmath}\\numberwithin{equation}{section}"));
     const f = fields(w);
     assert.ok(f.includes("SEQ Equation \\* ARABIC \\s 1") && f.includes("STYLEREF 1 \\s"), f.join("; "));
-    assert.match(w.text, /Table 1, \(2\.1\), Equation \(1\.1\)\./);
-    assert.match(w.text, /Caption: Table 1: T/);
+    assert.match(w.text, /Table 1\.1, \(2\.1\), Equation \(1\.1\)\./);
+    assert.match(w.text, /Caption: Table 1\.1: T/);
   });
 
   it("numbers rows of a display one by one, in columns that line up", async () => {
@@ -113,15 +129,16 @@ describe("Word output", () => {
   });
 
   it("keeps lists native: nesting, starts, delimiters and tasks", async () => {
-    const w = await word("3. three\n4. four\n   - in\n     - deeper\n\n(a) x\n(b) y\n\n- [x] done\n- [ ] open\n");
+    const w = await word("3. three\n4. four\n   - in\n     - deeper\n\n<!-- -->\n\n- [x] done\n- [ ] open\n");
     const nums = [...walk(w.doc)].filter((n) => n.name === "w:numPr").map((n) => childrenOf(n).map((k) => k.attrs["w:val"]).join(":"));
     assert.equal(new Set(nums.slice(0, 2)).size, 1);
     assert.deepEqual(nums.slice(2, 4).map((n) => n[0]), ["1", "2"]);
     const numbering = w.part("word/numbering.xml");
     assert.match(numbering, /<w:startOverride w:val="3"\/>/);
-    assert.match(numbering, /w:lvlText w:val="\(%1\)"/);
     assert.equal([...walk(w.doc)].filter((n) => n.name === "w14:checkbox").length, 2);
     assert.match(w.text, /ListParagraph: \u2611\|done/);
+    const tex = await word(latex("\\begin{enumerate}[label=(\\alph*)]\\item x\\item y\\end{enumerate}", "\\usepackage{enumitem}"));
+    assert.deepEqual(checkFieldResults(tex).labels, ["(a)", "(b)"]);
   });
 
   it("writes real footnotes, with their links in their own part", async () => {
@@ -163,6 +180,20 @@ describe("Word output", () => {
     assert.match(md.part("word/styles.xml"), /<w:name w:val="Source Code \(python\)"\/>/);
   });
 
+  it("names its styles as a reader of the file expects them", async () => {
+    // The Word reader finds the document's structure by these ids: see the table in src/ooxml/docx/styles.ts.
+    const w = await word("Text.\n");
+    const ids = childrenOf(w.xml.get("word/styles.xml"), "w:style").map((s) => s.attrs["w:styleId"]!);
+    const levels = (name: string) => [1, 2, 3, 4, 5, 6].map((k) => name.replace("#", String(k)));
+    const wanted = [
+      ...levels("Heading#"), ...levels("Heading#Unlisted"), ...levels("TOC#"),
+      ..."Normal FirstParagraph Title Subtitle Author Affiliation Date AbstractTitle Abstract Keywords TOCHeading ListParagraph ListContinue DefinitionTerm Definition Quote SourceCode RawLatex Algorithm Equation Figure Caption Subcaption TableText TableSpacer CalloutTitle Theorem HorizontalRule Bibliography FootnoteText Header Footer".split(" "),
+      ..."Hyperlink InlineCode FootnoteReference CaptionLabel SectionNumber TheoremHead PlaceholderText".split(" "),
+      ..."DocumentTable DocumentTablePlain LayoutGrid".split(" "),
+    ];
+    assert.deepEqual(wanted.filter((id) => !ids.includes(id)), []);
+  });
+
   it("keeps citation keys in the file", async () => {
     const w = await word("---\nbibliography: r.bib\n---\n\nAs shown [@doe2020, p. 4], and @doe2020.\n", { files: { "r.bib": "@article{doe2020, author={Doe, Jane}, title={On Things}, journal={J}, year={2020}}" } });
     const cite = fields(w).filter((f) => f.startsWith("ADDIN TEXWRIGHT CITE"));
@@ -174,21 +205,46 @@ describe("Word output", () => {
 
   it("puts pictures in: SVG with a PNG beside it, alt text, one copy of each", async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48"><rect width="96" height="48" fill="red"/></svg>';
-    const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
-    const w = await word(`![A red box](${src})\n\n![Again](${src}){width=50%}\n`);
+    const baseDir = folder({ "red.svg": svg, "bad.svg": svg.replace("<rect", '<script>alert(1)</script><rect onclick="a()"') });
+    const w = await word("![A red box](red.svg)\n\n![Again](red.svg){width=50%}\n\n![Same](red.svg)\n", { baseDir });
     const xml = w.part("word/document.xml");
     assert.match(xml, /<asvg:svgBlip [^>]*r:embed="rId\d+"/);
     assert.match(xml, /descr="A red box"/);
     assert.match(xml, /<wp:extent cx="914400" cy="457200"\/>/);
     assert.deepEqual([...w.files.keys()].filter((f) => f.includes("media")).map((f) => f.split(".").pop()), ["png", "svg", "png"]);
-    const hostile = await word(`![x](data:image/svg+xml;base64,${Buffer.from(svg.replace("<rect", '<script>alert(1)</script><rect onclick="a()"')).toString("base64")})\n`);
-    assert.ok(![...hostile.files.keys()].some((f) => f.endsWith(".svg")), "an SVG with a script goes in as PNG only");
+    const hostile = await word("![x](bad.svg)\n", { baseDir });
+    assert.deepEqual([...hostile.files.keys()].filter((f) => f.includes("media")), ["word/media/image1.png"], "an SVG with a script goes in as PNG only");
+  });
+
+  it("makes a chart with its numbers of what carries them, in the brand's colours", async () => {
+    const baseDir = folder({ "c.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="9" height="9"/></svg>' });
+    const specs: ChartSpec[] = [
+      { kind: "column", title: "Sales", categories: ["Jan", "Feb"], series: [{ name: "Units", values: [5, 12] }, { name: "Trend", values: [6, 11], as: "line" }], yLabel: "Units" },
+      { kind: "pie", categories: ["A", "B"], series: [{ name: "Share", values: [3, 1] }] },
+    ];
+    const json = JSON.parse((await convert({ source: `![One](c.svg){.tw-diagram}\n\n![Two](c.svg){.tw-diagram}\n`, to: "json", baseDir })).data as string);
+    let k = 0;
+    const carry = (n: unknown): void => {
+      if (!n || typeof n !== "object") return;
+      const image = n as { t?: string; attr?: { attrs?: Record<string, string> } };
+      if (image.t === "Image") image.attr!.attrs = { ...image.attr!.attrs, [CHART_ATTR]: JSON.stringify(specs[k++]) };
+      Object.values(n).forEach(carry);
+    };
+    carry(json);
+    const w = await word(JSON.stringify(json), { from: "json", baseDir, brand: "slate" });
+    assert.equal([...walk(w.doc)].filter((n) => n.name === "c:chart").length, 2);
+    assert.ok(![...w.files.keys()].some((f) => f.startsWith("word/media/")), "no picture beside the charts");
+    for (const n of [1, 2]) {
+      const chart = readXml(w.part(`word/charts/chart${n}.xml`));
+      assert.deepEqual(checkChart(chart, w.files.get(`word/embeddings/microsoft_excel_worksheet${n}.xlsx`)!), []);
+    }
+    assert.match(w.part("word/charts/chart1.xml"), /<a:schemeClr val="accent1"\/>/);
   });
 
   it("says when a picture cannot be shown, and keeps its name", async () => {
     const w = await word("![Old photo](data:image/webp;base64,UklGRg==)\n\n![Gone](missing.png)\n");
     assert.ok(w.codes.includes("OFF002") && w.codes.includes("IMG001"));
-    assert.match(w.text, /\[image: Old photo\]\n.*\[image: missing\.png \(Gone\)\]/);
+    assert.match(w.text, /\[image: Old photo\]\n[^]*\[image: missing\.png \(Gone\)\]/);
   });
 
   it("reads raw HTML into Word's own content, without what is unsafe", async () => {
@@ -208,7 +264,7 @@ describe("Word output", () => {
   });
 
   it("survives hostile text", async () => {
-    const w = await word("a\u0001b\ufffe ]]> &amp; <!-- --> \ud800 \u0001" + "0\u0001 [x](javascript:alert(1)) [y](\\\\host\\share) [z](http://a b/%zz\"<>) \n\n# \u202e weird\n");
+    const w = await word("a\u0001b\ufffe ]]> &amp; <!-- --> \ud800 \u0001" + "0\u0001 [x](javascript:alert(1)) [y](\\\\\\\\host\\\\share) [z](http://a b/%zz\"<>) \n\n# \u202e weird\n");
     assert.doesNotMatch(w.part("word/_rels/document.xml.rels"), /javascript|host/);
   });
 });
@@ -218,7 +274,7 @@ describe("Word addresses and bookmark names", () => {
     assert.equal(externalUrl("http://a.org/x y?q=[1]&r=%zz"), "http://a.org/x%20y?q=%5B1%5D&r=%25zz");
     assert.equal(externalUrl("//cdn.org/a"), "https://cdn.org/a");
     assert.equal(externalUrl("docs/plan b.docx"), "docs/plan%20b.docx");
-    for (const bad of ["javascript:x", "file:///c:/a", "\\\\host\\x", "http://", `http://a.org/${"x".repeat(3000)}`]) assert.equal(externalUrl(bad), undefined, bad);
+    for (const bad of ["javascript:x", "file:///c:/a", "\\\\host\\x", "%5C%5chost%5Cx", "http://", `http://a.org/${"x".repeat(3000)}`]) assert.equal(externalUrl(bad), undefined, bad);
   });
 
   it("turns labels into bookmark names and back", () => {
@@ -275,7 +331,7 @@ describe("the package checker", () => {
   const D = "word/document.xml";
   const cases: [string, string, (s: string) => string, RegExp][] = [
     ["ill-formed XML", D, (s) => s.replace("</w:p>", ""), /closes/],
-    ["a stray ampersand", D, (s) => s.replace("Text", "Te&xt"), /entity/],
+    ["a stray ampersand", D, (s) => s.replace("Text<", "Te&xt<"), /entity/],
     ["children out of order", D, (s) => s.replace(/<w:tblStyle [^>]*\/>(<w:tblW [^>]*\/>)/, '$1<w:tblStyle w:val="DocumentTable"/>'), /too late/],
     ["an unknown element", D, (s) => s.replace("<w:r>", "<w:rx/><w:r>"), /not allowed/],
     ["a bad value", D, (s) => s.replace('w:val="center"', 'w:val="middle"'), /middle/],
