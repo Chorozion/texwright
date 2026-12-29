@@ -4,7 +4,9 @@
  * and new in turn, round by round (swapping who goes first). Reported are the median
  * time on the clock and the mean processor time, which other work on the machine disturbs less.
  *
- *   node scripts/speed-compare.mjs <old dist> <new dist> [--rounds 9] [--only cold,api,mcp] [--json out.json]
+ *   node scripts/speed-compare.mjs <old dist> <new dist> [--rounds 9] [--only cold,api,mcp] [--match text] [--json out.json]
+ *
+ * The same build given twice shows how far apart two equal builds land just now. --match picks api runs.
  *
  * cold: whole command-line runs, from spawn to exit, with the peak memory of each.
  * api:  the same calls again and again in one process per build.
@@ -80,7 +82,7 @@ if (process.argv[2] === "--child") {
 } else await compare();
 
 async function compare() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { rounds: { type: "string", default: "9" }, only: { type: "string", default: "cold,api,mcp" }, json: { type: "string" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { rounds: { type: "string", default: "9" }, only: { type: "string", default: "cold,api,mcp" }, json: { type: "string" }, match: { type: "string", default: "" } } });
   if (positionals.length !== 2) {
     process.stderr.write("usage: node scripts/speed-compare.mjs <old dist> <new dist> [--rounds 9] [--only cold,api,mcp] [--json out.json]\n");
     process.exit(2);
@@ -156,6 +158,7 @@ async function compare() {
     try {
       await Promise.all(kids.map((kid) => ask(kid)));
       const job = async (label, n, skip) => {
+        if (!label.includes(values.match)) return undefined;
         const res = await alternate(n, skip, (k, run) => ask(kids[k], { label, run }));
         if (res[0].at(-1).diagnostics !== res[1].at(-1).diagnostics) process.stdout.write(`  (${label}: ${res[0].at(-1).diagnostics} diagnostics before, ${res[1].at(-1).diagnostics} now)\n`);
         recordTimes(label, res);
@@ -164,7 +167,7 @@ async function compare() {
       for (const label of ["warm check showcase", "warm pdf showcase", "warm pdf article", "warm pdf memo", "warm html showcase"]) await job(label, rounds, 4);
       for (const label of ["2,000 paragraphs check", "2,000 paragraphs pdf", "1 MB markdown check"]) await job(label, 5, 1);
       const last = await job("1 MB markdown pdf", 3, 1);
-      record("api process, peak", last[0].at(-1).peak, last[1].at(-1).peak);
+      if (last) record("api process, peak", last[0].at(-1).peak, last[1].at(-1).peak);
     } finally {
       for (const kid of kids) kid.kill();
     }

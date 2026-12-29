@@ -20,6 +20,9 @@ const LIMIT = 1e20;
 export function num(v: number): string {
   if (Number.isInteger(v) && v > -1e15 && v < 1e15) return v === 0 ? "0" : String(v);
   if (!Number.isFinite(v)) throw new PdfError(`cannot write the number ${v} to a PDF`);
+  // Nearly every number arrives rounded to four decimals already, and then JavaScript's shortest
+  // form is the same text as toFixed gives below, at a fraction of the cost.
+  if (v < 1e9 && v > -1e9 && Math.round(v * 10000) / 10000 === v) return String(v);
   if (v > LIMIT) v = LIMIT;
   else if (v < -LIMIT) v = -LIMIT;
   const s = v.toFixed(4);

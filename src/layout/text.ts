@@ -24,8 +24,8 @@ import { INF_PENALTY } from "./types.js";
 export type FontResolver = (codePoint: number) => Font | undefined;
 
 export interface TextStyle {
-  /** The font stack: primary first, then fallbacks. */
-  fonts: Font | readonly Font[];
+  /** The font stack: primary first, then fallbacks; a function is called for its font when a character needs it. */
+  fonts: Font | readonly (Font | (() => Font))[];
   /** Font size in points. */
   size: number;
   color?: Color;
@@ -317,9 +317,13 @@ function isSpaceCluster(cp: number): boolean {
  * dashes, zero-width spaces; an infinite penalty before a no-break space).
  */
 export function shapeText(text: string, style: TextStyle, state: ShapeState = { spaceFactor: 1000 }): HNode[] {
-  const stack: Font[] = Array.isArray(style.fonts) ? [...(style.fonts as readonly Font[])] : [style.fonts as Font];
+  const stack: (Font | (() => Font))[] = Array.isArray(style.fonts) ? [...(style.fonts as readonly (Font | (() => Font))[])] : [style.fonts as Font];
   if (stack.length === 0) throw new Error("shapeText: the font stack is empty");
-  const primary = stack[0];
+  const fontAt = (i: number): Font => {
+    const f = stack[i];
+    return typeof f === "function" ? (stack[i] = f()) : f;
+  };
+  const primary = fontAt(0);
   const size = style.size;
   const french = style.frenchSpacing ?? false;
   const useLiga = style.ligatures ?? true;
@@ -403,7 +407,8 @@ export function shapeText(text: string, style: TextStyle, state: ShapeState = { 
     // A visible character: find the first font that can draw it.
     let font: Font | undefined;
     let piece: Piece | undefined;
-    for (const f of stack) {
+    for (let i = 0; i < stack.length; i++) {
+      const f = fontAt(i);
       piece = cover(f, cluster, slantOf(f));
       if (piece) {
         font = f;

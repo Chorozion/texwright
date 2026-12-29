@@ -202,7 +202,7 @@ export class Typesetter {
 
   /** shapeText through the cache. */
   private shape(text: string, state: InlineState): HNode[] {
-    const key = keyOf(`${shapeId(this.ctx.theme)}\u0001${JSON.stringify(state)}\u0001${text}`);
+    const key = keyOf(`${shapeId(this.ctx.theme)}\u0001${stateKey(state)}\u0001${text}`);
     return this.cached(shapeCache, key, undefined, () => shapeText(text, this.style(state)));
   }
 
@@ -445,9 +445,19 @@ export class Typesetter {
   /** Fourth-level headings and below run into their paragraph, as LaTeX's \paragraph does (article look only). */
   private runsIn(b: Extract<Block, { t: "Heading" }>): boolean {
     if (this.ctx.theme.name !== "article") return false;
-    let top = 6;
-    for (const x of this.ctx.doc.blocks) if (x.t === "Heading") top = Math.min(top, x.level);
-    return b.level - top >= 3;
+    return b.level - this.topLevel() >= 3;
+  }
+
+  private topLevelMemo: number | undefined;
+
+  /** The level of the document's highest heading. Kept: asking every block again for every heading made long documents quadratic. */
+  private topLevel(): number {
+    if (this.topLevelMemo === undefined) {
+      let top = 6;
+      for (const x of this.ctx.doc.blocks) if (x.t === "Heading") top = Math.min(top, x.level);
+      this.topLevelMemo = top;
+    }
+    return this.topLevelMemo;
   }
 
   private runInHeading(b: Extract<Block, { t: "Heading" }>, para: Extract<Block, { t: "Para" }>, vb: VListBuilder, env: Env): void {
@@ -585,9 +595,7 @@ export class Typesetter {
 
   private heading(b: Extract<Block, { t: "Heading" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
-    let top = 6;
-    for (const x of this.ctx.doc.blocks) if (x.t === "Heading") top = Math.min(top, x.level);
-    const level = Math.max(0, Math.min(5, b.level - top));
+    const level = Math.max(0, Math.min(5, b.level - this.topLevel()));
     const size = t.headingSize[level]!;
     const state: InlineState = { ...blankState(t, size), bold: t.headingBold, sans: t.bodySans, color: t.headingColor };
     const content: Inline[] = [...b.content];
@@ -1667,6 +1675,12 @@ interface CacheEntry<T> {
 }
 
 /** Formulas that may define macros: their effect on the macro table is not cached. */
+/** An InlineState as a short key; every field counts. */
+function stateKey(s: InlineState): string {
+  const flags = (s.bold ? 1 : 0) | (s.italic ? 2 : 0) | (s.mono ? 4 : 0) | (s.sans ? 8 : 0) | (s.smallCaps ? 16 : 0);
+  return `${flags},${s.size},${s.color ?? ""}`;
+}
+
 const MAY_DEFINE = /command|Declare|\\def|\\let/;
 
 // Sizes are in copied objects (about 100 bytes each): some 100 MB in all at the very most.

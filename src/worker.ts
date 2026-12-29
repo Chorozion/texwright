@@ -69,12 +69,23 @@ function memory(): number {
   return used;
 }
 
+/** Once, when the bundle had no code cache yet: a host that never runs the command line would otherwise start slowly every time. */
+function saveCodeCache(): void {
+  const cache = (globalThis as Record<symbol, { save?: () => void } | undefined>)[Symbol.for("texwright.codeCache")];
+  if (!cache?.save) return;
+  cache.save();
+  cache.save = undefined;
+}
+
 parentPort?.on("message", ({ id, req }: WorkerRequest) => {
   run(req).then(
     (result) => {
       parentPort?.postMessage({ id, result } satisfies WorkerResponse);
       // After the answer, so that the caller does not wait for the collection.
-      setImmediate(() => parentPort?.postMessage({ memory: memory() } satisfies WorkerMemory));
+      setImmediate(() => {
+        parentPort?.postMessage({ memory: memory() } satisfies WorkerMemory);
+        saveCodeCache();
+      });
     },
     (e: Error) =>
       parentPort?.postMessage({

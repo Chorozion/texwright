@@ -10,7 +10,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
-import nodeModule from "node:module";
 import { fileURLToPath } from "node:url";
 import { CODES, type Diagnostic, Diagnostics, type Fix, formatCompact } from "./diagnostics.js";
 import {
@@ -519,6 +518,7 @@ function provenance(): Record<string, unknown> {
   } catch {
     sha256 = undefined;
   }
-  const cacheDir = (nodeModule as { getCompileCacheDir?: () => string | undefined }).getCompileCacheDir?.();
-  return { version: VERSION, packageRoot: root, code: running, sha256, node: process.version, compileCache: cacheDir ?? null, codes: Object.keys(CODES).length };
+  // Set by the bundle's loader (scripts/bundle.mjs).
+  const cache = (globalThis as Record<symbol, { file?: string } | undefined>)[Symbol.for("texwright.codeCache")];
+  return { version: VERSION, packageRoot: root, code: running, sha256, node: process.version, compileCache: cache?.file ?? null, codes: Object.keys(CODES).length };
 }
