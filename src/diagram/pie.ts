@@ -12,6 +12,7 @@
  */
 
 import { escLabel, formatNumber, MARGIN, measure, paper, parseNumber, plainText, type Stmt, statementsOf, textAt, titleBlock, unknownStatement, baselineFor } from "./chartkit.js";
+import type { ChartSpec } from "../chart.js";
 import { n, svgDocument } from "./svg.js";
 import type { DiagramContext, Rendered } from "./types.js";
 
@@ -90,11 +91,19 @@ export function percentText(v: number, total: number): string {
   return `${p.toFixed(1)}%`;
 }
 
+/** The pie as data; undefined when it shows nothing, or more than a native chart should hold. */
+export function pieSpec(pie: PieChart, title: string | undefined): ChartSpec | undefined {
+  const slices = pie.slices.filter((s) => s.value > 0);
+  if (!slices.length || slices.length > 1000) return undefined;
+  return { kind: "pie", ...(title ? { title } : {}), categories: slices.map((s) => s.label), series: [{ name: title ?? "", values: slices.map((s) => s.value) }], ...(pie.showData ? { labels: true } : {}) };
+}
+
 export function renderPie(src: string, ctx: DiagramContext): Rendered {
   const t = ctx.theme;
   const pie = parsePie(src, ctx);
   if (pie.title && !ctx.title) ctx.title = pie.title;
   const title = pie.title ?? ctx.title;
+  const chart = pieSpec(pie, title);
   const total = pie.slices.reduce((s, x) => s + x.value, 0);
   const slices = pie.slices.filter((s) => s.value > 0);
   const fs = t.fontSize;
@@ -210,7 +219,7 @@ export function renderPie(src: string, ctx: DiagramContext): Rendered {
       out.push(textAt(escLabel(labelText(s)), tx, nameY, fs, t.text, { align }));
       out.push(plainText(detail(s), tx, baselineFor(nameY + lineH / 2 + small * 0.62, small), small, t.mutedText, align));
     }
-    return { svg: svgDocument(width, height, out.join(""), t, title), width, height };
+    return { svg: svgDocument(width, height, out.join(""), t, title), width, height, ...(chart ? { chart } : {}) };
   }
 
   // Legend at the right: swatch, name, share right-aligned, value.
@@ -237,7 +246,7 @@ export function renderPie(src: string, ctx: DiagramContext): Rendered {
     out.push(plainText(s.pct, px, baselineFor(y, small), small, t.mutedText, "end"));
     if (valW) out.push(plainText(s.val, px + 14 + valW, baselineFor(y, small), small, t.mutedText, "end"));
   });
-  return { svg: svgDocument(width, height, out.join(""), t, title), width, height };
+  return { svg: svgDocument(width, height, out.join(""), t, title), width, height, ...(chart ? { chart } : {}) };
 }
 
 function decimalsOf(v: number): number {

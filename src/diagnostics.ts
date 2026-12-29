@@ -94,6 +94,8 @@ export const CODES = {
   SVG001: { severity: "warning", summary: "SVG feature drawn approximately or left out" },
   DIAG001: { severity: "error", summary: "Diagram (Mermaid) source could not be read" },
   DIAG002: { severity: "warning", summary: "A code block meant as a diagram is shown as code (misspelt or missing language)" },
+  CHART001: { severity: "error", summary: "Part of a ```chart block could not be read and is missing from the chart" },
+  CHART002: { severity: "warning", summary: "Something in a ```chart block was read a likely way; the chart is drawn" },
   TIKZ001: { severity: "warning", summary: "TikZ or pgfplots feature drawn approximately or left out" },
   PST001: { severity: "warning", summary: "PSTricks feature drawn approximately or left out" },
   FONT001: { severity: "warning", summary: "Character missing from every available font" },
