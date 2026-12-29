@@ -54,6 +54,13 @@ function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
 }
 
+/** What someone sees who opens the package: its icon, and how to start. */
+function front(dir, icon, how) {
+  cpSync(join(root, "packages/icon.png"), join(dir, icon));
+  cpSync(join(root, "LICENSE"), join(dir, "LICENSE"));
+  write(join(dir, "README.md"), `# texwright\n\n${about.description}. ${how}\n\nIt runs on your computer, needs Node.js 20 or newer and nothing else, and sends nothing anywhere.\n\nTry: "Write a two-page report on our third quarter from these numbers, as a Word file."\n\nSource and guides: ${about.homepage}\n`);
+}
+
 /** `dir` as a ZIP, paths from `base`. */
 function zip(dir, target, base = dir) {
   const z = new ZipWriter();
@@ -74,6 +81,7 @@ zip(skill, join(out, "texwright-skill.zip"), join(out, "skill"));
 const listed = await createMcpServer({ root }).handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
 const extension = join(out, "claude-extension");
 engine(extension);
+front(extension, "icon.png", "This extension asks for one folder and works only inside it.");
 write(join(extension, "manifest.json"), {
   manifest_version: "0.3",
   name: "texwright",
@@ -85,6 +93,7 @@ write(join(extension, "manifest.json"), {
   repository: { type: "git", url: "https://github.com/Chorozion/texwright" },
   homepage: about.homepage,
   license: about.license,
+  icon: "icon.png",
   keywords: about.keywords,
   server: {
     type: "node",
@@ -103,6 +112,7 @@ zip(extension, join(out, `texwright-${pkg.version}.mcpb`));
 const claude = join(out, "claude-marketplace");
 engine(join(claude, "texwright", "engine"));
 cpSync(skill, join(claude, "texwright/skills/texwright"), { recursive: true });
+front(join(claude, "texwright"), ".claude-plugin/icon.png", "This plugin adds the texwright skill and its MCP server, which works inside your project folder.");
 write(join(claude, "texwright/.claude-plugin/plugin.json"), {
   name: "texwright",
   version: pkg.version,
@@ -123,6 +133,7 @@ const plugin = join(openai, "plugins/texwright");
 engine(join(plugin, "engine"));
 cpSync(skill, join(plugin, "skills/texwright"), { recursive: true });
 write(join(plugin, "skills/texwright/agents/openai.yaml"), 'interface:\n  display_name: "texwright"\n  short_description: "Documents, slides and Office files from text"\n');
+front(plugin, "icon.png", "This plugin adds the texwright skill and its MCP server, which keeps documents in Documents/texwright.");
 // sx: neither layout can say which folder the user is working in, so documents go to one of their own.
 const server = { command: "node", args: ["./engine/dist/cli.mjs", "mcp", "--root", "~/Documents/texwright"], cwd: "./" };
 const shown = { displayName: "texwright", shortDescription: "Documents, slides and Office files from text", longDescription: about.description, developerName: "SOPHIA XT LLC", category: "Productivity", capabilities: ["Read", "Write"], websiteURL: about.homepage };
