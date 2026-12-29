@@ -38,7 +38,7 @@ describe("mcp server", () => {
 
   test("lists its tools", async () => {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["check_document", "fix_document", "get_guide", "get_schema", "new_document", "outline_document", "preview_page", "render_document", "repair_document"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["check_document", "fix_document", "get_guide", "get_schema", "new_document", "outline_document", "preview_page", "quality_report", "render_document", "repair_document"]);
     const render = tools.find((t) => t.name === "render_document")!;
     assert.ok((render.inputSchema.properties as Record<string, unknown>).source);
   });
@@ -207,7 +207,7 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     const { tools } = (await call(server, { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} })).result;
     assert.deepEqual(
       tools.map((t: { name: string }) => t.name),
-      ["render_document", "preview_page", "check_document", "fix_document", "repair_document", "outline_document", "get_schema", "get_guide", "new_document"],
+      ["render_document", "preview_page", "check_document", "fix_document", "repair_document", "quality_report", "outline_document", "get_schema", "get_guide", "new_document"],
     );
     for (const t of tools) {
       assert.equal(t.inputSchema.type, "object");

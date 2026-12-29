@@ -8,6 +8,7 @@
  *   geometry: margin=2cm     margin: 1in          landscape: true
  *   page-numbers: right      header: Draft        footer: Internal
  *   max-pages: 1             (the layout is tightened to fit; see src/fit.ts)
+ *   layout-repair: false     (tables, long tokens and page breaks are left as they come)
  */
 
 import type { Meta, Pos } from "./ast.js";
@@ -32,6 +33,10 @@ export interface LayoutOptions {
   fontSize?: number;
   /** Page limit the PDF is fitted to (src/fit.ts). */
   maxPages?: number;
+  /** Fit what does not fit without changing the text (default on). */
+  layoutRepair?: boolean;
+  /** Used where neither the options nor the document set them: what the repair loop tries (src/repair.ts). */
+  suggested?: { margin?: string; fontSize?: number };
 }
 
 const LENGTH = /^\s*\d+(?:\.\d+)?\s*(?:in|cm|mm|pt|px|pc)\s*$/i;
@@ -171,6 +176,13 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     }
   }
 
+  if (out.layoutRepair === undefined) {
+    const raw = x["layout-repair"] ?? x.layoutRepair;
+    const v = raw === undefined ? undefined : flag(raw);
+    if (raw !== undefined && v === undefined) bad("layout-repair", raw, "Use true or false", ["true", "false"]);
+    out.layoutRepair = v;
+  }
+
   // Read by the typesetter (src/typeset/index.ts); only checked here.
   if (x.microtype !== undefined && parseMicrotype(x.microtype, undefined) === undefined) {
     bad("microtype", x.microtype, 'Use true or false, or options such as "protrusion=true, expansion=false"');
@@ -185,6 +197,8 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
       else bad("fontsize", raw, 'Use a size in points from 6 to 24, e.g. "12pt"');
     }
   }
+  out.margin ??= opts.suggested?.margin;
+  out.fontSize ??= opts.suggested?.fontSize;
   return out;
 }
 

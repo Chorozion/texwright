@@ -32,6 +32,10 @@ export interface WalkVisitor {
   outline?(title: string, level: number, dest: string): void;
   /** Every mark, with its position (baseline in an hlist, current top in a vlist). */
   mark?(mark: Mark, x: number, y: number): void;
+  /** Before a box's content (not called for empty boxes), with its top-left corner. */
+  enter?(box: HBox | VBox, x: number, top: number): void;
+  /** After it. */
+  leave?(box: HBox | VBox): void;
 }
 
 interface LineCtx {
@@ -131,6 +135,7 @@ export class Walker {
   }
 
   private hlist(box: HBox, left: number, baseline: number): void {
+    this.v.enter?.(box, left, baseline - box.height);
     let h = left;
     for (const c of box.children) {
       switch (c.t) {
@@ -190,6 +195,7 @@ export class Walker {
           break;
       }
     }
+    this.v.leave?.(box);
   }
 
   private hleaders(g: Glue, box: HBox, left: number, h: number, size: number, baseline: number): void {
@@ -217,6 +223,7 @@ export class Walker {
   }
 
   private vlist(box: VBox, left: number, top: number): void {
+    this.v.enter?.(box, left, top);
     let v = top;
     for (const c of box.children) {
       switch (c.t) {
@@ -264,6 +271,7 @@ export class Walker {
           break;
       }
     }
+    this.v.leave?.(box);
   }
 
   /** Material placed directly in a vlist forms its own line for link purposes. */

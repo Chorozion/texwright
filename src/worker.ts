@@ -3,7 +3,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { parentPort } from "node:worker_threads";
-import { type ConvertOptions, check, convert, fixDocument, outline, preview } from "./index.js";
+import { type ConvertOptions, check, convert, fixDocument, outline, preview, quality } from "./index.js";
 import { type IsolatedRequest, type IsolatedResult, type WorkerMemory, type WorkerRequest, type WorkerResponse, WORKER_LIMIT_BYTES } from "./isolate.js";
 import { clearCaches } from "./util/lru.js";
 
@@ -38,6 +38,10 @@ async function run(req: IsolatedRequest): Promise<IsolatedResult> {
   if (req.op === "preview") {
     const res = preview(req.options);
     return { ok: res.ok, diagnostics: res.diagnostics, pageCount: res.pageCount, pages: res.pages, placement: res.placement };
+  }
+  if (req.op === "quality") {
+    const report = quality(req.options);
+    return { ok: report.pass, diagnostics: [], quality: report };
   }
   const res = await convert(req.options as ConvertOptions);
   return { ok: res.ok, diagnostics: res.diagnostics, output: res.output, stats: res.stats, ...(res.placement ? { placement: res.placement } : {}) };

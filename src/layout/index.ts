@@ -13,3 +13,5 @@ export * from "./microtype.js";
 export * from "./pagebuilder.js";
 export * from "./walk.js";
 export * from "./shipout.js";
+export * from "./tags.js";
+export * from "./split.js";

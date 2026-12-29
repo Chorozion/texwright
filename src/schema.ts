@@ -362,6 +362,119 @@ const DIAGNOSTICS_SCHEMA: JsonSchema = {
   $defs: { Diagnostic: DIAGNOSTIC, Fix: FIX },
 };
 
+const SECTION_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    ok: bool("No errors or warnings left in this section"),
+    findings: { type: "array", items: { type: "integer" }, description: "Ids of its findings" },
+    measurements: { type: "object", additionalProperties: true, description: "Counts and measures (sizes in points); names may be added" },
+  },
+  required: ["ok", "findings", "measurements"],
+  additionalProperties: false,
+};
+
+const RULE_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: { first: { type: "number" }, further: { type: "number" }, cap: { type: "number" } },
+  required: ["first", "further", "cap"],
+  additionalProperties: false,
+};
+
+const REPORT_SECTIONS = ["structure", "references", "math", "layout", "typography", "tables", "images", "accessibility"];
+
+const QUALITY_SCHEMA: JsonSchema = {
+  $schema: DRAFT,
+  title: "texwright quality report",
+  description: "What `texwright report --json` and quality() give; `version` rises when a field changes meaning or goes away",
+  type: "object",
+  properties: {
+    version: { type: "integer", enum: [1] },
+    kind: { type: "string", enum: ["pages", "slides"] },
+    file: str(),
+    strictness: { type: "string", enum: ["draft", "standard", "strict"], description: "draft: no errors. standard: no errors, scoring.standardScore points and nothing cut off by the edge of the page. strict: no errors and no warnings" },
+    pass: bool(),
+    score: { type: "number", description: "0 to 100: 100 less the points of scoring.deductions, not below 0" },
+    scoring: {
+      type: "object",
+      properties: {
+        start: { type: "number", enum: [100] },
+        rules: { type: "object", properties: { error: RULE_SCHEMA, warning: RULE_SCHEMA, info: RULE_SCHEMA }, required: ["error", "warning", "info"], additionalProperties: false, description: "Points for the first finding of a code, for each further one, and at most" },
+        standardScore: { type: "number" },
+        deductions: {
+          type: "array",
+          items: { type: "object", properties: { code: str(), severity: { type: "string", enum: ["error", "warning", "info"] }, count: { type: "integer" }, points: { type: "number" } }, required: ["code", "severity", "count", "points"], additionalProperties: false },
+        },
+      },
+      required: ["start", "rules", "standardScore", "deductions"],
+      additionalProperties: false,
+    },
+    counts: {
+      type: "object",
+      properties: Object.fromEntries(["errors", "warnings", "infos", "repaired", "fixable", "manual"].map((k) => [k, { type: "integer" }])),
+      required: ["errors", "warnings", "infos", "repaired", "fixable", "manual"],
+      additionalProperties: false,
+    },
+    sections: { type: "object", properties: Object.fromEntries(REPORT_SECTIONS.map((k) => [k, SECTION_SCHEMA])), required: REPORT_SECTIONS, additionalProperties: false },
+    pages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          page: { type: "integer", description: "Page or slide number" },
+          width: { type: "number", description: "Points" },
+          height: { type: "number" },
+          filled: { type: "number", description: "Share of the text area's height used, 0 to 1" },
+          findings: { type: "array", items: { type: "integer" } },
+        },
+        required: ["page", "width", "height", "findings"],
+        additionalProperties: false,
+      },
+    },
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          section: { type: "string", enum: REPORT_SECTIONS },
+          status: { type: "string", enum: ["repaired", "fixable", "manual"], description: "repaired: already put right by the layout. fixable: `fix` is the edit. manual: needs a look" },
+          code: str("Stable code, e.g. LAY006"),
+          severity: { type: "string", enum: ["error", "warning", "info"] },
+          message: str(),
+          hint: str(),
+          where: {
+            type: "object",
+            properties: {
+              page: { type: "integer" },
+              slide: { type: "integer" },
+              box: { type: "array", items: { type: "number" }, description: "x, y, width, height in points from the page's top-left corner" },
+              file: str(),
+              line: { type: "integer" },
+              col: { type: "integer" },
+              element: str("table, cell, text, image, header ..."),
+            },
+            additionalProperties: false,
+          },
+          measured: { type: "object", additionalProperties: true, description: "What was measured, in points unless the name says otherwise" },
+          repaired: bool(),
+          fix: { $ref: "#/$defs/Fix" },
+        },
+        required: ["id", "section", "status", "code", "severity", "where"],
+        additionalProperties: false,
+      },
+    },
+    checks: {
+      type: "object",
+      properties: { layout: bool("The pages were laid out and measured"), visual: { description: "Resolution and number of pages drawn and looked at, or false" } },
+      required: ["layout", "visual"],
+      additionalProperties: false,
+    },
+  },
+  required: ["version", "kind", "strictness", "pass", "score", "scoring", "counts", "sections", "pages", "findings", "checks"],
+  additionalProperties: false,
+  $defs: { Fix: FIX },
+};
+
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** JSON Schema of the document tree (a fresh copy). */
@@ -372,6 +485,11 @@ export function documentJsonSchema(): JsonSchema {
 /** JSON Schema of the CLI's JSON diagnostics report (a fresh copy). */
 export function diagnosticJsonSchema(): JsonSchema {
   return clone(DIAGNOSTICS_SCHEMA);
+}
+
+/** JSON Schema of the quality report (a fresh copy). */
+export function qualityJsonSchema(): JsonSchema {
+  return clone(QUALITY_SCHEMA);
 }
 
 export type DocumentValidation = { ok: true; document: Document; issues: [] } | { ok: false; issues: ValidationIssue[] };

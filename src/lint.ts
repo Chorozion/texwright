@@ -11,7 +11,7 @@
  *   LAY005   (a note) the first line of a paragraph of four or more lines alone at the foot of a page,
  *            or the short last line (under half the column) of one of three or more alone at the head
  *            of the next: the page builder weighs these against other breaks, as TeX does, and can lose
- *   LAY006   a table, image or display wider than the text column by more than 2pt
+ * What sticks out or overlaps (LAY001, LAY006, LAY008) is measured in src/quality/inspect.ts.
  *
  * Every check is one pass over what is already there: no extra layout.
  */
@@ -107,12 +107,6 @@ export function lintDocument(doc: Document, diagnostics: Diagnostics): void {
  */
 const FLOAT_DRIFT = 2;
 
-/**
- * Allowance before a box counts as wider than the column: under about 2 mm into the margin is hard to
- * see. (At 2pt, three benchmark documents more were flagged for displays 4 to 6pt over.)
- */
-const WIDTH_FUZZ = 6;
-
 /** The text of a line, as its glyphs spell it. */
 function lineText(n: HNode | VNode): string {
   if (n.t === "glyphs") return n.text.join("");
@@ -197,25 +191,7 @@ function findParagraph(doc: Document, snippet: string): Pos | undefined {
   return found;
 }
 
-/** The table or code block whose text starts like `text` (neither has an anchor without a label). */
-function findTable(doc: Document, text: string): Block | undefined {
-  const squeeze = (t: string) => t.replace(/\s+/g, "");
-  const key = squeeze(text).slice(0, 16);
-  if (key.length < 4) return undefined;
-  let found: Block | undefined;
-  const visit = (list: Block[]) => {
-    for (const b of list) {
-      if (found) return;
-      if (b.t === "Table" && squeeze([...b.head, ...b.body].map((row) => row.map((cell) => plainText(cell.content)).join("")).join("")).includes(key)) found = b;
-      else if (b.t === "CodeBlock" && squeeze(b.text).includes(key)) found = b;
-      for (const kids of childBlocks(b)) visit(kids);
-    }
-  };
-  visit(doc.blocks);
-  return found;
-}
-
-/** LAY004, LAY005 and LAY006 over built pages. */
+/** LAY004 and LAY005 over built pages. */
 export function lintLayout(pages: readonly Page[], anchors: ReadonlyMap<string, AnchorInfo>, doc: Document, textWidth: number, diagnostics: Diagnostics): void {
   // Blocks by anchor id, for positions.
   const byId = new Map<string, Block>();
@@ -279,19 +255,6 @@ export function lintLayout(pages: readonly Page[], anchors: ReadonlyMap<string, 
           hint: "Shorten the paragraph by a few words, or lengthen the text above by a line",
         });
       }
-    }
-    // LAY006: displays, tables and images wider than the column (lines are LAY001's).
-    const wide = [...(text?.children ?? []), ...page.body.children.filter((c) => c !== text)];
-    for (const c of wide) {
-      if ((c.t !== "hbox" && c.t !== "vbox" && c.t !== "image" && c.t !== "drawing") || paragraphLine(c)) continue;
-      const over = Math.max(c.width, inkWidth(c)) - textWidth;
-      if (over <= WIDTH_FUZZ) continue;
-      const id = anchorsIn(c)[0];
-      const b = id ? byId.get(id) : findTable(doc, lineText(c));
-      const what = b?.t === "Table" ? "A table" : b?.t === "Figure" ? "A figure" : b?.t === "MathBlock" ? "A displayed formula" : b?.t === "CodeBlock" ? "A code block" : c.t === "image" ? "An image" : "A box";
-      diagnostics.add("LAY006", `${what} on page ${page.number} is ${over.toFixed(1)}pt wider than the text column`, b && "pos" in b ? b.pos : undefined, {
-        hint: b?.t === "CodeBlock" ? "Break the long code lines; code is not wrapped" : "Give it a width (width=100%), use fewer or narrower columns, or break the formula over lines",
-      });
     }
   }
 }

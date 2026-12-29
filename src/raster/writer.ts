@@ -34,6 +34,8 @@ export interface RasterWriter extends PdfDocumentWriter {
   readonly warnings: string[];
   /** The pages drawn, in order. */
   readonly pages: readonly RasterPage[];
+  /** A page of its own, kept out of `pages`: for checks that read pixels and never encode them. */
+  canvas(width: number, height: number, number: number): RasterPage;
 }
 
 export const MIN_DPI = 10;
@@ -187,6 +189,14 @@ class Writer implements RasterWriter, RasterHost {
     const page = new RasterPage(this, n, width, height, w, h, this.transparent);
     this.pages.push(page);
     return page;
+  }
+
+  canvas(width: number, height: number, number: number): RasterPage {
+    this.checkOpen();
+    const w = pixels(width, this.dpi);
+    const h = pixels(height, this.dpi);
+    if (!(w * h <= MAX_PAGE_PIXELS)) throw new PdfError(`page ${number} would be ${w}x${h} pixels at ${this.dpi} dpi, more than the ${MAX_PAGE_PIXELS / 1e6} megapixel limit`);
+    return new RasterPage(this, number, width, height, w, h, false);
   }
 
   outline(): void {

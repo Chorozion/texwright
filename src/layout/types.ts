@@ -213,7 +213,7 @@ export type Mark =
   | { t: "link-end" }
   | { t: "outline"; title: string; level: number; dest: string } // a PDF bookmark
   | { t: "footnote"; content: VBox } // inserted at the foot of the page that holds this mark
-  | { t: "float"; content: VBox; placement: "here" | "top" | "bottom" | "page" } // figures/tables
+  | { t: "float"; content: VBox; placement: "here" | "top" | "bottom" | "page"; sideways?: boolean } // figures/tables; sideways: on a landscape page of its own
   | { t: "struct"; tag: string; open: boolean }; // tagged-PDF structure, optional
 
 export interface HBox {
