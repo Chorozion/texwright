@@ -95,7 +95,7 @@ Rules worth knowing:
 
 ## Diagrams
 
-A ```` ```chart ```` block is drawn from its numbers, and becomes a chart people can edit in Word and PowerPoint files. Types: column, bar, line, area, pie, doughnut, scatter; `stacked: true` or `percent: true` stacks them, and `line:` beside `series:` puts lines over columns.
+A ```` ```chart ```` block is drawn from its numbers, and becomes a chart people can edit in Word and PowerPoint files. Types: column, bar, line, area, pie, doughnut, scatter; `stacked: true` stacks them by value and `stacked: percent` to 100%, and `line:` beside `series:` puts lines over columns.
 
 ````markdown
 ```{.chart #fig:rev caption="Revenue by quarter" width="80%"}

@@ -74,6 +74,8 @@ const SYMBOL_FIXES: Record<string, string> = { "|<": "|{", "o<": "o{", ">|": "}|
 
 const ENT = String.raw`("[^"]+"|[\p{L}_][\p{L}\p{N}_\-]*)(?:\[\s*("[^"]*"|[^\]]*)\s*\])?(?::::([\w-]+))?`;
 const REL_RE = new RegExp(String.raw`^${ENT}\s+(\S{2})(--|\.\.|\.-|-\.)(\S{2})\s+${ENT}\s*(?::\s*(.*))?$`, "u");
+/** The same with no spaces around the symbols: A||--o{B : has. */
+const TIGHT_REL_RE = new RegExp(String.raw`^${ENT}\s*([|}o]{2})(--|\.\.|\.-|-\.)([|{o]{2})\s*${ENT}\s*(?::\s*(.*))?$`, "u");
 const WORD_REL_RE = new RegExp(String.raw`^${ENT}\s+([a-z0-9()+ ]+?)\s+(optionally\s+to|to)\s+([a-z0-9()+ ]+?)\s+${ENT}\s*(?::\s*(.*))?$`, "iu");
 const BLOCK_RE = new RegExp(String.raw`^${ENT}\s*(\{)?\s*(.*)$`, "u");
 const TYPE = String.raw`[\p{L}_](?:[\p{L}\p{N}_\-\[\]<>~.]|\([^)]*\))*`;
@@ -151,7 +153,7 @@ export function parseErDiagram(src: string, errors: DiagramError[]): ErDiagram {
       Object.assign(touch(m[1]).style, parseStyle(m[2]));
       continue;
     }
-    if ((m = REL_RE.exec(text))) {
+    if ((m = REL_RE.exec(text) ?? TIGHT_REL_RE.exec(text))) {
       const [, a, aAlias, aCls, left, line, right, b, bAlias, bCls, label] = m;
       const atA = SYMBOLS[left];
       const atB = SYMBOLS[right];
