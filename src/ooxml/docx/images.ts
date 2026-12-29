@@ -7,7 +7,6 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type Inline, plainText } from "../../ast.js";
 import { type BrandLogo, brandRgb } from "../../brand.js";
@@ -23,6 +22,7 @@ import { type ChartStyle, chartGraphic, chartParts } from "../chart.js";
 import { svgToPng } from "../picture.js";
 import { el } from "../xml.js";
 import type { Media, Rels } from "./parts.js";
+import { readBytes } from "../../util/files.js";
 
 type ImageNode = Extract<Inline, { t: "Image" }>;
 
@@ -109,7 +109,7 @@ export class Images {
       if (data) {
         mime = data[1]!.toLowerCase();
         bytes = data[2] ? new Uint8Array(Buffer.from(data[3]!, "base64")) : new TextEncoder().encode(decodeURIComponent(data[3]!));
-      } else if (res.path) bytes = new Uint8Array(readFileSync(res.path));
+      } else if (res.path) bytes = new Uint8Array(readBytes(res.path));
     } catch (e) {
       d.add("IMG001", `${name} could not be read: ${(e as Error).message}`, i.pos);
       return undefined;
@@ -142,7 +142,7 @@ export class Images {
       const r = resolveImage(href, policy, d, i.pos);
       if (!r.path || r.mime === "image/svg+xml" || r.mime === "application/pdf") return undefined;
       try {
-        return new Uint8Array(readFileSync(r.path));
+        return new Uint8Array(readBytes(r.path));
       } catch {
         return undefined;
       }

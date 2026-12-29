@@ -131,6 +131,12 @@ function inside(a: Placed, b: Placed): boolean {
   return false;
 }
 
+/** Whether a run holds more than spaces. */
+function hasInk(text: readonly string[]): boolean {
+  for (const t of text) if (t.charCodeAt(0) > 32 && t.charCodeAt(0) < 127) return true;
+  return text.some((t) => t.trim() !== "");
+}
+
 function snippet(s: string): string {
   const t = s.replace(/[\u00ad\u200b]/g, "").replace(/\s+/g, " ").trim();
   return t.length > 32 ? `${t.slice(0, 31)}…` : t;
@@ -148,6 +154,14 @@ function inspectPage(page: Page, g: PageGeometry, out: Inspection, keep: boolean
   const atoms: Atom[] = [];
   const stack: { box: HBox | VBox; el: Placed }[] = [];
   let current: Placed | undefined;
+  // Runs of one size follow each other, so their glyphs are counted together.
+  let size = 0;
+  let glyphs = 0;
+  const counted = () => {
+    const at = Math.round(size * 10) / 10;
+    if (glyphs) out.sizes.set(at, (out.sizes.get(at) ?? 0) + glyphs);
+    glyphs = 0;
+  };
   const atom = (x0: number, y0: number, x1: number, y1: number, picture: boolean) => {
     grow(current, x0, y0, x1, y1);
     if (current && atoms.length < MAX_ATOMS && x1 > x0 && y1 > y0) atoms.push({ x0, y0, x1, y1, el: current, picture });
@@ -174,10 +188,13 @@ function inspectPage(page: Page, g: PageGeometry, out: Inspection, keep: boolean
       current = stack[stack.length - 1]?.el;
     },
     glyphs: (run, x, baseline, space) => {
-      if (!run.width || !run.text.some((t) => t.trim())) return;
+      if (!run.width || !hasInk(run.text)) return;
       atom(x, baseline - run.height, x + run.width, baseline + run.depth, false);
-      const size = Math.round(run.size * 10) / 10;
-      out.sizes.set(size, (out.sizes.get(size) ?? 0) + run.gids.length);
+      if (run.size !== size) {
+        counted();
+        size = run.size;
+      }
+      glyphs += run.gids.length;
       if (current) {
         current.size = Math.max(current.size, run.size);
         if (current.text.length < 48) current.text += (space ? " " : "") + run.text.join("");
@@ -188,6 +205,7 @@ function inspectPage(page: Page, g: PageGeometry, out: Inspection, keep: boolean
     image: (n, x, baseline) => atom(x, baseline - n.height, x + n.width, baseline, true),
     drawing: (n, x, baseline) => atom(x, baseline - n.height, x + n.width, baseline + n.depth, true),
   }).vbox(page.box, 0, 0);
+  counted();
 
   const { left, right, top } = g.margins;
   const textWidth = g.pageWidth - left - right;
@@ -281,9 +299,28 @@ function holderOver(c: Placed): number {
   return Math.max(c.x1 - (c.x + c.tag.inner!.right), c.x + c.tag.inner!.left - c.x0);
 }
 
+/** The elements whose extents cross another's that is not around or inside them: the only ones whose ink can. */
+function crossing(els: Placed[]): Set<Placed> {
+  els.sort((a, b) => a.y0 - b.y0);
+  const out = new Set<Placed>();
+  let live: Placed[] = [];
+  for (const b of els) {
+    live = live.filter((a) => a.y1 - b.y0 >= OVERLAP_MIN);
+    for (const a of live) {
+      if (Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) < OVERLAP_MIN || Math.min(a.y1, b.y1) - b.y0 < OVERLAP_MIN || inside(a, b) || inside(b, a)) continue;
+      out.add(a).add(b);
+    }
+    live.push(b);
+  }
+  return out;
+}
+
 /** Pairs of elements whose ink lies on top of each other, one report a pair. */
-function overlaps(atoms: Atom[], bounds: (x0: number, y0: number, x1: number, y1: number) => Bounds, problem: (p: Omit<LayoutProblem, "page">) => void, page: number): void {
-  atoms.sort((a, b) => a.y0 - b.y0);
+function overlaps(all: Atom[], bounds: (x0: number, y0: number, x1: number, y1: number) => Bounds, problem: (p: Omit<LayoutProblem, "page">) => void, page: number): void {
+  // sx: comparing every word with every other took a tenth of a render. On most pages no two elements even touch.
+  const near = crossing([...new Set(all.map((a) => a.el))]);
+  if (!near.size) return;
+  const atoms = all.filter((a) => near.has(a.el)).sort((a, b) => a.y0 - b.y0);
   const worst = new Map<string, { a: Atom; b: Atom; x0: number; y0: number; x1: number; y1: number }>();
   const ids = new Map<Placed, number>();
   const id = (p: Placed) => {

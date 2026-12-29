@@ -13,6 +13,7 @@
 - PDFs are tagged: headings, paragraphs, lists, tables with header cells, figures with their descriptions, formulas with their source, links and notes, in reading order, with running heads and repeated table headers left out. `tagged: false` turns it off. Files grow by about a sixth. No PDF/UA claim is written.
 - Notes in tables were counted more than once when the table was measured, so note numbers skipped (1, 6, 7). Each note is counted once.
 - Markdown lists numbered `1)` keep the parenthesis.
+- Files a document uses are read again only when they have changed; box copies, the PDF writer and the overlap check do less work.
 - `npm run bench:suite` measures every output, the Word and PowerPoint packages, the quality scores, how many deliberate mistakes are caught and repaired, and times, and compares two runs. Its first run found that a code block left open before another one went unreported; it is MD001 now.
 - `pagetitle:` gives a document a title for tabs, file properties and screen readers without printing it. A table whose bold names go down the side has its first column tagged as row headers. The starter templates state their language and score 100.
 - The REST API has `POST /v1/report`, and both clients have `report()`: the quality report for programs that call the server.

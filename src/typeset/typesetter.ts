@@ -7,7 +7,6 @@
  * raster images (embedded by the PDF writer) or SVG drawn as vectors.
  */
 
-import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type Block, type CiteNode, type Document, type Inline, type Pos, hasQedHere, listLabel, plainText } from "../ast.js";
 import type { Diagnostics } from "../diagnostics.js";
@@ -52,6 +51,7 @@ import { type TableHost, setTable } from "./table.js";
 import type { TextStyle } from "../layout/index.js";
 import type { MathOptions, MathResult } from "../math/api.js";
 import { type CacheEvent, Lru, type Recorder, cloneBoxes, fingerprint, keyOf, recorderFor, replayDiagnostics, shapeId } from "./cache.js";
+import { readBytes } from "../util/files.js";
 
 const FIL = 1 as const;
 const FILL = 2 as const;
@@ -1363,7 +1363,7 @@ export class Typesetter {
       if (!bytes) d.add("IMG001", "A data: image URL could not be decoded", i.pos, { hint: "It should read data:image/png;base64, followed by the whole Base64 text" });
     } else if (res.path) {
       try {
-        bytes = new Uint8Array(readFileSync(res.path));
+        bytes = new Uint8Array(readBytes(res.path));
       } catch (e) {
         d.add("IMG001", `Image ${shortSource(i.src)} could not be read: ${(e as Error).message.split("\n")[0]}`, i.pos, { hint: "Open it in an image viewer; if it is damaged, export it again as PNG, JPEG or SVG" });
       }
@@ -1410,7 +1410,7 @@ export class Typesetter {
       const r = resolveImage(href, policy, d, i.pos);
       if (!r.path || r.mime === "image/svg+xml" || r.mime === "application/pdf") return undefined;
       try {
-        return this.ctx.writer.addImage(new Uint8Array(readFileSync(r.path)));
+        return this.ctx.writer.addImage(new Uint8Array(readBytes(r.path)));
       } catch {
         return undefined;
       }

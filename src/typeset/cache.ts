@@ -23,6 +23,7 @@
  */
 
 import type { Diagnostics } from "../diagnostics.js";
+import type { HBox, VBox } from "../layout/types.js";
 import { Lru, cachesDisabled as disabled, idOf, keyOf } from "../util/lru.js";
 
 export { Lru, cacheStats, clearCaches, idOf, keyOf, setCachesEnabled } from "../util/lru.js";
@@ -137,11 +138,28 @@ export function cloneBoxes<T>(value: T, count?: { n: number }): T {
     }
     n++;
     if (Array.isArray(v)) {
+      // sx: nearly all of a line is these four, so they are passed on without a call each.
       const out: unknown[] = new Array(v.length);
-      for (let i = 0; i < v.length; i++) out[i] = walk(v[i], depth + 1);
+      for (let i = 0; i < v.length; i++) {
+        const x = v[i] as { t?: unknown; gids?: unknown } | null | undefined;
+        const t = x?.t;
+        if (t === "glyphs" || t === "glue" || t === "kern" || t === "penalty") {
+          n += t === "glyphs" && Array.isArray(x!.gids) ? 1 + (x!.gids.length >> 3) : 1;
+          out[i] = x;
+        } else out[i] = walk(x, depth + 1);
+      }
       return out;
     }
     const t = (v as { t?: unknown }).t;
+    if (t === "hbox" || t === "vbox") {
+      const out = { ...(v as HBox | VBox) };
+      out.children = walk(out.children, depth + 1) as typeof out.children & HBox["children"] & VBox["children"];
+      if (out.glueSet) {
+        n++;
+        out.glueSet = { ...out.glueSet };
+      }
+      return out;
+    }
     if (typeof t === "string" && LEAVES.has(t)) {
       // A shared leaf still weighs: a glyph run by its glyphs.
       const gids = (v as { gids?: unknown }).gids;

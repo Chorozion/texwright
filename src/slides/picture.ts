@@ -8,7 +8,6 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type Inline, plainText } from "../ast.js";
 import { type ChartSpec, chartOf } from "../chart.js";
@@ -19,6 +18,7 @@ import { imageId } from "../pdf/images.js";
 import { type EmbeddedImageRef, decodeDataUrl, isEmbeddedImage, rasterSize } from "../svg/image.js";
 import { svgToDrawing } from "../svg/index.js";
 import { type ImagePolicy, resolveImage } from "../write/assets.js";
+import { readBytes } from "../util/files.js";
 
 type ImageNode = Extract<Inline, { t: "Image" }>;
 
@@ -43,7 +43,7 @@ function readerFor(path: string, policy: ImagePolicy, diagnostics: Diagnostics, 
     const r = resolveImage(href, beside, diagnostics, node.pos);
     if (!r.path || (r.mime !== "image/png" && r.mime !== "image/jpeg")) return undefined;
     try {
-      const bytes = new Uint8Array(readFileSync(r.path));
+      const bytes = new Uint8Array(readBytes(r.path));
       const format = r.mime === "image/png" ? "png" : "jpeg";
       const size = rasterSize(bytes, format);
       return size && ({ id: imageId(bytes), pixelWidth: size.width, pixelHeight: size.height, bytes, format } as EmbeddedImageRef);
@@ -112,7 +112,7 @@ export function loadPicture(node: ImageNode, policy: ImagePolicy, diagnostics: D
     else diagnostics.add("IMG001", "A data: image URL could not be decoded", node.pos);
   } else if (res.path) {
     try {
-      bytes = new Uint8Array(readFileSync(res.path));
+      bytes = new Uint8Array(readBytes(res.path));
     } catch (e) {
       diagnostics.add("IMG001", `Image ${node.src} could not be read: ${(e as Error).message}`, node.pos);
     }

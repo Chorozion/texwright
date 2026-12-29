@@ -11,10 +11,11 @@
  */
 
 import { isUtf8 } from "node:buffer";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import type { Diagnostics } from "../diagnostics.js";
 import { closestFix } from "../fixes.js";
+import { readBytes } from "./files.js";
 
 export type TextEncodingName = "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "windows-1252";
 
@@ -114,7 +115,7 @@ export function encodeText(text: string, encoding: TextEncodingName): Uint8Array
 export function readTextFile(path: string): TextFile {
   let bytes: Uint8Array;
   try {
-    bytes = readFileSync(path);
+    bytes = readBytes(path);
   } catch (e) {
     throw readFailure(path, e as NodeJS.ErrnoException);
   }
@@ -129,7 +130,7 @@ export function readTextFile(path: string): TextFile {
 export function readIncluded(path: string, name: string, diagnostics: Diagnostics): string | undefined {
   let bytes: Uint8Array;
   try {
-    bytes = readFileSync(path);
+    bytes = readBytes(path);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR" || code === "ENAMETOOLONG" || code === "EINVAL") return undefined;

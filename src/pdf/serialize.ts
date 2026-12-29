@@ -229,32 +229,49 @@ export class ObjectTable {
     const chunks: Buffer[] = [];
     const md5 = createHash("md5");
     let offset = 0;
-    const push = (b: Buffer) => {
+    // sx: a tagged document has thousands of objects of a few bytes; they are encoded and hashed in runs.
+    let run = "";
+    const flush = () => {
+      if (!run) return;
+      const b = Buffer.from(run, "latin1");
+      run = "";
+      chunks.push(b);
+      md5.update(b);
+    };
+    /** Text of one byte a character. */
+    const text = (s: string) => {
+      run += s;
+      offset += s.length;
+      if (run.length > 65536) flush();
+    };
+    const bytes = (b: Buffer) => {
+      flush();
       chunks.push(b);
       md5.update(b);
       offset += b.length;
     };
     // A comment with four bytes above 127 tells transfer tools the file is binary.
-    push(Buffer.from("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n", "latin1"));
+    text("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
     const offsets: number[] = [];
     for (let i = 0; i < this.bodies.length; i++) {
       const body = this.bodies[i];
       if (body === undefined) throw new PdfError(`internal error: object ${i + 1} was never written`);
       offsets.push(offset);
       if (typeof body === "string") {
-        push(Buffer.from(`${i + 1} 0 obj\n${body}\nendobj\n`, "latin1"));
+        text(`${i + 1} 0 obj\n${body}\nendobj\n`);
       } else {
         const entries = body.dict ? `${body.dict} ` : "";
-        push(Buffer.from(`${i + 1} 0 obj\n<< ${entries}/Length ${body.data.length} >>\nstream\n`, "latin1"));
-        push(Buffer.from(body.data.buffer, body.data.byteOffset, body.data.byteLength));
-        push(Buffer.from("\nendstream\nendobj\n", "latin1"));
+        text(`${i + 1} 0 obj\n<< ${entries}/Length ${body.data.length} >>\nstream\n`);
+        bytes(Buffer.from(body.data.buffer, body.data.byteOffset, body.data.byteLength));
+        text("\nendstream\nendobj\n");
       }
     }
     const xrefAt = offset;
     const size = this.bodies.length + 1;
     let xref = `xref\n0 ${size}\n0000000000 65535 f\r\n`;
     for (const o of offsets) xref += `${String(o).padStart(10, "0")} 00000 n\r\n`;
-    push(Buffer.from(xref, "latin1"));
+    text(xref);
+    flush();
     const id = md5.digest("hex").toUpperCase();
     const trailer = `trailer\n<< /Size ${size} /Root ${root} 0 R /Info ${info} 0 R /ID [<${id}> <${id}>] >>\nstartxref\n${xrefAt}\n%%EOF\n`;
     chunks.push(Buffer.from(trailer, "latin1"));
