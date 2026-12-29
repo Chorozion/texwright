@@ -90,7 +90,7 @@ parentPort?.on("message", ({ id, req }: WorkerRequest) => {
     (e: Error) =>
       parentPort?.postMessage({
         id,
-        result: { ok: false, diagnostics: [{ code: "INT001", severity: "error", message: `Internal error: ${e.message}` }] },
+        result: { ok: false, diagnostics: [{ code: "INT001", severity: "error", message: `texwright failed on this document: ${e.message.split("\n")[0]}`, hint: "This is a bug in texwright, not in your document. Please report it with the input" }] },
       } satisfies WorkerResponse),
   );
 });

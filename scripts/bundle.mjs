@@ -455,6 +455,7 @@ const LAZY = [
   "tikz/",
   "typeset/",
   "util/highlight.js",
+  "util/output.js",
   "util/yaml.js",
 ];
 const lazyUnit = (file) => LAZY.find((prefix) => file.startsWith(prefix));

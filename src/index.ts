@@ -8,17 +8,17 @@
  * document. Exceptions are reserved for programming errors.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { type Document, type Inline, type Meta, type Pos, emptyDocument, plainText, walkBlocks } from "./ast.js";
-import { type Diagnostic, Diagnostics, type Fix } from "./diagnostics.js";
-import { applyFixes } from "./fixes.js";
+import { type Diagnostic, Diagnostics, type Fix, offsetToPos } from "./diagnostics.js";
+import { applyFixes, closestFix } from "./fixes.js";
 import { type Outline, buildOutline } from "./outline.js";
 import { type ParseContext, fileContext, memoryContext } from "./parse/context.js";
 import { parseJsonDocument } from "./parse/json.js";
 import { parseLatex } from "./parse/latex.js";
 import { parseMarkdown } from "./parse/markdown.js";
-import { processCitations } from "./transform/citations.js";
+import { type BibSource, processCitations } from "./transform/citations.js";
 import { type Numbering, allInlines, numberDocument } from "./transform/numbering.js";
 import { liftMacros } from "./transform/math.js";
 import { convertRawLatex } from "./transform/rawlatex.js";
@@ -32,7 +32,10 @@ import type { AnchorInfo } from "./layout/pagebuilder.js";
 import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
 import { lintDocument } from "./lint.js";
+import { reportMistakes } from "./parse/mistakes.js";
+import { outputProblem, writeAll, writeOutput } from "./util/output.js";
 import { noteRead } from "./util/reads.js";
+import { type TextEncodingName, TextFileError, encodeText, noteEncoding, readIncluded, readTextFile } from "./util/textfile.js";
 import { type Brand, documentBrand } from "./brand.js";
 import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck } from "./slides/index.js";
 import { writeDocx } from "./ooxml/docx/index.js";
@@ -146,11 +149,67 @@ interface Prepared {
   citations: CitationOutput;
   diagnostics: Diagnostics;
   baseDir: string;
+  /** There is no document to go on with: the input could not be read, or a stage failed. The diagnostics say why. */
+  failed?: boolean;
 }
 
 /** Parse and transform without writing anything. Shared by convert() and check(). */
 function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prepared {
+  if (opts.source === undefined && (!opts.input || opts.input === "-")) throw new Error("convert(): give `input` (a path) or `source` (text)");
   const diagnostics = new Diagnostics();
+  try {
+    return prepareSteps(opts, diagnostics);
+  } catch (e) {
+    reportFailure(e, "reading the document", diagnostics, opts.input);
+    return nothing(fileContext(opts.input, diagnostics), diagnostics);
+  }
+}
+
+/** Where the source names a bibliography file that is not there, and the file it probably means. */
+function missingBibliography(name: string, source: string, ctx: ParseContext): Partial<BibSource> {
+  const written = source.includes(name) ? name : name.replace(/\.bib$/, "");
+  const at = source.indexOf(written);
+  const pos = at >= 0 ? offsetToPos(source, at, ctx.file) : undefined;
+  let near: string | undefined;
+  try {
+    const files = readdirSync(resolve(ctx.baseDir, dirname(name))).filter((f) => /\.(bib|json)$/i.test(f));
+    near = files.length === 1 && /\.bib$/i.test(files[0]!) ? files[0] : closestFix(basename(name), files)?.replacement;
+  } catch {
+    // No such folder.
+  }
+  if (!near) return { pos };
+  const replacement = written === name ? near : near.replace(/\.bib$/, "");
+  return { pos, hint: `There is ${near} in that folder`, fix: { old: basename(written), new: replacement, safe: false, ...(pos ? { line: pos.line, col: pos.col } : {}) } };
+}
+
+/** What prepare() returns when there is nothing to go on with. */
+function nothing(ctx: ParseContext, diagnostics: Diagnostics): Prepared {
+  return { doc: emptyDocument(), ctx, numbering: { labels: new Map(), ids: new Set() }, citations: { rendered: new WeakMap(), bibliography: [] }, diagnostics, baseDir: ctx.baseDir, failed: true };
+}
+
+/** The stack trace of an unexpected exception, for whoever asks with TEXWRIGHT_DEBUG=1. */
+function trace(e: unknown): void {
+  if (process.env.TEXWRIGHT_DEBUG) process.stderr.write(`${(e as Error)?.stack ?? String(e)}\n`);
+}
+
+/**
+ * An exception no stage should raise, as a diagnostic: the caller gets a code and a plain sentence,
+ * never a stack trace. TEXWRIGHT_DEBUG=1 prints the trace to stderr.
+ */
+function reportFailure(e: unknown, doing: string, diagnostics: Diagnostics, file?: string): void {
+  trace(e);
+  const where = file ? { file } : undefined;
+  if (e instanceof RangeError && /call stack/i.test(e.message)) {
+    diagnostics.add("LTX003", `The document nests too deeply (thousands of levels); texwright stopped while ${doing}`, where, { hint: "Look for a long run of unclosed {, > or \\begin" });
+    return;
+  }
+  const what = String((e as Error)?.message ?? e).split("\n")[0]!.slice(0, 200);
+  diagnostics.add("INT001", `texwright failed while ${doing}: ${what}`, where, {
+    hint: "This is a bug in texwright, not in your document. Please report it with the input; taking out the last thing you added usually gets past it",
+  });
+}
+
+function prepareSteps(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }, diagnostics: Diagnostics): Prepared {
   let text: string;
   let ctx: ParseContext;
   const fileName = opts.input && opts.input !== "-" ? opts.input : undefined;
@@ -160,26 +219,20 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
     ctx.baseDir = resolve(opts.baseDir ?? (fileName ? dirname(fileName) : process.cwd()));
     if (!opts.files) {
       const base = ctx.baseDir;
-      ctx.readFile = (p) => {
-        try {
-          return readFileSync(resolve(base, p), "utf8");
-        } catch {
-          return undefined;
-        }
-      };
-    }
-  } else if (fileName) {
-    ctx = fileContext(fileName, diagnostics);
-    try {
-      noteRead(fileName);
-      text = readFileSync(fileName, "utf8");
-    } catch {
-      diagnostics.add("IO001", `Cannot read input file: ${fileName}`, { file: fileName });
-      const doc = emptyDocument();
-      return { doc, ctx, numbering: { labels: new Map(), ids: new Set() }, citations: { rendered: new WeakMap(), bibliography: [] }, diagnostics, baseDir: ctx.baseDir };
+      ctx.readFile = (p) => readIncluded(resolve(base, p), p, diagnostics);
     }
   } else {
-    throw new Error("convert(): give `input` (a path) or `source` (text)");
+    ctx = fileContext(fileName, diagnostics);
+    try {
+      noteRead(fileName!);
+      const read = readTextFile(fileName!);
+      noteEncoding(read, fileName!, diagnostics);
+      text = read.text;
+    } catch (e) {
+      if (!(e instanceof TextFileError)) throw e;
+      diagnostics.add("IO001", `Cannot read input file: ${fileName} (${e.message})`, { file: fileName }, { hint: e.hint });
+      return nothing(ctx, diagnostics);
+    }
   }
   if (!opts.files) {
     // \input, \include and bibliography files: same folder rule as images.
@@ -209,6 +262,9 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
     ctx.file,
   );
 
+  diagnostics.setDocument(source, ctx.file);
+  if (from !== "json") reportMistakes(source, from, doc, diagnostics, ctx.file);
+
   applyMetaOverrides(doc, opts.meta, diagnostics);
   if (plainText(doc.meta.date).trim().toLowerCase() === "today") doc.meta.date = textToInlines(todayText());
   if (from === "latex") doc.meta.numberSections ??= true;
@@ -221,9 +277,15 @@ function prepare(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }): Prep
   const numbering = numberDocument(doc, diagnostics);
 
   const bibNames = doc.meta.bibliography ?? [];
-  const sources = bibNames.map((name) => ({ name, text: ctx.readFile(name) }));
+  const sources = bibNames.map((name): BibSource => {
+    const found = ctx.readFile(name);
+    return found === undefined ? { name, text: undefined, ...missingBibliography(name, source, ctx) } : { name, text: found };
+  });
   const citations = processCitations(doc, sources, diagnostics);
   lintDocument(doc, diagnostics);
+  if (doc.blocks.every((b) => b.t === "RawBlock" && /^\s*(<!--[\s\S]*?-->\s*)*$/.test(b.text)) && !doc.meta.title && !doc.meta.abstract?.length && !diagnostics.hasErrors()) {
+    diagnostics.add("IO006", "The document is empty: there is nothing to typeset", ctx.file ? { file: ctx.file } : undefined, { hint: text.trim() ? "It holds only settings, comments or definitions; add some text" : "The source has no text; was it saved?" });
+  }
   return { doc, ctx, numbering, citations, diagnostics, baseDir: ctx.baseDir };
 }
 
@@ -235,7 +297,7 @@ function guardDepth<T>(fn: () => T, diagnostics: Diagnostics, file: string | und
   try {
     return fn();
   } catch (e) {
-    if (!(e instanceof RangeError)) throw e;
+    if (!(e instanceof RangeError && /call stack/i.test(e.message))) throw e;
     diagnostics.add("LTX003", "The document nests too deeply to parse (thousands of levels of braces, lists or environments)", file ? { file } : undefined, {
       hint: "Look for a long run of unclosed { or \\begin",
     });
@@ -254,7 +316,7 @@ function applyMetaOverrides(doc: Document, meta: ConvertOptions["meta"], diagnos
   const { titleText, authorText, dateText, ...rest } = meta;
   let affiliation: unknown;
   const m = doc.meta;
-  const bad = (key: string, expected: string) => diagnostics.add("OPT001", `Metadata "${key}" ${expected}`);
+  const bad = (key: string, expected: string) => diagnostics.add("OPT001", `Metadata "${key}" ${expected}`, undefined, { hint: `The value given with --meta (or the meta option) for "${key}" is ignored` });
   const inlines = (v: unknown): Inline[] | undefined =>
     typeof v === "string" || typeof v === "number" ? textToInlines(String(v)) : Array.isArray(v) && v.every((x) => x && typeof x === "object" && "t" in x) ? (v as Inline[]) : undefined;
   const strings = (v: unknown): string[] | undefined =>
@@ -374,9 +436,10 @@ function htmlOptions(opts: ConvertOptions, baseDir: string, diagnostics: Diagnos
   for (const path of opts.css ?? []) {
     try {
       noteRead(path);
-      extraCss.push(readFileSync(resolve(path), "utf8"));
-    } catch {
-      diagnostics.add("IO001", `Stylesheet not found: ${path}`);
+      extraCss.push(readTextFile(resolve(path)).text);
+    } catch (e) {
+      if (!(e instanceof TextFileError)) throw e;
+      diagnostics.add("IO001", `Cannot read stylesheet ${path} (${e.message})`, undefined, { hint: e.hint });
     }
   }
   return {
@@ -454,7 +517,8 @@ export function fixDocument(opts: Omit<ConvertOptions, "to" | "output">): FixRep
       const target = !f || resolve(f) === input ? input : resolve(dirname(input), f);
       byFile.set(target, [...(byFile.get(target) ?? []), d.fix]);
     }
-    const written = new Map<string, string>();
+    const written = new Map<string, Uint8Array>();
+    const changed: [string, Uint8Array][] = [];
     const round: Fix[] = [];
     skipped = [];
     for (const [file, fixes] of byFile) {
@@ -462,21 +526,42 @@ export function fixDocument(opts: Omit<ConvertOptions, "to" | "output">): FixRep
         skipped.push(...fixes);
         continue;
       }
-      const text = readFileSync(file, "utf8");
-      const res = applyFixes(text, fixes);
+      let read: { text: string; encoding: TextEncodingName };
+      try {
+        read = readTextFile(file);
+      } catch {
+        skipped.push(...fixes);
+        continue;
+      }
+      const res = applyFixes(read.text, fixes);
       if (res.applied.length) {
-        written.set(file, text);
-        writeFileSync(file, res.text);
+        // Back in the encoding the file came in; a fix it has no letters for is left to the author.
+        const bytes = encodeText(res.text, read.encoding);
+        const old = encodeText(read.text, read.encoding);
+        if (!bytes || !old) {
+          skipped.push(...fixes);
+          continue;
+        }
+        written.set(file, old);
+        changed.push([file, bytes]);
       }
       round.push(...res.applied.map((f) => ({ ...f, file })));
       skipped.push(...res.skipped);
     }
     if (!round.length) break;
+    try {
+      writeAll(changed);
+    } catch (e) {
+      const why = outputProblem(e);
+      if (!why) throw e;
+      skipped.push(...round);
+      return { ok: false, applied, skipped, reverted, diagnostics: [...report.diagnostics, { code: "IO004", severity: "error", message: `The fixes were not saved: ${why.message}`, ...(why.hint ? { hint: why.hint } : {}) }] };
+    }
     const next = check(opts);
     const [e0, w0] = badness(report.diagnostics);
     const [e1, w1] = badness(next.diagnostics);
     if (e1 + w1 > e0 + w0) {
-      for (const [file, text] of written) writeFileSync(file, text);
+      writeAll([...written]);
       reverted.push(...round);
       skipped.push(...round);
       break;
@@ -489,13 +574,20 @@ export function fixDocument(opts: Omit<ConvertOptions, "to" | "output">): FixRep
 
 export function check(opts: Omit<ConvertOptions, "to" | "output">): { ok: boolean; diagnostics: Diagnostic[]; document: Document } {
   const p = prepare(opts);
+  if (p.failed) return { ok: false, diagnostics: p.diagnostics.sorted(), document: p.doc };
   // Writing HTML once typesets every formula and resolves every image, which is where those errors surface.
   // The text is thrown away, so what only the output needs is left out: images are found and checked but
   // not read and encoded, and the bundled fonts are not converted to WOFF. Neither raises diagnostics.
   const wctx: WriteContext = { doc: p.doc, numbering: p.numbering, citations: p.citations, macros: p.doc.meta.macros ?? {}, diagnostics: p.diagnostics, mathCache: new WeakMap() };
-  const layout = documentLayout(layoutOptions(opts), p.doc.meta, p.diagnostics, frontMatterLocator(p.diagnostics, p.ctx.file));
-  const html = htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics);
-  withoutFontData(() => writeHtml(wctx, { ...html, images: { ...html.images, embed: false } }));
+  try {
+    const layout = documentLayout(layoutOptions(opts), p.doc.meta, p.diagnostics, frontMatterLocator(p.diagnostics, p.ctx.file));
+    withoutFontData(() => {
+      const html = htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics);
+      writeHtml(wctx, { ...html, images: { ...html.images, embed: false } });
+    });
+  } catch (e) {
+    reportFailure(e, "checking the document", p.diagnostics, p.ctx.file);
+  }
   return { ok: !p.diagnostics.hasErrors(opts.strict), diagnostics: p.diagnostics.sorted(), document: p.doc };
 }
 
@@ -506,10 +598,11 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   const stats: ConvertResult["stats"] = { ms: 0 };
   let data: string | Uint8Array | undefined;
   let placement: Placement[] | undefined;
+  if (p.failed) return { ok: false, diagnostics: diagnostics.sorted(), document: doc, stats: { ms: Date.now() - started } };
 
   if (opts.to !== "pdf") {
     allInlines(doc, (i) => {
-      if (i.t === "Ref" && i.style === "page") diagnostics.add("REF004", `Page reference to "${i.label}" has a number only in PDF output`, i.pos);
+      if (i.t === "Ref" && i.style === "page") diagnostics.add("REF004", `Page reference to "${i.label}" has a number only in PDF output`, i.pos, { hint: "HTML has no pages; refer to the section or figure instead" });
     });
   }
   if (opts.to === "json") {
@@ -519,7 +612,11 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     const layout = documentLayout(layoutOptions(opts), doc.meta, diagnostics, frontMatterLocator(diagnostics, p.ctx.file));
     const base = htmlOptions({ ...opts, theme: layout.theme }, p.baseDir, diagnostics);
     if (opts.to === "html") {
-      data = writeHtml(wctx, base);
+      try {
+        data = writeHtml(wctx, base);
+      } catch (e) {
+        reportFailure(e, "writing HTML", diagnostics, p.ctx.file);
+      }
     } else if (opts.to === "docx" || opts.to === "pptx" || wantsDeck(opts, doc)) {
       try {
         const images = { ...base.images, embed: false };
@@ -532,6 +629,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
           placement = deckPlacements(doc, scene);
         }
       } catch (e) {
+        trace(e);
         diagnostics.add(opts.to === "pdf" ? "PDF001" : "OFF001", `The ${opts.to === "docx" ? "Word file" : opts.to === "pptx" ? "PowerPoint file" : "PDF"} could not be written: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
       }
     } else {
@@ -543,6 +641,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
         stats.passes = pdf.passes;
         placement = placements(doc, pdf.anchors);
       } catch (e) {
+        trace(e);
         diagnostics.add("PDF001", `The PDF could not be written: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
       }
     }
@@ -550,8 +649,14 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
 
   let output: string | undefined;
   if (data !== undefined && opts.output) {
-    writeFileSync(opts.output, data);
-    output = resolve(opts.output);
+    try {
+      writeOutput(opts.output, data);
+      output = resolve(opts.output);
+    } catch (e) {
+      const why = outputProblem(e);
+      if (!why) throw e;
+      diagnostics.add("IO004", why.message, undefined, { hint: why.hint });
+    }
     data = undefined;
   }
   stats.ms = Date.now() - started;
@@ -650,6 +755,7 @@ export function preview(opts: PreviewOptions): PreviewResult {
   let pageCount = 0;
   let pages: RenderedPage[] = [];
   let placement: Placement[] = [];
+  if (p.failed) return { ok: false, diagnostics: diagnostics.sorted(), pageCount, pages, placement };
   try {
     if (wantsDeck(opts, doc)) {
       const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
@@ -667,7 +773,10 @@ export function preview(opts: PreviewOptions): PreviewResult {
     for (const w of r.warnings) diagnostics.add("PREV001", w);
   } catch (e) {
     if (e instanceof RangeError && /dpi/i.test(e.message)) diagnostics.add("OPT001", e.message);
-    else diagnostics.add("PDF001", `The pages could not be drawn: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
+    else {
+      trace(e);
+      diagnostics.add("PDF001", `The pages could not be drawn: ${(e as Error).message.split("\n")[0]}`, undefined, { hint: "Please report this with the input file" });
+    }
   }
   return { ok: !diagnostics.hasErrors(opts.strict) && pages.length > 0, diagnostics: diagnostics.sorted(), pageCount, pages, placement };
 }

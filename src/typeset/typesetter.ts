@@ -106,6 +106,9 @@ function blankState(t: Theme, size = t.size): InlineState {
   return { bold: false, italic: false, mono: false, sans: false, size, smallCaps: false };
 }
 
+/** An image's address for a message; a data: URL can be megabytes long. */
+const shortSource = (src: string): string => (src.length > 120 ? `${src.slice(0, 60)}...` : src);
+
 export class Typesetter {
   private noteCounter = 0;
   private afterHeading = false;
@@ -143,8 +146,14 @@ export class Typesetter {
     if (this.missing.has(cp) || this.missing.size > 50) return;
     this.missing.add(cp);
     const hex = cp.toString(16).toUpperCase().padStart(4, "0");
-    this.ctx.diagnostics.add("FONT001", `No available font has the character U+${hex} (${String.fromCodePoint(cp)})`, undefined, {
-      hint: "Install a font that covers it, or set mainfont/sansfont to one",
+    const c = String.fromCodePoint(cp);
+    const at = this.ctx.diagnostics.find(c);
+    if (/[\p{Cc}\p{Cs}\p{Co}\p{Cn}]/u.test(c)) {
+      this.ctx.diagnostics.add("FONT001", `The text has U+${hex}, which is no printable character`, at, { hint: "Delete it; it is usually left over from copying or from a wrong encoding" });
+      return;
+    }
+    this.ctx.diagnostics.add("FONT001", `No available font has the character U+${hex} (${c})`, at, {
+      hint: "Use another character, install a font that has it, or name one with mainfont or sansfont in front matter",
     });
   }
 
@@ -1260,12 +1269,12 @@ export class Typesetter {
       } catch {
         bytes = undefined;
       }
-      if (!bytes) d.add("IMG001", "A data: image URL could not be decoded", i.pos);
+      if (!bytes) d.add("IMG001", "A data: image URL could not be decoded", i.pos, { hint: "It should read data:image/png;base64, followed by the whole Base64 text" });
     } else if (res.path) {
       try {
         bytes = new Uint8Array(readFileSync(res.path));
       } catch (e) {
-        d.add("IMG001", `Image ${i.src} could not be read: ${(e as Error).message}`, i.pos);
+        d.add("IMG001", `Image ${shortSource(i.src)} could not be read: ${(e as Error).message.split("\n")[0]}`, i.pos, { hint: "Open it in an image viewer; if it is damaged, export it again as PNG, JPEG or SVG" });
       }
     } else if (/^https?:/i.test(i.src) && !res.blocked) {
       d.add("IMG003", `Remote image ${i.src} is not downloaded by the PDF engine`, i.pos, { hint: "Save the image next to the document and refer to the local file" });
@@ -1294,7 +1303,7 @@ export class Typesetter {
       }
       return { t: "image", image: ref, width: w, height: h, depth: 0 };
     } catch (e) {
-      d.add("IMG001", `Image ${i.src} could not be read: ${(e as Error).message}`, i.pos);
+      d.add("IMG001", `Image ${shortSource(i.src)} could not be read: ${(e as Error).message.split("\n")[0]}`, i.pos, { hint: "Open it in an image viewer; if it is damaged, export it again as PNG, JPEG or SVG" });
       return this.missingImage(i, maxWidth);
     }
   }
@@ -1343,7 +1352,7 @@ export class Typesetter {
           try {
             op.image = this.ctx.writer.addImage(op.image.bytes);
           } catch {
-            d.add("IMG001", "An image inside an SVG figure could not be decoded", i.pos);
+            d.add("IMG001", "An image inside an SVG figure could not be decoded", i.pos, { hint: "Export the figure again, or as PNG" });
             return false;
           }
         }

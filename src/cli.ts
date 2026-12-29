@@ -6,7 +6,7 @@
  * --strict), 2 bad command-line usage, 3 internal failure.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
@@ -29,9 +29,12 @@ import {
   preview,
   type PreviewOptions,
 } from "./index.js";
+import { closestFix } from "./fixes.js";
 import { runIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
 import { parseYaml } from "./util/yaml.js";
+import { outputProblem, writeAll, writeOutput } from "./util/output.js";
+import { TextFileError, decodeText } from "./util/textfile.js";
 import { packageRoot } from "./write/assets.js";
 
 const VERSION: string = JSON.parse(readFileSync(join(packageRoot(), "package.json"), "utf8")).version;
@@ -55,6 +58,7 @@ Usage
   texwright guide [--short]            writing guide for people and AI agents (--short: one-page cheat sheet)
   texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, letter, memo, proposal
   texwright codes                      list diagnostic codes
+  texwright explain <code>             what a code means, its usual cause, and an example of the repair
   texwright themes                     list themes
   texwright doctor                     show the fonts the PDF engine found
   texwright mcp                        run as an MCP server on stdio
@@ -106,13 +110,37 @@ interface Report {
   unplaced?: Fix[];
 }
 
+const COMMANDS = ["check", "repair", "outline", "preview", "watch", "schema", "guide", "new", "codes", "explain", "themes", "doctor", "mcp"];
+
 function fail(message: string): never {
   process.stderr.write(`texwright: ${message}\nRun "texwright --help" for usage.\n`);
   process.exit(2);
 }
 
 function readStdin(): string {
-  return readFileSync(0, "utf8");
+  let bytes: Uint8Array;
+  try {
+    bytes = readFileSync(0);
+  } catch (e) {
+    // Windows reports a closed or empty console input as an error.
+    if (["EOF", "EAGAIN", "EISDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) fail('nothing to read on standard input; pipe a document in, or name a file instead of "-"');
+    throw e;
+  }
+  try {
+    return decodeText(bytes).text;
+  } catch (e) {
+    if (e instanceof TextFileError) fail(`cannot read standard input: ${e.message}`);
+    throw e;
+  }
+}
+
+/** A failed write, as the report every command gives; anything else is thrown on. */
+function writeFailure(e: unknown, mode: "pretty" | "json" | "compact", diagnostics: Diagnostic[] = []): number {
+  const why = outputProblem(e);
+  if (!why) throw e;
+  const all: Diagnostic[] = [...diagnostics, { code: "IO004", severity: "error", message: why.message, ...(why.hint ? { hint: why.hint } : {}) }];
+  emit({ ok: false, errors: all.filter((d) => d.severity === "error").length, warnings: all.filter((d) => d.severity === "warning").length, diagnostics: all }, mode, false, false);
+  return 1;
 }
 
 function emit(report: Report, mode: "pretty" | "json" | "compact", quiet: boolean, toStdout: boolean): void {
@@ -135,7 +163,7 @@ function emit(report: Report, mode: "pretty" | "json" | "compact", quiet: boolea
   if (pretty) process.stderr.write(`${pretty}\n`);
   if (!quiet && !toStdout) {
     const summary = report.ok ? (report.output ? `wrote ${report.output}` : "ok") : `failed: ${report.errors} error${report.errors === 1 ? "" : "s"}`;
-    const extra = report.stats?.pages ? ` (${report.stats.pages} page${report.stats.pages === 1 ? "" : "s"})` : "";
+    const extra = report.output && report.stats?.pages ? ` (${report.stats.pages} page${report.stats.pages === 1 ? "" : "s"})` : "";
     process.stderr.write(`${summary}${extra}${report.warnings ? `, ${report.warnings} warning${report.warnings === 1 ? "" : "s"}` : ""}\n`);
     if (report.placement?.length) process.stderr.write(`${placementLines(report.placement)}\n`);
   }
@@ -273,13 +301,29 @@ async function main(argv: string[]): Promise<number> {
       const files: [string, string][] = [[target, tpl.text], ...Object.entries(tpl.assets).map(([name, text]): [string, string] => [join(dirname(target), name), text])];
       const clash = files.find(([f]) => existsSync(f));
       if (clash && !values.force) fail(`${clash[0]} exists; pass --force to overwrite`);
-      for (const [f, text] of files) writeFileSync(f, text);
+      try {
+        writeAll(files);
+      } catch (e) {
+        return writeFailure(e, "pretty");
+      }
       if (!values.quiet) process.stderr.write(`wrote ${files.map(([f]) => f).join(", ")}\n`);
       return 0;
     }
     case "codes":
       for (const [code, info] of Object.entries(CODES)) process.stdout.write(`${code.padEnd(8)} ${info.severity.padEnd(8)} ${info.summary}\n`);
       return 0;
+    case "explain": {
+      const { explain, formatExplanation } = await import("./explain.js");
+      const wanted = positionals.slice(1);
+      if (!wanted.length) fail('explain which code? e.g. "texwright explain REF001"; "texwright codes" lists them');
+      const entries = wanted.map((code) => {
+        const e = explain(code);
+        if (!e.found) return fail(`there is no diagnostic code "${code}"${e.near ? `; did you mean ${e.near}?` : '; "texwright codes" lists them'}`);
+        return e.found;
+      });
+      process.stdout.write(values.json ? `${JSON.stringify(entries.length === 1 ? entries[0] : entries, null, 2)}\n` : `${entries.map(formatExplanation).join("\n\n\n")}\n`);
+      return 0;
+    }
     case "themes":
       process.stdout.write(`${listThemes().join("\n")}\n`);
       return 0;
@@ -315,6 +359,11 @@ async function main(argv: string[]): Promise<number> {
   const input = isCheck || isOutline || isPreview || isWatch || isRepair ? positionals[1] : command;
   if (!input) fail("no input file given");
   const sub = isCheck || isOutline || isPreview || isWatch || isRepair;
+  if (positionals.length > (sub ? 2 : 1) && !sub && !/[./\\]/.test(command) && !existsSync(command)) {
+    // "chekc paper.md", "render paper.md", "convert paper.md".
+    const meant = /^(render|convert|build|compile|make|pdf|to-pdf)$/i.test(command) ? undefined : closestFix(command, COMMANDS)?.replacement;
+    fail(`unknown command "${command}"; ${meant ? `did you mean "texwright ${meant} ${positionals[1]}"?` : `to render, give just the file: texwright ${positionals[1]} -o output.pdf`}`);
+  }
   if (positionals.length > (sub ? 2 : 1)) fail(`one input file at a time (got ${positionals.slice(sub ? 1 : 0).join(", ")}); use \\input in LaTeX to combine files`);
   if (values.fix && !isCheck) fail("--fix goes with check: texwright check <input> --fix");
 
@@ -408,7 +457,11 @@ async function main(argv: string[]): Promise<number> {
     for (const pg of drawn) {
       // One page goes to the name given; several get -p<N> before the extension.
       const file = drawn.length === 1 && values.output ? base : base.replace(/(\.png)?$/i, `-p${pg.page}.png`);
-      writeFileSync(file, pg.png);
+      try {
+        writeOutput(file, pg.png);
+      } catch (e) {
+        return writeFailure(e, diagMode, res.diagnostics);
+      }
       written.push(file);
     }
     const errors = res.diagnostics.filter((d) => d.severity === "error").length;
@@ -498,13 +551,25 @@ async function main(argv: string[]): Promise<number> {
   return res.ok ? 0 : 1;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
-  (e) => {
-    process.stderr.write(`texwright: internal error: ${(e as Error).stack ?? e}\nPlease report this with the input that caused it.\n`);
-    process.exit(3);
-  },
-);
+// A reader that stops early (| head) is no failure.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code === "EPIPE" || e.code === "EOF") process.exit(0);
+    throw e;
+  });
+}
+
+/** Exits once everything printed has gone out: process.exit() alone cuts off what a slow pipe has not taken yet. */
+function leave(code: number): void {
+  process.exitCode = code;
+  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
+}
+
+main(process.argv.slice(2)).then(leave, (e) => {
+  const detail = process.env.TEXWRIGHT_DEBUG ? ((e as Error).stack ?? String(e)) : `${String((e as Error)?.message ?? e).split("\n")[0]} (INT001)`;
+  process.stderr.write(`texwright: internal error: ${detail}\nThis is a bug in texwright. Please report it with the input that caused it; TEXWRIGHT_DEBUG=1 prints the details to include.\n`);
+  leave(3);
+});
 
 
 /** What is running: version, install folder, the hash of the code file that runs, Node, compile cache, codes known. */

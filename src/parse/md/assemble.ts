@@ -45,6 +45,12 @@ interface HeldWarning {
   extra?: WarnExtra;
 }
 
+/** A table row with the bars inside $...$ and `...` escaped; undefined when there are none. */
+function escapeInnerBars(row: string): string | undefined {
+  const out = row.replace(/(?<![\\$])\$[^$\n]+\$|(?<!`)`[^`\n]+`/g, (m) => m.replace(/(?<!\\)\|/g, "\\|"));
+  return out === row ? undefined : out;
+}
+
 /** A warning's own code (MD001 when absent) and fix. */
 export interface WarnExtra {
   code?: "MD002";
@@ -548,8 +554,7 @@ export class Assembler implements InlineHost {
    * the extra cell may be the mistake instead. Needs the file's own lines (the rows as written).
    */
   private widerTable(b: BNode, extra: number): FixSpec | undefined {
-    const file = this.doc.ctx.file;
-    const lines = file ? this.doc.ctx.diagnostics.sourceLines(file) : undefined;
+    const lines = this.doc.ctx.diagnostics.sourceLines(this.doc.ctx.file);
     const at = this.blockPos(b.line);
     const head = lines?.[at.line - 1];
     const delim = lines?.[at.line];
@@ -566,7 +571,13 @@ export class Assembler implements InlineHost {
     const cells = (seg: Seg): TableCell[] => {
       const parts = rowCells(seg.text);
       // GFM drops cells past the header's count; say so, since the data is lost.
-      if (parts.length > cols && parts.slice(cols).some((p) => p.trim()))
+      const escaped = parts.length > cols ? escapeInnerBars(seg.text) : undefined;
+      if (escaped && rowCells(escaped).length === cols)
+        this.doc.ctx.diagnostics.add("TBL001", `Table row has ${parts.length} cells but the table has ${cols} columns: a | inside a formula or code ends the cell`, this.blockPos(seg.line), {
+          hint: "Write \\| for a bar inside a cell",
+          fix: { old: seg.text, new: escaped, safe: true },
+        });
+      else if (parts.length > cols && parts.slice(cols).some((p) => p.trim()))
         this.doc.ctx.diagnostics.add("TBL001", `Table row has ${parts.length} cells but the table has ${cols} columns`, this.blockPos(seg.line), {
           hint: `The cells after column ${cols} are left out. Add a column to the header and the delimiter row, or merge the cells.`,
           fix: this.widerTable(b, parts.length - cols),

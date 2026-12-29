@@ -12,7 +12,7 @@ texwright turns Markdown, LaTeX or a JSON document tree into PDF or HTML with it
 
 In a long document, `texwright outline doc.md` (or `outline_document`) lists headings, figures, tables, equations, theorems and listings with their numbers, labels, source lines and how often each is referenced, plus every cited key: read that instead of the whole file to find where to edit, or to spot a figure nobody references.
 
-Errors stop a clean build; warnings don't (unless `--strict`). A render with errors still writes a best-effort PDF and exits 1, so judge success by the exit code (or `ok` in JSON), not by whether the file exists. Codes are stable, so you can act on them by code. `texwright codes` lists them all, and `texwright --version --json` shows exactly which build is running (install folder and code hash), which settles any doubt that an upgrade took effect.
+Errors stop a clean build; warnings don't (unless `--strict`). A render with errors still writes a best-effort PDF and exits 1, so judge success by the exit code (or `ok` in JSON), not by whether the file exists. Codes are stable, so you can act on them by code. `texwright codes` lists them all, `texwright explain REF001` says what one means with an example of the repair, and `texwright --version --json` shows exactly which build is running (install folder and code hash), which settles any doubt that an upgrade took effect.
 
 ## Watch and repair
 

@@ -11,6 +11,8 @@
  * after `maxIssues`, and costs time linear in the size of the value.
  */
 
+import { closestFix } from "../fixes.js";
+
 export type JsonType = "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
 
 export interface JsonSchema {
@@ -42,6 +44,9 @@ export interface ValidationIssue {
   /** JSON path of the offending value, e.g. "blocks[0].content[1].t"; "" for the root. */
   path: string;
   message: string;
+  hint?: string;
+  /** An edit at the value's place in the text. */
+  fix?: { old: string; new: string; safe: boolean };
 }
 
 export interface ValidateOptions {
@@ -71,6 +76,12 @@ interface Discriminator {
   branches: Map<unknown, JsonSchema>;
 }
 
+/** The type meant by a misspelt or longer name: "paragraph" is "Para", "Txt" is "Text". */
+function nearTag(tag: string, names: string[]): string | undefined {
+  const t = tag.toLowerCase();
+  return names.find((n) => n.toLowerCase() === t) ?? closestFix(tag, names, 2)?.replacement ?? names.filter((n) => n.length > 3).sort((a, b) => b.length - a.length).find((n) => t.startsWith(n.toLowerCase()));
+}
+
 class Validator {
   readonly issues: ValidationIssue[] = [];
   private readonly discriminators = new WeakMap<JsonSchema[], Discriminator | null>();
@@ -80,8 +91,8 @@ class Validator {
     private readonly maxIssues: number,
   ) {}
 
-  private issue(path: string, message: string): void {
-    if (this.issues.length < this.maxIssues) this.issues.push({ path, message });
+  private issue(path: string, message: string, more?: Pick<ValidationIssue, "hint" | "fix">): void {
+    if (this.issues.length < this.maxIssues) this.issues.push({ path, message, ...more });
   }
 
   private get full(): boolean {
@@ -198,12 +209,15 @@ class Validator {
       const where = childPath(path, d.key);
       const names = [...d.branches.keys()].map((k) => String(k)).join(", ");
       if (tag === undefined) {
-        this.issue(where, `required property is missing; one of ${names}`);
+        // {"type": "Para"} for {"t": "Para"}: the tag is there under another name.
+        const alias = ["type", "kind", "tag", "T"].find((k) => k !== d.key && d.branches.has(value[k]));
+        this.issue(where, `required property is missing; one of ${names}`, alias ? { hint: `Rename "${alias}" to "${d.key}"` } : undefined);
         return;
       }
       const branch = d.branches.get(tag);
       if (!branch) {
-        this.issue(where, `unknown type ${JSON.stringify(tag)}; expected one of ${names}`);
+        const near = typeof tag === "string" ? nearTag(tag, [...d.branches.keys()].map(String)) : undefined;
+        this.issue(where, `unknown type ${JSON.stringify(tag)}; expected one of ${names}`, near ? { hint: `Did you mean "${near}"?`, fix: { old: JSON.stringify(tag), new: JSON.stringify(near), safe: near.toLowerCase() === (tag as string).toLowerCase() } } : undefined);
         return;
       }
       this.check(value, branch, path, depth + 1);

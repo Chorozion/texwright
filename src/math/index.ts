@@ -64,7 +64,7 @@ interface Parsed {
  * from that position, and count from there.
  */
 function anchored(tex: string, pos: Pos | undefined, diagnostics: Diagnostics): { tex: string; pos: Pos | undefined; skip: number } {
-  const lines = pos?.file ? diagnostics.sourceLines(pos.file) : undefined;
+  const lines = pos && diagnostics.sourceLines(pos.file);
   if (!pos || !lines) return { tex, pos, skip: 0 };
   // The writers may wrap a display in an environment of their own, so the formula's first line
   // need not be in the source: the first of its lines that is, anchors it.
@@ -111,6 +111,16 @@ function parse(tex: string, macros: Record<string, string>, display: boolean, di
     const p = where(at);
     return p && { old, new: rep, safe: f.safe, line: p.line, col: p.col };
   };
+  // "$50% of x$": the % starts a comment that runs to the end of the formula.
+  const eaten = tex.includes("%") ? /(?:^|[^\\])(?:\\\\)*(%[ \t]*[^\s%][^\n]*)$/.exec(tex) : null;
+  if (eaten) {
+    const at = tex.length - eaten[1]!.length;
+    diagnostics.add("MATH001", `% starts a comment in math, so "${eaten[1]!.slice(1).trim().slice(0, 40)}" is left out`, where(at), {
+      severity: "warning",
+      hint: "Write \\% for a percent sign",
+      fix: placeFix({ old: "%", new: "\\%", safe: true, at }),
+    });
+  }
   try {
     const formula = parseFormula(tex, normalizeMacros(macros), display, (code, message, offset, hint) => {
       diagnostics.add(code, message, where(offset), hint ? { hint } : undefined);

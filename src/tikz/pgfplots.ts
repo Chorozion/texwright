@@ -536,7 +536,8 @@ export function renderAxis(it: Interp, env: string, optsText: string, body: stri
         plus = true;
         sc.i++;
       }
-      const stmt = it.expand(sc.statement());
+      const stmt = it.expand(sc.statement(true));
+      if (sc.unended) it.warnOnce(`semicolon:${sc.i}`, "\\addplot has no ; at its end", "End every \\addplot with ;");
       const plot = readPlot(it, stmt, plus, plotBase, plotHost, o, plots.filter((p) => !p.forget).length, cycle);
       if (plot) {
         if (!plot.forget) cycle++;

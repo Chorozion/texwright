@@ -168,7 +168,7 @@ class FontLoader {
         if (!fam.regular) {
           // A family that is simply not on this machine is a common pandoc habit and falls back cleanly,
           // so it is information; a file the document names but that cannot be used stays a warning.
-          this.diagnostics.add("FONT002", `Font "${name}" for ${key} was not found; the theme's face is used`, undefined, {
+          this.diagnostics.add("FONT002", `Font "${name}" for ${key} was not found; the theme's face is used`, this.diagnostics.find(name), {
             severity: "info",
             hint: "Put its .ttf/.otf/.woff2 files next to the document or in a fonts/ folder, give a file name (mainfont: fonts/Brand-Regular.ttf), or install the font",
           });
@@ -191,16 +191,16 @@ class FontLoader {
   private file(key: string, path: string, style: Style): Font | undefined {
     const abs = resolve(this.policy.baseDir, path);
     if (!isInside(abs, this.roots)) {
-      this.diagnostics.add("FONT002", `Font file ${path} for ${key} is outside the document's folder`, undefined, { hint: "Copy the font next to the document, or pass --allow-path" });
+      this.diagnostics.add("FONT002", `Font file ${path} for ${key} is outside the document's folder`, this.diagnostics.find(basename(path)), { hint: "Copy the font next to the document, or pass --allow-path" });
       return undefined;
     }
     const font = this.load(abs);
     if (!font) {
-      this.diagnostics.add("FONT002", `Font file ${path} for ${key} (${style}) could not be read`, undefined, { hint: "Use a TrueType, OpenType, WOFF or WOFF2 file" });
+      this.diagnostics.add("FONT002", `Font file ${basename(path)} for ${key} (${style}) could not be read`, this.diagnostics.find(basename(path)), { hint: existsSync(abs) ? "It is damaged or of another kind; use a TrueType, OpenType, WOFF or WOFF2 file" : `There is no such file; looked for ${abs}` });
       return undefined;
     }
     if (!font.embeddingAllowed) {
-      this.diagnostics.add("FONT002", `The license of ${font.familyName} does not allow embedding it in a PDF; the theme's face is used`, undefined);
+      this.diagnostics.add("FONT002", `The license of ${font.familyName} does not allow embedding it in a PDF; the theme's face is used`, undefined, { hint: "Name another font; most free fonts allow it" });
       return undefined;
     }
     return font;

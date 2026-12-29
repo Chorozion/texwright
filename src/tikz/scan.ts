@@ -198,13 +198,25 @@ export class Scanner {
     return m ? m[0] : "";
   }
 
-  /** Text to the next `;` outside groups (the `;` is consumed, not returned). */
-  statement(): string {
+  /** After statement(true): it ended at the next drawing command instead of a `;`. */
+  unended = false;
+
+  /**
+   * Text to the next `;` outside groups (the `;` is consumed, not returned). With `path`, the text of
+   * a drawing command: another drawing command inside it means its `;` was forgotten, and ends it.
+   */
+  statement(path = false): string {
     const start = this.i;
+    this.unended = false;
     let depth = 0;
     for (let k = this.i; k < this.s.length; k++) {
       const c = this.s[k];
       if (c === "\\") {
+        if (path && depth === 0 && /^\\(?:draw|fill|filldraw|path|node|shade|shadedraw|clip|addplot|coordinate)(?![A-Za-z])/.test(this.s.slice(k, k + 14))) {
+          this.unended = true;
+          this.i = k;
+          return this.s.slice(start, k);
+        }
         k++;
         continue;
       }

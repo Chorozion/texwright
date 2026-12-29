@@ -14,7 +14,7 @@ import type { Meta, Pos } from "./ast.js";
 import type { Diagnostics } from "./diagnostics.js";
 import { closestFix } from "./fixes.js";
 import { listThemes } from "./write/assets.js";
-import { PAPER } from "./typeset/style.js";
+import { PAPER, lengthPt } from "./typeset/style.js";
 import { parseMicrotype } from "./layout/microtype.js";
 
 export type PaperName = "letter" | "a4" | "a5" | "legal" | "b5";
@@ -112,6 +112,10 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     });
   };
   const out: LayoutOptions = { ...opts };
+  if (opts.margin !== undefined && !opts.margin.split(/[,\s]+/).filter(Boolean).every((p) => LENGTH.test(p))) {
+    diagnostics.add("OPT001", `The margin ${JSON.stringify(opts.margin)} is not a length`, undefined, { hint: 'Give one length with its unit ("1in") or two to four, e.g. "1in,0.8in"' });
+    out.margin = undefined;
+  }
 
   const theme = text(x.theme);
   if (out.theme === undefined && theme) {
@@ -147,6 +151,19 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
     if (x.landscape !== undefined && l === undefined) bad("landscape", x.landscape, "Use true or false");
     const classLandscape = text(x.classoption)?.split(",").some((o) => o.trim() === "landscape");
     out.landscape = l ?? g?.landscape ?? (classLandscape || undefined);
+  }
+
+  if (out.margin !== undefined) {
+    // top, right, bottom, left as in CSS; at least an inch of text has to remain each way.
+    const v = out.margin.split(/[,\s]+/).filter(Boolean).map((p) => lengthPt(p, 72));
+    const [w, h] = PAPER[out.paper ?? "letter"] ?? PAPER.letter!;
+    const [width, height] = out.landscape ? [h, w] : [w, h];
+    const across = (v[1] ?? v[0]!) + (v[3] ?? v[1] ?? v[0]!);
+    const down = v[0]! + (v[2] ?? v[0]!);
+    if (width - across < 72 || height - down < 72) {
+      diagnostics.add("OPT001", `The margin ${JSON.stringify(out.margin)} leaves no room for text on the page; the default is used`, locate?.("margin") ?? locate?.("geometry"), { hint: `The page is ${(width / 72).toFixed(1)}in by ${(height / 72).toFixed(1)}in` });
+      out.margin = undefined;
+    }
   }
 
   if (out.pageNumbers === undefined) {
@@ -192,7 +209,7 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
 /** The position of a top-level front-matter key in a Markdown file's source, for fixes to its value. */
 export function frontMatterLocator(diagnostics: Diagnostics, file: string | undefined): (key: string) => Pos | undefined {
   return (key) => {
-    const lines = file ? diagnostics.sourceLines(file) : undefined;
+    const lines = diagnostics.sourceLines(file);
     if (!lines || lines[0]?.trim() !== "---") return undefined;
     for (let i = 1; i < lines.length && i < 1000; i++) {
       const l = lines[i]!;

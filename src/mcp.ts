@@ -33,12 +33,13 @@
  * the one version that had them, and refused otherwise.
  */
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type ConvertOptions, defaultOutput, documentJsonSchema, formatCompact, formatOutline, listThemes } from "./index.js";
 import { type IsolatedResult, runIsolated, warmUpIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
+import { outputProblem, writeAll } from "./util/output.js";
 import { type JsonSchema, validate } from "./util/validate.js";
 import { isInside, isInsideLexically, packageRoot } from "./write/assets.js";
 
@@ -88,7 +89,8 @@ interface Tool {
   description: string;
   inputSchema: JsonSchema;
   annotations: ToolAnnotations;
-  run(args: Record<string, unknown>): Promise<ToolResult>;
+  /** `signal` aborts when the client cancels the request. */
+  run(args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult>;
 }
 
 /** A transport-independent MCP server: feed it lines (or parsed messages), write back what it returns. */
@@ -111,6 +113,8 @@ class RpcError extends Error {
 }
 
 class PathError extends Error {}
+/** A call that cannot be carried out as given; the message says what to pass instead. */
+class ArgumentError extends Error {}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -179,6 +183,34 @@ interface RenderArgs extends InputArgs {
   max_pages?: number;
 }
 
+/** Other names models give the arguments, without case, "_" and "-". */
+const ARGUMENT_ALIASES: Record<string, string[]> = {
+  content: ["source"],
+  text: ["source"],
+  markdown: ["source"],
+  latex: ["source"],
+  document: ["source"],
+  body: ["source"],
+  file: ["path"],
+  filename: ["path"],
+  filepath: ["path"],
+  input: ["path", "source"],
+  inputpath: ["path"],
+  documentpath: ["path"],
+  output: ["output_path", "path"],
+  out: ["output_path"],
+  outputfile: ["output_path"],
+  outputpath: ["output_path"],
+  outputformat: ["to"],
+  page: ["pages"],
+  basedir: ["base_dir"],
+  template: ["kind"],
+  type: ["kind", "to"],
+  numbersections: ["number_sections"],
+  maxpages: ["max_pages"],
+  papersize: ["paper"],
+};
+
 // ------------------------------------------------------------------ the server
 
 export function createMcpServer(options: McpOptions = {}): McpServer {
@@ -194,7 +226,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
   };
 
   const baseOptions = (args: InputArgs): Omit<ConvertOptions, "to"> => {
-    if (!args.source && !args.path) throw new PathError("Give `source` (the document text) or `path` (a file).");
+    if (args.source === undefined && !args.path) throw new ArgumentError("Give `source` (the document text) or `path` (a file in the workspace).");
     const meta: ConvertOptions["meta"] = {};
     if (args.bibliography) meta.bibliography = args.bibliography;
     if (args.citation_style) meta.citationStyle = args.citation_style;
@@ -215,7 +247,14 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
   /** A tool result; with `compact`, the diagnostics become one text line each. */
   const respond = (res: IsolatedResult, compact?: boolean): ToolResult =>
     json(compact ? { ...res, diagnostics: formatCompact(res.diagnostics) } : res, !res.ok);
-  const failure = (e: unknown): ToolResult => (e instanceof PathError ? pathFailure(e.message) : json({ ok: false, error: (e as Error).message }, true));
+  const failure = (e: unknown): ToolResult => {
+    if (e instanceof PathError) return pathFailure(e.message);
+    if (e instanceof ArgumentError) return json({ ok: false, error: e.message }, true);
+    const why = outputProblem(e);
+    if (why) return json({ ok: false, diagnostics: [{ code: "IO004", severity: "error", message: why.message, ...(why.hint ? { hint: why.hint } : {}) }] }, true);
+    if (process.env.TEXWRIGHT_DEBUG) process.stderr.write(`${(e as Error).stack ?? String(e)}\n`);
+    return json({ ok: false, diagnostics: [{ code: "INT001", severity: "error", message: `texwright failed: ${(e as Error).message.split("\n")[0]}`, hint: "This is a bug in texwright. Please report it with the request" }] }, true);
+  };
 
   const tools: Tool[] = [
     {
@@ -225,9 +264,10 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         "Convert Markdown, LaTeX or a texwright JSON document to PDF, HTML or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       inputSchema: { type: "object", properties: RENDER_PROPERTIES },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         const args = raw as RenderArgs;
         const to = args.to ?? "pdf";
+        let fresh: string | undefined;
         try {
           const opts: ConvertOptions = { ...baseOptions(args), to };
           opts.meta = { ...opts.meta };
@@ -241,8 +281,16 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
             ? inRoot(args.output_path, "output_path")
             : opts.input
               ? defaultOutput(opts.input, to)
-              : join(mkdtempSync(join(tmpdir(), "texwright-mcp-")), `document.${to}`);
-          return respond(await runIsolated({ op: "convert", options: opts }, timeoutMs), args.compact);
+              : join((fresh = mkdtempSync(join(tmpdir(), "texwright-mcp-"))), `document.${to}`);
+          const res = await runIsolated({ op: "convert", options: opts }, timeoutMs, signal);
+          if (fresh && !res.output) {
+            try {
+              rmdirSync(fresh);
+            } catch {
+              // Not empty after all: left as it is.
+            }
+          }
+          return respond(res, args.compact);
         } catch (e) {
           return failure(e);
         }
@@ -262,11 +310,11 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         },
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         const args = raw as InputArgs & { pages?: number[]; dpi?: number };
         try {
           const pages = (args.pages?.length ? args.pages : [1]).slice(0, 4);
-          const res = await runIsolated({ op: "preview", options: { ...baseOptions(args), pages, dpi: args.dpi ?? 100 } }, timeoutMs);
+          const res = await runIsolated({ op: "preview", options: { ...baseOptions(args), pages, dpi: args.dpi ?? 100 } }, timeoutMs, signal);
           const drawn = res.pages ?? [];
           const summary = {
             ok: res.ok,
@@ -295,9 +343,9 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         "Validate a document without rendering: parses it, numbers everything, typesets every formula, resolves references, citations and images. Returns diagnostics with stable codes, line, column and a hint; many carry a `fix` ({line, col, old, new, safe}) you can apply as an edit. Fast; use it after every edit.",
       inputSchema: { type: "object", properties: INPUT_PROPERTIES },
       annotations: { readOnlyHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         try {
-          return respond(await runIsolated({ op: "check", options: { ...baseOptions(raw as InputArgs), to: "html" } }, timeoutMs), (raw as InputArgs).compact);
+          return respond(await runIsolated({ op: "check", options: { ...baseOptions(raw as InputArgs), to: "html" } }, timeoutMs, signal), (raw as InputArgs).compact);
         } catch (e) {
           return failure(e);
         }
@@ -310,11 +358,11 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         "Check the file at `path`, apply every safe fix (typos in labels, keys, commands and image names; missing closers; broken front matter) to it and the files it includes, and check again. Returns the fixes written and the remaining diagnostics. Writes files in the workspace.",
       inputSchema: { type: "object", properties: { path: INPUT_PROPERTIES.path!, bibliography: INPUT_PROPERTIES.bibliography!, compact: INPUT_PROPERTIES.compact! }, required: ["path"] },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         try {
           const args = raw as InputArgs;
-          if (!args.path) throw new PathError("Give `path`: fixes are written back to the file.");
-          return respond(await runIsolated({ op: "fix", options: { ...baseOptions({ path: args.path, bibliography: args.bibliography }), to: "html" } }, timeoutMs), args.compact);
+          if (!args.path) throw new ArgumentError("Give `path`: fixes are written back to the file.");
+          return respond(await runIsolated({ op: "fix", options: { ...baseOptions({ path: args.path, bibliography: args.bibliography }), to: "html" } }, timeoutMs, signal), args.compact);
         } catch (e) {
           return failure(e);
         }
@@ -339,15 +387,15 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         required: ["path"],
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         try {
           const args = raw as InputArgs & { to?: "pdf" | "html" | "json"; output_path?: string; budget?: number };
-          if (!args.path) throw new PathError("Give `path`: fixes are written back to the file.");
+          if (!args.path) throw new ArgumentError("Give `path`: fixes are written back to the file.");
           const to = args.to ?? "pdf";
           const opts = baseOptions({ path: args.path, bibliography: args.bibliography });
           const output = args.output_path ? inRoot(args.output_path, "output_path") : defaultOutput(opts.input, to);
           const { repairDocument, formatRepair } = await import("./repair.js");
-          const report = await repairDocument((req) => runIsolated(req, timeoutMs), opts, to, output);
+          const report = await repairDocument((req) => runIsolated(req, timeoutMs, signal), opts, to, output);
           if (args.compact === false) return json(report, !report.ok);
           return { content: [{ type: "text", text: formatRepair(report, args.path, args.budget ?? 4000) }], isError: !report.ok };
         } catch (e) {
@@ -363,10 +411,10 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         "What is where in a document, without reading all of it: headings, figures, tables, equations, theorems and listings in order, with numbers, labels, source lines and how often each is referenced, plus cited keys and a word count. Use it to navigate long documents and to find unreferenced figures or tables.",
       inputSchema: { type: "object", properties: { ...INPUT_PROPERTIES, text: { type: "boolean", description: "Return the outline as short text lines instead of JSON" } } },
       annotations: { readOnlyHint: true, openWorldHint: false },
-      async run(raw) {
+      async run(raw, signal) {
         try {
           const args = raw as InputArgs & { text?: boolean };
-          const res = await runIsolated({ op: "outline", options: { ...baseOptions(args), to: "html" } }, timeoutMs);
+          const res = await runIsolated({ op: "outline", options: { ...baseOptions(args), to: "html" } }, timeoutMs, signal);
           if (args.text && res.outline) return { content: [{ type: "text", text: formatOutline(res.outline) }], isError: !res.ok };
           return respond(res, args.compact);
         } catch (e) {
@@ -388,11 +436,23 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       name: "get_guide",
       title: "Writing guide",
       description:
-        "How to write documents for texwright: Markdown and LaTeX syntax, math, references, citations, figures, tables, layout keys, diagnostics and the fix-and-retry workflow. Pass short: true for a one-page cheat sheet.",
-      inputSchema: { type: "object", properties: { short: { type: "boolean", description: "The one-page cheat sheet instead of the full guide" } } },
+        "How to write documents for texwright: Markdown and LaTeX syntax, math, references, citations, figures, tables, layout keys, diagnostics and the fix-and-retry workflow. Pass short: true for a one-page cheat sheet, or code: 'REF001' for what one diagnostic code means, its usual cause and an example of the repair.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          short: { type: "boolean", description: "The one-page cheat sheet instead of the full guide" },
+          code: { type: "string", description: "Explain this diagnostic code instead" },
+        },
+      },
       annotations: { readOnlyHint: true, openWorldHint: false },
       async run(raw) {
-        const short = (raw as { short?: boolean }).short;
+        const { short, code } = raw as { short?: boolean; code?: string };
+        if (code !== undefined) {
+          const { explain, formatExplanation } = await import("./explain.js");
+          const e = explain(code);
+          if (e.found) return { content: [{ type: "text", text: formatExplanation(e.found) }] };
+          return json({ ok: false, error: `There is no diagnostic code "${code}"${e.near ? `; did you mean ${e.near}?` : ""}` }, true);
+        }
         const text = readFileSync(join(packageRoot(), short ? "CHEATSHEET.md" : "AGENTS.md"), "utf8");
         return { content: [{ type: "text", text: short ? text : `${text}\n\nThemes: ${listThemes().join(", ")}` }] };
       },
@@ -420,7 +480,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
           const files: [string, string][] = [[target, tpl.text], ...Object.entries(tpl.assets).map(([name, text]): [string, string] => [inRoot(join(dirname(args.path!), name), "path"), text])];
           const clash = files.find(([f]) => existsSync(f));
           if (clash) return json({ ok: false, error: `${clash[0]} already exists; choose another path` }, true);
-          for (const [f, text] of files) writeFileSync(f, text);
+          writeAll(files);
           return json({ ok: true, written: files.map(([f]) => f), next: "Edit the document, then call check_document with its path." });
         } catch (e) {
           return failure(e);
@@ -434,9 +494,10 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
   /** Requests being worked on, and those the client has since cancelled (their replies are not sent). */
   const inFlight = new Set<string>();
   const cancelled = new Set<string>();
+  const aborts = new Map<string, AbortController>();
   const idKey = (id: RequestId) => `${typeof id}:${id}`;
 
-  const request = async (method: string, params: Record<string, unknown>, inBatch: boolean): Promise<unknown> => {
+  const request = async (method: string, params: Record<string, unknown>, inBatch: boolean, signal: AbortSignal): Promise<unknown> => {
     switch (method) {
       case "initialize": {
         if (inBatch) throw new RpcError(RPC_ERRORS.INVALID_REQUEST, "initialize can't be part of a batch");
@@ -459,11 +520,15 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         const args = params.arguments ?? {};
         if (!isObject(args)) throw new RpcError(RPC_ERRORS.INVALID_PARAMS, '"arguments" must be an object');
         // Argument mistakes go back as a tool error, so the agent sees them and can fix the call.
-        const issues = validate(args, tool.inputSchema, { maxIssues: 10 });
-        if (issues.length) {
-          return json({ ok: false, error: `Invalid arguments for ${name}: ${issues.map((i) => `${i.path || "arguments"}: ${i.message}`).join("; ")}` }, true);
+        const issues = validate(args, tool.inputSchema, { maxIssues: 10 }).map((i) => `${i.path || "arguments"}: ${i.message}`);
+        const known = tool.inputSchema.properties ?? {};
+        for (const key of Object.keys(args)) {
+          // A misnamed argument would otherwise be dropped in silence (the file written elsewhere, the text ignored).
+          const meant = Object.hasOwn(known, key) ? undefined : ARGUMENT_ALIASES[key.toLowerCase().replace(/[-_]/g, "")]?.find((k) => Object.hasOwn(known, k) && !Object.hasOwn(args, k));
+          if (meant) issues.push(`unknown argument "${key}"; did you mean "${meant}"?`);
         }
-        return tool.run(args);
+        if (issues.length) return json({ ok: false, error: `Invalid arguments for ${name}: ${issues.join("; ")}` }, true);
+        return tool.run(args, signal);
       }
       default:
         throw new RpcError(RPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`);
@@ -472,9 +537,12 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
 
   const notification = (method: string, params: Record<string, unknown> | undefined): void => {
     if (method === "notifications/cancelled") {
-      // The request can't be stopped mid-flight (it runs in a worker with its own time limit), but its reply is withheld.
+      // Its worker is stopped and no reply is sent. A file it had already written stays.
       const id = params?.requestId;
-      if ((typeof id === "string" || typeof id === "number") && inFlight.has(idKey(id))) cancelled.add(idKey(id));
+      if ((typeof id === "string" || typeof id === "number") && inFlight.has(idKey(id))) {
+        cancelled.add(idKey(id));
+        aborts.get(idKey(id))?.abort();
+      }
     }
     // notifications/initialized, notifications/roots/list_changed, progress...: nothing to do.
   };
@@ -504,13 +572,16 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
     }
     const key = idKey(id!);
     inFlight.add(key);
+    const abort = new AbortController();
+    aborts.set(key, abort);
     let reply: JsonRpcResponse;
     try {
-      reply = { jsonrpc: "2.0", id, result: await request(msg.method, params ?? {}, inBatch) };
+      reply = { jsonrpc: "2.0", id, result: await request(msg.method, params ?? {}, inBatch, abort.signal) };
     } catch (e) {
       reply = e instanceof RpcError ? error(id, e.code, e.message) : error(id, RPC_ERRORS.INTERNAL_ERROR, `Internal error: ${(e as Error).message}`);
     }
     inFlight.delete(key);
+    aborts.delete(key);
     return cancelled.delete(key) ? undefined : reply;
   };
 
@@ -556,9 +627,20 @@ export async function runMcpServer(options: McpOptions = {}): Promise<void> {
   const send = (line: string | undefined) => {
     if (line !== undefined) process.stdout.write(`${line}\n`);
   };
+  let open = 0;
+  let ended = false;
   const dispatch = (line: string) => {
-    server.handleLine(line).then(send, (e: Error) => send(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: RPC_ERRORS.INTERNAL_ERROR, message: e.message } })));
+    open++;
+    server
+      .handleLine(line)
+      .then(send, (e: Error) => send(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: RPC_ERRORS.INTERNAL_ERROR, message: e.message } })))
+      .finally(() => {
+        open--;
+        if (ended && !open) finish();
+      });
   };
+  /** Leaves once what was written has gone out. */
+  const finish = () => process.stdout.write("", shutdown);
 
   // Newline-delimited messages; only new data is searched for line ends, so a long message costs linear time.
   let parts: string[] = [];
@@ -591,7 +673,14 @@ export async function runMcpServer(options: McpOptions = {}): Promise<void> {
       }
     }
   });
-  process.stdin.on("end", shutdown);
+  process.stdin.on("end", () => {
+    // A last line without a line end counts too.
+    if (parts.length && !skipping) dispatch(parts.join(""));
+    // The client may have sent its requests and closed its end (a pipe): they are still answered. A
+    // client that is gone shows when an answer cannot be written, and the time limit bounds the rest.
+    ended = true;
+    if (!open) finish();
+  });
   // Keep running until the client disconnects.
   await new Promise<void>(() => undefined);
 }

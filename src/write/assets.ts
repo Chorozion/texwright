@@ -7,7 +7,7 @@
  * extensions, and never from the network unless --allow-net is set.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Pos } from "../ast.js";
@@ -39,6 +39,8 @@ const themeFiles = new Map<string, string>();
 /** A theme file's text, or undefined when there is no such theme. */
 function themeFile(name: string): string | undefined {
   let css = themeFiles.get(name);
+  // A check throws the HTML away: that a theme exists is all it needs to know.
+  if (css === undefined && fontDataSkipped && (THEMES as readonly string[]).includes(name)) return "/* not read for a check */";
   if (css === undefined) {
     const file = join(packageRoot(), "themes", `${name}.css`);
     if (!existsSync(file)) return undefined;
@@ -282,6 +284,34 @@ function nearMissImage(abs: string, src: string, policy: ImagePolicy): Fix | und
   return { line: 0, col: 0, old: src, new: src.slice(0, src.length - written.length) + match, safe };
 }
 
+/** What is wrong with an image file, by its first and last bytes; undefined when it looks whole. */
+function imageProblem(path: string, mime: string): string | undefined {
+  const head = Buffer.alloc(16);
+  const tail = Buffer.alloc(64);
+  let size = 0;
+  try {
+    const fd = openSync(path, "r");
+    try {
+      size = fstatSync(fd).size;
+      readSync(fd, head, 0, 16, 0);
+      readSync(fd, tail, 0, 64, Math.max(0, size - 64));
+    } finally {
+      closeSync(fd);
+    }
+  } catch (e) {
+    return `it could not be read (${(e as NodeJS.ErrnoException).code ?? "unknown error"})`;
+  }
+  if (!size) return "the file is empty";
+  const png = head.subarray(1, 4).toString("latin1") === "PNG";
+  const jpeg = head[0] === 0xff && head[1] === 0xd8;
+  if (mime === "image/png" || mime === "image/jpeg") {
+    // The PDF engine goes by the content, so a JPEG named .png is fine.
+    if (!png && !jpeg) return `it is not a ${mime === "image/png" ? "PNG" : "JPEG"} file, whatever its name says`;
+    if (png && !tail.includes("IEND")) return "the file ends too soon; it was cut off";
+  }
+  return undefined;
+}
+
 function resolveUncached(src: string, policy: ImagePolicy, diagnostics: Diagnostics, pos?: Pos): ResolvedImage {
   if (/^data:image\//i.test(src)) return { src };
   if (/^https?:\/\//i.test(src)) {
@@ -329,6 +359,14 @@ function resolveUncached(src: string, policy: ImagePolicy, diagnostics: Diagnost
   }
   // Again after resolving symlinks.
   if (!insideAllowed(found, policy)) return outside();
+  // A check reads no pictures in full; whether the file is one shows at its two ends.
+  if (!policy.embed) {
+    const wrong = imageProblem(found, mime);
+    if (wrong) {
+      diagnostics.add("IMG001", `Image ${src} cannot be shown: ${wrong}`, pos, { hint: "Open it in an image viewer; if it is damaged, export it again as PNG, JPEG or SVG" });
+      return { src: "", missing: true };
+    }
+  }
   if (policy.embed && mime !== "application/pdf") {
     return { src: `data:${mime};base64,${readFileSync(found).toString("base64")}`, path: found, mime };
   }
