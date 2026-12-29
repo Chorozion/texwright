@@ -148,6 +148,8 @@ export interface PlacedCell {
 }
 
 const CACHE_LIMIT = 200_000;
+/** Where a long path or address may be cut. */
+const PATH_BREAK = /(?<=[/?&=_.:\\])(?=.)/;
 
 export class Measurer {
   private readonly widths = new Map<string, Map<string, number>>();
@@ -270,7 +272,7 @@ export class Measurer {
       const widthOf = (text: string) => this.unit(text, part.role, bold || !!part.run.bold, !!part.run.italic) * part.size;
       const pieces = code
         ? [...part.text]
-        : part.text.split(/(?<=[/?&=_.:\\])(?=.)/).flatMap((text) => {
+        : part.text.split(PATH_BREAK).flatMap((text) => {
             const w = widthOf(text);
             if (w <= room) return [text];
             forced = Math.max(forced, w);
@@ -339,9 +341,10 @@ export class Measurer {
       spaceW = 0;
     };
 
-    let queue = this.atoms(p, role);
-    for (let k = 0; k < queue.length; k++) {
-      const a = queue[k]!;
+    // The next piece of text is at the end, so that the parts of a cut word go back in cheaply.
+    const queue = this.atoms(p, role).reverse();
+    const openEnd = queue[0]?.t === "break";
+    for (let a = queue.pop(); a; a = queue.pop()) {
       if (a.t === "break") {
         end();
         continue;
@@ -364,10 +367,7 @@ export class Measurer {
         const { atoms: parts, forced } = this.cut(a, Math.max(room, p.size), code, p.kind === "heading");
         if (forced) widest = Math.max(widest, start + forced);
         if (parts.length > 1) {
-          // sx!: spreading a very long list into splice() overflows the stack.
-          if (parts.length < 5000) queue.splice(k, 1, ...parts);
-          else queue = [...queue.slice(0, k), ...parts, ...queue.slice(k + 1)];
-          k--;
+          for (let k = parts.length - 1; k >= 0; k--) queue.push(parts[k]!);
           continue;
         }
       }
@@ -376,8 +376,19 @@ export class Measurer {
       spaceW = 0;
       for (const part of a.parts) place(part);
     }
-    if (pieces.length || !lines.length || queue[queue.length - 1]?.t === "break") end();
+    if (pieces.length || !lines.length || openEnd) end();
     return { lines, height: top, widest };
+  }
+
+  /** The widest word: what a column needs for no word to be cut between two letters. */
+  longest(paras: readonly SlidePara[], role: FaceRole): number {
+    let w = 0;
+    for (const p of paras)
+      for (const a of this.atoms(p, role)) {
+        if (a.t !== "word") continue;
+        for (const q of a.parts) for (const text of q.math ? [""] : q.text.split(PATH_BREAK)) w = Math.max(w, q.math ? q.w : this.unit(text, q.role, p.kind === "heading" || !!q.run.bold, !!q.run.italic) * q.size);
+      }
+    return w;
   }
 
   /** Paragraphs under each other in a width. Space before the first counts for nothing, as in PowerPoint. */

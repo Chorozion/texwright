@@ -166,6 +166,8 @@ function framesOf(ctx: WriteContext): Frame[] {
     }
     cur!.blocks.push(b);
   }
+  // A list of contents on a slide of its own is the agenda, titled or not.
+  for (const f of frames) if (f.kind === "content" && !f.title && f.blocks.length && f.blocks.every((b) => b.t === "TOC" || has(b, "notes")) && f.blocks.some((b) => b.t === "TOC")) f.title = [{ t: "Text", text: "Agenda" }];
   const extra = ctx.doc.meta.extra?.["reference-section-title"];
   const placed = (list: readonly Block[]): boolean => list.some((b) => b.t === "Bibliography" || (b.t === "Div" && placed(b.blocks)));
   if (ctx.citations.bibliography.length && !placed(ctx.doc.blocks)) frames.push({ kind: "content", title: [{ t: "Text", text: typeof extra === "string" ? extra : "References" }], blocks: [{ t: "Bibliography" }], made: "references", anchors: [] });
@@ -573,7 +575,7 @@ class Builder {
     const height = room * FILL;
     const { flow } = this;
     let told = 1;
-    const place = (stack: Stack, page: readonly Item[], nth: number, scale: Scale): boolean => {
+    const place = (stack: Stack, page: readonly Item[], nth: number, scale: Scale, layout: SlideLayoutName): boolean => {
       const h = nth > 1 ? this.heading(s, true) : head;
       const boxes = this.placed(stack, h.top, layout);
       const title = this.plain(s.title);
@@ -596,18 +598,23 @@ class Builder {
 
     const near = flow.fit(items, w, height, SOFT_FLOOR);
     if (near && !near.stack.wide) {
-      place(near.stack, items, 1, near.scale);
+      place(near.stack, items, 1, near.scale, layout);
+      return;
+    }
+    if (flow.cramped(items, w)) {
+      // Under each other, a table gets the whole width.
+      this.fill(s, flow.uncolumned(items), "content");
       return;
     }
     const any = flow.fit(items, w, height);
     const two = flow.twoColumns(items, w, height, any && !any.stack.wide ? any.scale.text + 0.001 : 0);
     if (two) {
       if (layout === "content") layout = "two-column";
-      place(two.stack, [two.item], 1, two.scale);
+      place(two.stack, [two.item], 1, two.scale, layout);
       return;
     }
     if (any) {
-      place(any.stack, items, 1, any.scale);
+      place(any.stack, items, 1, any.scale, layout);
       return;
     }
     // More slides, at full size unless slightly smaller text saves one.
@@ -636,7 +643,9 @@ class Builder {
         used = f?.scale ?? list[list.length - 1]!;
         stack = f?.stack ?? flow.stack(page, w, each, used);
       }
-      placedAll = place(stack, page, k + 1, used);
+      // What is left of one column goes on across the whole slide.
+      const kept = page.some((i) => i.k === "columns") || !["two-column", "comparison", "image-text"].includes(layout);
+      placedAll = place(stack, page, k + 1, used, kept ? layout : "content");
     });
     const n = this.slides.length - start;
     if (n > 0) {
