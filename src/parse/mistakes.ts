@@ -28,13 +28,13 @@ const isMathCommand = (name: string): boolean => STRUCTURE.has(name) || (name.le
  * character: "\frac" in JSON or Python source is a form feed and "rac".
  */
 const EATEN: [control: string, letter: string, name: string, rest: RegExp][] = [
-  ["\f", "f", "a form feed", /^(?:rac|orall|loor|box|oot|box|lat|rown|igure)(?![a-z])/],
-  ["\b", "b", "a backspace", /^(?:eta|egin|ar|inom|f|m|oldsymbol|mathbb|ig[lrg]?|igl|igr|igcup|igcap|ot|ullet|ibliography|ibitem|oxed|oxtimes|ackslash|race|rack)(?![a-z])/],
-  ["\v", "v", "a vertical tab", /^(?:ec|arepsilon|arphi|artheta|dots|ee|ert|erb|space|fill)(?![a-z])/],
-  ["\x07", "a", "a bell character", /^(?:lpha|pprox|ngle|st|symp|leph|uthor|bstract|cute|rray|rccos|rcsin|rctan)(?![a-z])/],
-  ["\t", "t", "a tab", /^(?:imes|heta|ext(?:bf|it|tt|rm|sf|sc|color)?(?=\{)|ilde(?=\{)|riangle|frac(?=\{)|binom(?=\{)|itle(?=\{)|able(?=\{))(?![a-z])/],
-  ["\r", "r", "a carriage return", /^(?:ho|ight(?:arrow)?|angle|ceil|floor|vert|ef(?=\{)|enewcommand)(?![a-z])/],
-  ["\n", "n", "a line break", /^(?:abla|otin|eq|eg|ewcommand|oindent|onumber|ewpage)(?![a-z])/],
+  ["\f", "f", "a form feed", /\f(?:rac|orall|loor|box|ootnote|lat|rown|igure)(?![a-z])/g],
+  ["\b", "b", "a backspace", /\x08(?:eta|egin|ar|inom|f|m|oldsymbol|mathbb|ig[lrg]?|igl|igr|igcup|igcap|ot|ullet|ibliography|ibitem|oxed|oxtimes|ackslash|race|rack)(?![a-z])/g],
+  ["\v", "v", "a vertical tab", /\v(?:ec|arepsilon|arphi|artheta|dots|ee|ert|erb|space|fill)(?![a-z])/g],
+  ["\x07", "a", "a bell character", /\x07(?:lpha|pprox|ngle|st|symp|leph|uthor|bstract|cute|rray|rccos|rcsin|rctan)(?![a-z])/g],
+  ["\t", "t", "a tab", /\t(?:imes|heta|ext(?:bf|it|tt|rm|sf|sc|color)?(?=\{)|ilde(?=\{)|riangle|frac(?=\{)|binom(?=\{)|itle(?=\{)|able(?=\{))(?![a-z])/g],
+  ["\r", "r", "a carriage return", /\r(?:ho|ight(?:arrow)?|angle|ceil|floor|vert|ef(?=\{)|enewcommand)(?![a-z])/g],
+  ["\n", "n", "a line break", /\n(?:abla|otin|eq|eg|ewcommand|oindent|onumber|ewpage)(?![a-z])/g],
 ];
 
 /** Everything this module looks for in a document that has been parsed. `text` is its source. */
@@ -120,20 +120,21 @@ class Source {
 function eatenBackslashes(src: Source, d: Diagnostics): void {
   let n = 0;
   for (const [control, letter, name, rest] of EATEN) {
-    for (let i = src.text.indexOf(control); i >= 0 && n < MAX_REPORTS; i = src.text.indexOf(control, i + 1)) {
-      if (control === "\r" && src.text[i + 1] === "\n") continue;
-      const m = rest.exec(src.text.slice(i + 1, i + 24));
-      if (!m) continue;
+    if (!src.text.includes(control)) continue;
+    for (const m of src.text.matchAll(rest)) {
+      if (n >= MAX_REPORTS) return;
+      const i = m.index;
+      const left = m[0].slice(1);
       // A tab or line break is ordinary white space, so there it takes a formula around it.
-      if (/\s/.test(control) && control !== "\f" && control !== "\v" && !nearMath(src, i)) continue;
+      if (/[\t\r\n]/.test(control) && !nearMath(src, i)) continue;
       if (src.inCode(i)) continue;
       n++;
-      const command = `\\${letter}${m[0]}`;
+      const command = `\\${letter}${left}`;
       const line = control === "\n" || control === "\r";
-      d.add("SRC001", `${command} arrived as ${name} followed by "${m[0]}": its backslash was lost`, src.pos(i), {
+      d.add("SRC001", `${command} arrived as ${name} followed by "${left}": its backslash was lost`, src.pos(i), {
         severity: "error",
-        hint: `In a JSON or program string, "\\${letter}" is ${name}. Write the backslash twice there (\\\\${letter}${m[0]}), or write the document to a file`,
-        ...(line ? {} : { fix: { old: control + m[0], new: command, safe: true } }),
+        hint: `In a JSON or program string, "\\${letter}" is ${name}. Write the backslash twice there (\\\\${letter}${left}), or write the document to a file`,
+        ...(line ? {} : { fix: { old: m[0], new: command, safe: true } }),
       });
     }
   }

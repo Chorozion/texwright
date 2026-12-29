@@ -344,6 +344,9 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     // An empty source is a document (an empty one), not a missing argument.
     const empty = await call(server, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_document", arguments: { source: "" } } });
     assert.match(empty.result.content[0].text, /IO006/);
+    writeFileSync(join(rawRoot, "file.pdf"), "x");
+    const under = await call(server, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "render_document", arguments: { source: "Hi", output_path: "file.pdf/x.pdf" } } });
+    assert.match(under.result.content[0].text, /is a file, not a folder/);
     const why = await call(server, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_guide", arguments: { code: "ref001" } } });
     assert.match(why.result.content[0].text, /^REF001 \(error\)/);
   });

@@ -7,7 +7,7 @@
  * extensions, and never from the network unless --allow-net is set.
  */
 
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Pos } from "../ast.js";
@@ -284,31 +284,42 @@ function nearMissImage(abs: string, src: string, policy: ImagePolicy): Fix | und
   return { line: 0, col: 0, old: src, new: src.slice(0, src.length - written.length) + match, safe };
 }
 
+/** Answers of imageProblem by path, with the size and time of the file they are about: opening a file costs a millisecond where a virus scanner looks on. */
+const imageProblems = new Map<string, { stamp: string; wrong: string | undefined }>();
+
 /** What is wrong with an image file, by its first and last bytes; undefined when it looks whole. */
 function imageProblem(path: string, mime: string): string | undefined {
-  const head = Buffer.alloc(16);
-  const tail = Buffer.alloc(64);
-  let size = 0;
   try {
-    const fd = openSync(path, "r");
-    try {
-      size = fstatSync(fd).size;
-      readSync(fd, head, 0, 16, 0);
-      readSync(fd, tail, 0, 64, Math.max(0, size - 64));
-    } finally {
-      closeSync(fd);
-    }
+    const st = statSync(path);
+    if (!st.size) return "the file is empty";
+    if (mime !== "image/png" && mime !== "image/jpeg") return undefined;
+    const stamp = `${st.size}:${st.mtimeMs}`;
+    const known = imageProblems.get(path);
+    if (known?.stamp === stamp) return known.wrong;
+    const wrong = damagedEnds(path, st.size, mime);
+    if (imageProblems.size > 1000) imageProblems.clear();
+    imageProblems.set(path, { stamp, wrong });
+    return wrong;
   } catch (e) {
     return `it could not be read (${(e as NodeJS.ErrnoException).code ?? "unknown error"})`;
   }
-  if (!size) return "the file is empty";
+}
+
+function damagedEnds(path: string, size: number, mime: string): string | undefined {
+  const head = Buffer.alloc(16);
+  const tail = Buffer.alloc(64);
+  const fd = openSync(path, "r");
+  try {
+    readSync(fd, head, 0, 16, 0);
+    readSync(fd, tail, 0, 64, Math.max(0, size - 64));
+  } finally {
+    closeSync(fd);
+  }
   const png = head.subarray(1, 4).toString("latin1") === "PNG";
   const jpeg = head[0] === 0xff && head[1] === 0xd8;
-  if (mime === "image/png" || mime === "image/jpeg") {
-    // The PDF engine goes by the content, so a JPEG named .png is fine.
-    if (!png && !jpeg) return `it is not a ${mime === "image/png" ? "PNG" : "JPEG"} file, whatever its name says`;
-    if (png && !tail.includes("IEND")) return "the file ends too soon; it was cut off";
-  }
+  // The PDF engine goes by the content, so a JPEG named .png is fine.
+  if (!png && !jpeg) return `it is not a ${mime === "image/png" ? "PNG" : "JPEG"} file, whatever its name says`;
+  if (png && !tail.includes("IEND")) return "the file ends too soon; it was cut off";
   return undefined;
 }
 

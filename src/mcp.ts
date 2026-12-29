@@ -33,7 +33,7 @@
  * the one version that had them, and refused otherwise.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type ConvertOptions, defaultOutput, documentJsonSchema, formatCompact, formatOutline, listThemes } from "./index.js";
@@ -221,8 +221,13 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
   /** Resolve a caller-supplied path against the root and refuse anything outside it. */
   const inRoot = (p: string, what: string): string => {
     const abs = resolve(root, p);
-    if (!isInsideLexically(abs, [root]) || !isInside(abs, [root])) throw new PathError(`${what} "${p}" is outside the workspace ${root}`);
-    return abs;
+    const within = isInsideLexically(abs, [root]);
+    if (within && isInside(abs, [root])) return abs;
+    // "report.pdf/new.pdf" is refused because its folder is a file. Looked at only now: each look at the disk costs every call.
+    for (let up = dirname(abs); within && up.length > root.length; up = dirname(up)) {
+      if (existsSync(up) && isInside(up, [root]) && statSync(up).isFile()) throw new ArgumentError(`${what} "${p}" cannot be used: ${up} is a file, not a folder`);
+    }
+    throw new PathError(`${what} "${p}" is outside the workspace ${root}`);
   };
 
   const baseOptions = (args: InputArgs): Omit<ConvertOptions, "to"> => {
