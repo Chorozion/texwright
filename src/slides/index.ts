@@ -47,7 +47,7 @@ function buildDate(): Date {
 /** The deck as a PDF, one page per slide. */
 export function deckPdf(scene: DeckScene, ctx: WriteContext): Uint8Array {
   const writer = createPdfWriter();
-  drawDeck(writer, scene);
+  drawDeck(writer, scene, (b, reason) => ctx.diagnostics.add("IMG003", `The picture${b.alt ? ` "${b.alt.slice(0, 60)}"` : ""} cannot be shown in PDF: ${reason}`, b.pos, { hint: "Export it as PNG, JPEG or SVG" }));
   // Slides hang under the last section; a slide that continues another has no bookmark of its own.
   let deep = false;
   for (const s of scene.slides) {
