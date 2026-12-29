@@ -4,12 +4,16 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import type { Document } from "../ast.js";
+import { type Document, plainText } from "../ast.js";
 import type { Brand } from "../brand.js";
 import type { Diagnostics } from "../diagnostics.js";
-import type { RenderedPage } from "../raster/index.js";
+import { createPdfWriter } from "../pdf/writer.js";
+import { type RenderedPage, createRasterWriter } from "../raster/index.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { WriteContext } from "../write/html.js";
+import { buildScene } from "./build.js";
+import { checkScene } from "./check.js";
+import { drawDeck, slideDest } from "./draw.js";
 import type { DeckScene } from "./types.js";
 
 export type { DeckScene, SlideScene } from "./types.js";
@@ -25,19 +29,56 @@ export function isDeck(doc: Document): boolean {
 }
 
 /** Lays the document out as slides: content that does not fit is shrunk within the brand's limits, then continued. */
-export function buildDeck(_ctx: WriteContext, _o: DeckOptions): DeckScene {
-  throw new Error("slides are not built yet");
+export function buildDeck(ctx: WriteContext, o: DeckOptions): DeckScene {
+  return buildScene(ctx, o.images, o.brand);
 }
 
 /** Overflow, collisions, text too small and poor contrast, as SLD and A11Y diagnostics. */
-export function checkDeck(_scene: DeckScene, _diagnostics: Diagnostics): void {}
+export function checkDeck(scene: DeckScene, diagnostics: Diagnostics): void {
+  checkScene(scene, diagnostics);
+}
+
+/** SOURCE_DATE_EPOCH fixes the date in the file, as for PDF pages. */
+function buildDate(): Date {
+  const epoch = Number(process.env.SOURCE_DATE_EPOCH);
+  return Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date();
+}
 
 /** The deck as a PDF, one page per slide. */
-export function deckPdf(_scene: DeckScene, _ctx: WriteContext): Uint8Array {
-  throw new Error("slides are not built yet");
+export function deckPdf(scene: DeckScene, ctx: WriteContext): Uint8Array {
+  const writer = createPdfWriter();
+  drawDeck(writer, scene);
+  // Slides hang under the last section; a slide that continues another has no bookmark of its own.
+  let deep = false;
+  for (const s of scene.slides) {
+    if (s.layout === "section") deep = true;
+    if (s.title && !s.continued) writer.outline(s.title, s.layout === "section" || s.layout === "title" || !deep ? 1 : 2, slideDest(s.number));
+  }
+  const { meta } = ctx.doc;
+  const subject = plainText(meta.subtitle).trim();
+  writer.setInfo({
+    ...(scene.title ? { title: scene.title } : {}),
+    ...(scene.author ? { author: scene.author } : {}),
+    ...(subject ? { subject } : {}),
+    ...(meta.keywords?.length ? { keywords: meta.keywords.join(", ") } : {}),
+    creator: "texwright",
+    lang: scene.lang ?? "en",
+    date: buildDate(),
+  });
+  const bytes = writer.finish();
+  for (const w of writer.warnings ?? []) ctx.diagnostics.add("PDF003", w);
+  return bytes;
 }
 
 /** The deck's slides as PNG images. */
-export function deckPages(_scene: DeckScene, _ctx: WriteContext, _o: { dpi?: number; pages?: number[] }): { pages: RenderedPage[]; warnings: string[] } {
-  throw new Error("slides are not built yet");
+export function deckPages(scene: DeckScene, _ctx: WriteContext, o: { dpi?: number; pages?: number[] }): { pages: RenderedPage[]; warnings: string[] } {
+  const writer = createRasterWriter({ dpi: o.dpi, pages: o.pages });
+  drawDeck(writer, scene);
+  writer.finish();
+  const count = scene.slides.length;
+  const missing = [...new Set(o.pages ?? [])].filter((n) => !(Number.isInteger(n) && n >= 1 && n <= count)).sort((a, b) => a - b);
+  return {
+    pages: writer.pages.map((p) => ({ page: p.number, width: p.pixelWidth, height: p.pixelHeight, png: p.png() })),
+    warnings: [...(missing.length ? [`no page ${missing.join(", ")}: the deck has ${count} slide${count === 1 ? "" : "s"}`] : []), ...writer.warnings],
+  };
 }

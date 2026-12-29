@@ -66,6 +66,7 @@ export interface SlidePara {
   bullet?: Bullet;
   /** Left edge of the text and of its first line (or bullet), in points from the box's inner edge. */
   indent: number;
+  /** Where the first line (or the bullet) starts, from the box's inner edge too: 0 for a top-level bullet, whose text is at `indent`. */
   hanging: number;
   align: "left" | "center" | "right" | "justify";
   /** Line pitch as a multiple of the size. */
@@ -156,6 +157,8 @@ export interface MathBox extends BoxBase {
   size: number;
   color: string;
   number?: string;
+  /** Rows numbered one by one (align, gather): a number or null per row. `number` is then the first. */
+  tags?: (string | null)[];
 }
 
 export interface ShapeBox extends BoxBase {

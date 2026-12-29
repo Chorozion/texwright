@@ -25,6 +25,7 @@ export const TEMPLATES: readonly TemplateInfo[] = [
   { kind: "letter", description: "Formal letter on one page: addresses, subject line, body, closing", assets: [] },
   { kind: "memo", description: "Decision memo: header table, decision needed, options table, next steps", assets: [] },
   { kind: "proposal", description: "Project proposal: problem, solution, timeline and budget tables, measures, risks", assets: [] },
+  { kind: "slides", description: "Slide deck (PDF or PowerPoint): title, agenda, sections, table, chart, comparison, quote, next steps, speaker notes", assets: [] },
 ];
 
 /** A template's text and its asset files, or undefined for an unknown kind. */
