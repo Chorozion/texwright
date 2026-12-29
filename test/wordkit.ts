@@ -6,7 +6,8 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { ZipWriter } from "../src/ooxml/zip.js";
+import { deflateSync } from "node:zlib";
+import { ZipWriter, crc32 } from "../src/ooxml/zip.js";
 
 export const WML = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -17,8 +18,21 @@ export const SPACES =
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" ' +
   'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" mc:Ignorable="w14"';
 
+const chunk = (type: string, data: Uint8Array): Buffer => {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE(crc32(body), body.length + 4);
+  return out;
+};
 /** 2 by 1 pixels, red. */
-export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwMAAAAcEAQHYxOmvAAAAAElFTkSuQmCC", "base64");
+export const PNG = Buffer.concat([
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  chunk("IHDR", Buffer.from([0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0])),
+  chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255, 0, 0]))),
+  chunk("IEND", Buffer.alloc(0)),
+]);
 
 /** [type or whole address, target, outside the package]. Ids are rId1, rId2, ... in order. */
 export type Rel = [string, string, boolean?];
@@ -162,5 +176,67 @@ export function germanWord(): Uint8Array {
       p(picture("rId4", "Karte des Hafens"), '<w:keepNext/><w:jc w:val="center"/>') +
       styled("Beschriftung", `${t("Abbildung ")}${field("SEQ Abbildung \\* ARABIC", "1")}${t(": Das Hafenbecken")}`) +
       '<w:sectPr w:rsidR="00A1"><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1134" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/><w:cols w:space="708"/></w:sectPr>',
+  });
+}
+
+/** As LibreOffice writes: "Standard" and "BodyText", lists by numbering styles, captions in frames' style, fldSimple. */
+export function libreOffice(): Uint8Array {
+  const level = (k: number, fmt: string, text: string) => `<w:lvl w:ilvl="${k}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:suff w:val="tab"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="${720 + 360 * k}"/></w:tabs><w:ind w:left="${720 + 360 * k}" w:hanging="360"/></w:pPr></w:lvl>`;
+  const spaces = `xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="${OFFICE}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="${WML}" xmlns:w10="urn:schemas-microsoft-com:office:word" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14 wp14"`;
+  const body = (s: string, more = "") => p(s, `<w:pStyle w:val="BodyText"/>${more}<w:bidi w:val="0"/><w:rPr></w:rPr>`);
+  return wordFile({
+    spaces,
+    styles:
+      '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Liberation Serif" w:hAnsi="Liberation Serif"/><w:sz w:val="24"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>' +
+      style("Normal", "Normal", "<w:qFormat/>", "paragraph", ' w:default="1"') +
+      style("Heading", "Heading", '<w:basedOn w:val="Normal"/><w:next w:val="BodyText"/>') +
+      style("Heading1", "heading 1", '<w:basedOn w:val="Heading"/><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:outlineLvl w:val="0"/></w:pPr>') +
+      style("BodyText", "Body Text", '<w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="140"/></w:pPr>') +
+      style("Table", "Table", '<w:basedOn w:val="caption1"/>') +
+      style("caption1", "caption", '<w:basedOn w:val="Normal"/>') +
+      style("TableContents", "Table Contents", '<w:basedOn w:val="Normal"/>') +
+      style("TableHeading", "Table Heading", '<w:basedOn w:val="TableContents"/><w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr>') +
+      style("PreformattedText", "Preformatted Text", '<w:basedOn w:val="Normal"/><w:rPr><w:rFonts w:ascii="Liberation Mono"/><w:sz w:val="20"/></w:rPr>') +
+      style("Quotations", "Quotations", '<w:basedOn w:val="Normal"/>'),
+    numbering: `<w:abstractNum w:abstractNumId="1">${Array.from({ length: 9 }, (_, k) => level(k, "none", "")).join("")}</w:abstractNum><w:abstractNum w:abstractNumId="2">${level(0, "decimal", "%1.")}${level(1, "lowerLetter", "%2)")}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride></w:num>`,
+    body:
+      styled("Heading1", "Setup") +
+      body("Two valves and a pump.") +
+      body("Open the first valve", num(2)) +
+      body("Wait", num(2, 1)) +
+      body("Start the pump", num(2)) +
+      body("Between the lists.") +
+      body("Close it again", num(3)) +
+      styled("Table", `${t("Table ")}<w:fldSimple w:instr=" SEQ Table \* ARABIC ">${t("1")}</w:fldSimple>${t(": Flow rates")}`) +
+      `<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4819"/><w:gridCol w:w="4819"/></w:tblGrid><w:tr><w:trPr></w:trPr>${cell(styled("TableHeading", "Valve"))}${cell(styled("TableHeading", "l/s"))}</w:tr><w:tr><w:trPr></w:trPr>${cell(styled("TableContents", "A"))}${cell(styled("TableContents", "2.5", '<w:jc w:val="end"/>'))}</w:tr></w:tbl>` +
+      styled("PreformattedText", "pump --start") +
+      styled("PreformattedText", "pump --stop") +
+      styled("Quotations", "Never run it dry.") +
+      '<w:sectPr><w:type w:val="nextPage"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:left="1134" w:right="1134" w:gutter="0" w:header="0" w:top="1134" w:footer="0" w:bottom="1134"/></w:sectPr>',
+  });
+}
+
+/** As Google Docs exports: no theme, runs dressed one by one, rtl switched off everywhere, tables with a style each, links in blue by hand. */
+export function googleDocs(): Uint8Array {
+  const run = (s: string, more = "") => `<w:r w:rsidR="00000000" w:rsidDel="00000000" w:rsidRPr="00000000">${`<w:rPr>${more}<w:rtl w:val="0"/></w:rPr>`}<w:t xml:space="preserve">${s}</w:t></w:r>`;
+  const para = (inner: string, props = "") => `<w:p w:rsidR="00000000" w:rsidDel="00000000" w:rsidP="00000000" w:rsidRDefault="00000000" w:rsidRPr="00000000" w14:paraId="00000001"><w:pPr>${props}<w:rPr/></w:pPr>${inner}<w:r><w:rPr><w:rtl w:val="0"/></w:rPr></w:r></w:p>`;
+  return wordFile({
+    styles:
+      '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:cs="Arial" w:eastAsia="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:lang w:val="en"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      style("Normal", "normal", "", "paragraph", ' w:default="1"') +
+      style("TableNormal", "Table Normal", "", "table", ' w:default="1"') +
+      style("Heading1", "heading 1", '<w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="40"/></w:rPr>') +
+      style("Title", "Title", '<w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="52"/></w:rPr>') +
+      style("Table1", "Table1", '<w:basedOn w:val="TableNormal"/>', "table"),
+    numbering: `<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="\u25cf"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>`,
+    rels: [["hyperlink", "https://example.com/plan", true]],
+    body:
+      para(run("Trip plan"), '<w:pStyle w:val="Title"/>') +
+      para(run("Day one"), '<w:pStyle w:val="Heading1"/>') +
+      para(run("Take the ") + run("early", '<w:i w:val="1"/><w:iCs w:val="1"/>') + run(" train; see the ") + `<w:hyperlink r:id="rId1">${run("plan", '<w:color w:val="1155cc"/><w:u w:val="single"/>')}</w:hyperlink>` + run(".")) +
+      para(run("Tickets"), num(1)) +
+      para(run("Water"), num(1)) +
+      `<w:tbl><w:tblPr><w:tblStyle w:val="Table1"/><w:tblW w:w="9360" w:type="dxa"/><w:tblBorders><w:top w:color="000000" w:space="0" w:sz="8" w:val="single"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="0600"/></w:tblPr><w:tblGrid><w:gridCol w:w="4680"/><w:gridCol w:w="4680"/></w:tblGrid><w:tr>${cell(para(run("Item", '<w:b w:val="1"/>')))}${cell(para(run("Cost", '<w:b w:val="1"/>')))}</w:tr><w:tr>${cell(para(run("Train")))}${cell(para(run("40")))}</w:tr></w:tbl>` +
+      '<w:sectPr><w:pgSz w:h="15840" w:w="12240" w:orient="portrait"/><w:pgMar w:bottom="1440" w:top="1440" w:left="1440" w:right="1440" w:header="720" w:footer="720"/><w:pgNumType w:start="1"/></w:sectPr>',
   });
 }

@@ -16,6 +16,7 @@ import { type Diagnostic, Diagnostics, type Fix, offsetToPos } from "./diagnosti
 import { applyFixes, closestFix } from "./fixes.js";
 import { type Outline, buildOutline } from "./outline.js";
 import { type ParseContext, fileContext, memoryContext } from "./parse/context.js";
+import { settleCitations } from "./parse/docx/cites.js";
 import { type DocxShell, parseDocx, readShell } from "./parse/docx/index.js";
 import { parseJsonDocument } from "./parse/json.js";
 import { parseLatex } from "./parse/latex.js";
@@ -316,6 +317,7 @@ function prepareSteps(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }, 
   doc.meta.macros = normalizeMacros(doc.meta.macros);
   liftHeaderIncludes(doc, diagnostics);
   liftImageAlt(doc);
+  if (from === "docx") settleCitations(doc, diagnostics);
 
   // As Markdown a document stays what its author wrote: diagrams as text, references and citations by name.
   if (opts.to !== "md" || from === "latex") guardDepth(() => convertRawLatex(doc, ctx), diagnostics, ctx.file);

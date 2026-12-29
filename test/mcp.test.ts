@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createMcpServer } from "../src/mcp.js";
+import { germanWord } from "./wordkit.js";
 
 /** The command line under test: dist/src/cli.js, or another entry (the bundle's dist/cli.mjs) named by TEXWRIGHT_CLI. */
 const cli = process.env.TEXWRIGHT_CLI ?? resolve(fileURLToPath(import.meta.url), "..", "..", "src", "cli.js");
@@ -67,6 +68,20 @@ describe("mcp server", () => {
     assert.equal(readFileSync(join(work, "fixme.md"), "utf8"), "# Intro {#sec:intro}\n\nSee @sec:intro.\n");
     const outside = payload(await client.callTool({ name: "fix_document", arguments: { path: "../fixme.md" } }));
     assert.equal(outside.ok, false);
+  });
+
+  test("a Word file becomes Markdown and goes back into the original, inside the workspace only", async () => {
+    writeFileSync(join(work, "in.docx"), germanWord());
+    writeFileSync(join(tmp, "out.docx"), germanWord());
+    const md = payload(await client.callTool({ name: "render_document", arguments: { path: "in.docx", to: "md", output_path: "in.md" } })) as ReturnType<typeof payload> & { media?: string[] };
+    assert.equal(md.ok, true, JSON.stringify(md));
+    assert.deepEqual(md.media, ["in-media/image1.png"]);
+    assert.match(readFileSync(join(work, "in.md"), "utf8"), /^# Einleitung$/m);
+    const back = payload(await client.callTool({ name: "render_document", arguments: { path: "in.md", to: "docx", output_path: "back.docx", template: "in.docx" } }));
+    assert.equal(back.ok, true, JSON.stringify(back));
+    assert.ok(existsSync(join(work, "back.docx")));
+    assert.equal(payload(await client.callTool({ name: "render_document", arguments: { path: "in.md", to: "docx", template: "../out.docx" } })).ok, false);
+    assert.equal(payload(await client.callTool({ name: "render_document", arguments: { path: "in.md", to: "pdf", template: "in.docx" } })).ok, false);
   });
 
   test("new_document hands out templates and writes them inside the workspace only", async () => {

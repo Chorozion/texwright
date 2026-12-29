@@ -14,6 +14,7 @@
 import { type Block, type Inline, type Meta, blockInlines, plainText, slugify, walkBlocks } from "../../ast.js";
 import { labelOfBookmark } from "../../ooxml/docx/styles.js";
 import { attr, kid } from "../../ooxml/package.js";
+import { listLook } from "./cites.js";
 import { type Piece, inlinesOf, rawText } from "./pieces.js";
 import type { DocxReader, Item, ParaItem, Pending } from "./reader.js";
 
@@ -706,15 +707,19 @@ export class BlockBuilder {
   private bibliography(items: Item[], i: number): { out: Block[]; next: number } {
     const entries: { key: string; content: Inline[] }[] = [];
     let k = i;
+    let labels = 0;
     for (; k < items.length; k++) {
       const y = items[k]!;
       const mark = y.t === "para" && y.style.role === "bibliography" ? y.pieces.find((p) => p.k === "bookmark" && p.name.startsWith("_k")) : undefined;
       if (y.t !== "para" || !mark || mark.k !== "bookmark") break;
       const tab = y.pieces.findIndex((p) => p.k === "tab");
       const labelled = tab >= 0 && rawText(y.pieces.slice(0, tab)).length < 60;
+      if (labelled) labels++;
       entries.push({ key: anchorOf(mark.name) ?? mark.name.slice(2), content: this.inlines(y, labelled ? y.pieces.slice(tab + 1) : y.pieces, true) });
     }
-    return { out: [{ t: "Bibliography", items: entries }], next: k };
+    const list: Of<"Bibliography"> = { t: "Bibliography", items: entries };
+    listLook.set(list, { labelled: labels > 0 });
+    return { out: [list], next: k };
   }
 
   // ------------------------------------------------------------ containers
@@ -918,7 +923,11 @@ export class BlockBuilder {
     // The heading the writer sets over a bibliography comes again by itself.
     for (let k = blocks.length - 1; k > 0 && this.r.own; k--) {
       const h = blocks[k - 1]!;
-      if (blocks[k]!.t === "Bibliography" && h.t === "Heading" && h.attr?.classes?.includes("unlisted")) blocks.splice(--k, 1);
+      if (blocks[k]!.t === "Bibliography" && h.t === "Heading" && h.attr?.classes?.includes("unlisted")) {
+        const look = listLook.get(blocks[k] as Of<"Bibliography">);
+        if (look) look.heading = h;
+        blocks.splice(--k, 1);
+      }
     }
     for (const p of this.r.pending) this.settle(p);
     this.tidy([...blocks, ...(this.meta.abstract ?? [])]);

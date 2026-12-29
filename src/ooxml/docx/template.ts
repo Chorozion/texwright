@@ -113,7 +113,7 @@ export class Template {
         next: d.next === undefined ? undefined : this.to.get(d.next) || (d.next === "Normal" && this.shell.defaultStyle) || undefined,
         link: undefined,
         // sx: Without a theme these would fall back to another typeface than the rest of the text.
-        ...(d.r ? { r: { ...run, ...(font && (themed || !/^(major|minor)$/.test(font)) ? { font } : {}), ...(color ? { color: themed ? color : { hex: color.hex } } : {}) } } : {}),
+        ...(d.r ? { r: { ...run, ...(font && (themed || !/^(major|minor)$/.test(font)) ? { font } : {}), ...(color ? { color } : {}) } } : {}),
       });
     }
     this.to.set(own, id);
@@ -128,7 +128,12 @@ export class Template {
       const id = this.id(own);
       return !id || (usual && kind === "pStyle" && id === defaultStyle) ? "" : `<w:${kind} w:val="${xmlAttr(id)}"/>`;
     }).replace(/<w:([pr])Pr><\/w:\1Pr>/g, "");
-    return this.words(usual ? out : this.running(out));
+    return this.plain(this.words(usual ? out : this.running(out)));
+  }
+
+  /** sx: Theme colors in a file without a theme are Office's blue and orange; the colors beside them are meant. */
+  private plain(xml: string): string {
+    return this.shell.hasTheme ? xml : xml.replace(/ w:theme(?:Color|Fill)="\w+"/g, "");
   }
 
   /** The words of the template's captions, before the numbers Word counts and in references to them. */
@@ -163,7 +168,7 @@ export class Template {
     }
     const parts = shell.parts.map((p) => {
       const name = p.name.toLowerCase();
-      if (name === kinds.get("styles")) return { ...p, bytes: insert(p.bytes, [{ xml: this.added.map((d) => this.styles.style(d)).join("") }]) };
+      if (name === kinds.get("styles")) return { ...p, bytes: insert(p.bytes, [{ xml: this.plain(this.added.map((d) => this.styles.style(d)).join("")) }]) };
       if (name === kinds.get("numbering")) return { ...p, bytes: insert(p.bytes, [{ before: /<(?:[\w.-]+:)?(num|numIdMacAtCleanup)[\s>/]/, xml: lists.definitions }, { before: /<(?:[\w.-]+:)?numIdMacAtCleanup[\s>/]/, xml: lists.uses }]) };
       return p;
     });

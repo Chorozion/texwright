@@ -14,6 +14,7 @@
  */
 
 import type { Block, CiteItem, Inline } from "../../ast.js";
+import { citationText } from "./cites.js";
 import { labelOfBookmark } from "../../ooxml/docx/styles.js";
 import { type OfficePackage, attr, deep, kid, kids, local } from "../../ooxml/package.js";
 import type { XmlElement } from "../../svg/xml.js";
@@ -126,6 +127,7 @@ export class DocxReader {
   private readonly notes = new Map<string, { e: XmlElement; part: string }>();
   private inNote = false;
   private fields: Field[] = [];
+  private readonly unended = new Set<XmlElement>();
   private paragraphs = 0;
   private largest = 0;
   private carried: Piece[] = [];
@@ -184,9 +186,22 @@ export class DocxReader {
       for (const word of code.split(/[\s"]+/)) if (word) this.used.add(word);
       code = "";
     };
+    // Fields begun and not ended, by the story (a cell, a text box, the body) they stand in.
+    const begun: { story: XmlElement | undefined; e: XmlElement }[] = [];
     const stack = kids(root).reverse();
+    const stories: (XmlElement | undefined)[] = stack.map(() => undefined);
     for (let e = stack.pop(); e; e = stack.pop()) {
       const name = local(e);
+      const above = stories.pop();
+      const story = /^(tc|txbxContent|footnote|endnote)$/.test(name) ? e : above;
+      if (name === "fldChar") {
+        const type = attr(e, "fldCharType");
+        if (type === "begin") begun.push({ story, e });
+        else if (type === "end") {
+          while (begun.length && begun[begun.length - 1]!.story !== story) this.unended.add(begun.pop()!.e);
+          begun.pop();
+        }
+      }
       if (name === "instrText") code += textOf(e);
       else if (name === "fldChar") flush();
       else if (name === "fldSimple") {
@@ -196,9 +211,13 @@ export class DocxReader {
       } else if (name === "hyperlink" && attr(e, "anchor")) this.used.add(attr(e, "anchor")!);
       for (let k = e.children.length - 1; k >= 0; k--) {
         const c = e.children[k]!;
-        if (c.type === "element") stack.push(c);
+        if (c.type === "element") {
+          stack.push(c);
+          stories.push(story);
+        }
       }
     }
+    for (const x of begun) this.unended.add(x.e);
     flush();
   }
 
@@ -645,7 +664,8 @@ export class DocxReader {
   private fieldChar(e: XmlElement, out: Piece[]): void {
     const type = attr(e, "fldCharType");
     if (type === "begin") {
-      if (this.fields.length >= 64) return;
+      // sx! What follows a field that never ends is text; as its instruction the rest of the document would be gone.
+      if (this.fields.length >= 64 || this.unended.has(e)) return;
       const box = kid(e, "ffData", "checkBox");
       this.fields.push({ code: "", result: false, pieces: [], ...(box ? { check: onOff(kid(box, "checked") ?? kid(box, "default")) ?? false } : {}) });
     } else if (type === "separate") {
@@ -698,7 +718,10 @@ export class DocxReader {
       case "ADDIN": {
         const own = /^\s*ADDIN\s+TEXWRIGHT\s+CITE\s+(\{.*\})\s*$/s.exec(f.code);
         const node = own && citation(own[1]!);
-        if (node) return [{ k: "node", node, marks }];
+        if (node) {
+          citationText.set(node, rawText(f.pieces).replace(/\s+/g, " ").trim());
+          return [{ k: "node", node, marks }];
+        }
         if (/ZOTERO_ITEM|EN\.CITE|CSL_CITATION|Mendeley Citation/i.test(f.code)) this.losses.add("citation");
         return f.pieces;
       }
@@ -976,7 +999,7 @@ export function shortLang(lang: string): string {
 }
 
 /** A citation as texwright keeps it in a field; undefined for anything else. */
-function citation(json: string): Inline | undefined {
+function citation(json: string): Extract<Inline, { t: "Cite" }> | undefined {
   try {
     const c = JSON.parse(json) as { mode?: unknown; items?: unknown };
     if (!["paren", "text", "author", "year"].includes(String(c.mode)) || !Array.isArray(c.items) || !c.items.length || c.items.length > 500) return undefined;

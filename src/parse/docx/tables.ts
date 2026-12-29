@@ -22,6 +22,8 @@ import { onOff, twips } from "./styles.js";
 
 const MAX_CELLS = 200_000;
 const MAX_SPAN = 1000;
+/** Columns a table can have in Word; a cell that says it covers more is a slip or a trap. */
+const WORD_COLUMNS = 63;
 
 /** Children of a kind, through content controls and insertions; deleted ones are left out. */
 function through(e: XmlElement, name: string, r: DocxReader, depth = 0): XmlElement[] {
@@ -67,7 +69,7 @@ export function readTable(e: XmlElement, r: DocxReader): Item[] {
     if (kid(trPr, "ins")) r.losses.add("tracked");
     const span = (v: string | undefined, least: number) => {
       const n = Math.floor(Number(v));
-      return n >= least ? Math.min(n, MAX_SPAN) : least;
+      return n >= least ? Math.min(n, WORD_COLUMNS) : least;
     };
     const cells: Cell[] = [];
     let col = span(attr(kid(trPr, "gridBefore"), "val"), 0);
@@ -96,6 +98,11 @@ export function readTable(e: XmlElement, r: DocxReader): Item[] {
         continue;
       }
       const items = r.inside(() => r.items(kids(tc)));
+      if (col >= MAX_SPAN && before) {
+        before.items.push(...items);
+        r.losses.add("cell");
+        continue;
+      }
       const first = items.find((x): x is ParaItem => x.t === "para");
       const jc = first?.p.align;
       const cell: Cell = { items, col, span: wide, rows: 1, align: jc === "center" || jc === "right" ? jc : null, xml: tc };
