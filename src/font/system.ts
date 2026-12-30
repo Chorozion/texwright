@@ -7,11 +7,14 @@
  * the first time a query needs it, and a whole font is parsed only when it
  * is returned. Answers are cached per code-point block, so after the first
  * call a lookup is a map hit or a few binary searches.
+ *
+ * The command line keeps the index between runs, beside its compiled code; a
+ * file whose size or date has changed is read again.
  */
 
-import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { type Cmap, parseCmap } from "./cmap.js";
 import { FontError } from "./errors.js";
 import { type Font, parseFont } from "./font.js";
@@ -257,12 +260,85 @@ function scanFace(fd: number, size: number, file: string, start: number, index: 
 
 let faces: Face[] | undefined;
 
-function allFaces(): Face[] {
-  if (!faces) {
-    faces = [];
-    for (const file of systemFontFiles()) faces.push(...scanFile(file));
+/** The format of the kept index; a change to what Face holds or how it is read needs a new number. */
+const INDEX_VERSION = 1;
+
+/** One font file as kept between runs: its path, size and date, and its faces without the path. */
+type KeptFile = [file: string, size: number, modified: number, faces: Omit<Face, "file" | "cmap" | "broken">[]];
+
+/** Where the index is kept: beside the command line's compiled code. undefined in the library, and for folders set by hand. */
+function indexFile(): string | undefined {
+  const cache = (globalThis as Record<symbol, { file?: string } | undefined>)[Symbol.for("texwright.codeCache")];
+  return cache?.file && !overrideDirs ? join(dirname(cache.file), "fonts.json") : undefined;
+}
+
+function isKeptFace(f: unknown): boolean {
+  const x = f as Record<string, unknown> | null;
+  return (
+    !!x && typeof x === "object" &&
+    ["index", "weight", "glyphCount", "cmapOffset", "cmapLength"].every((k) => Number.isSafeInteger(x[k]) && (x[k] as number) >= 0) &&
+    ["family", "subfamily", "postscriptName"].every((k) => typeof x[k] === "string") &&
+    ["bold", "italic", "monospace"].every((k) => typeof x[k] === "boolean") &&
+    (x.serif === undefined || typeof x.serif === "boolean") &&
+    (x.legacyFamily === undefined || typeof x.legacyFamily === "string")
+  );
+}
+
+/** The faces of `files`, reading only those that are new or changed since the index at `keep` was written. */
+export function indexFaces(files: readonly string[], keep: string | undefined): SystemFontFace[] {
+  if (!keep) return files.flatMap(scanFile);
+  const known = new Map<string, KeptFile>();
+  try {
+    const kept = JSON.parse(readFileSync(keep, "utf8")) as { version?: unknown; files?: unknown };
+    if (kept.version === INDEX_VERSION && Array.isArray(kept.files)) {
+      for (const f of kept.files as KeptFile[]) if (Array.isArray(f) && typeof f[0] === "string" && Array.isArray(f[3]) && f[3].every(isKeptFace)) known.set(f[0], f);
+    }
+  } catch {
+    // None yet, or damaged: every file is read.
   }
-  return faces;
+  let changed = known.size !== files.length;
+  const out: Face[] = [];
+  const now: KeptFile[] = [];
+  for (const file of files) {
+    let size = -1;
+    let modified = -1;
+    try {
+      const st = statSync(file);
+      size = st.size;
+      modified = st.mtimeMs;
+    } catch {
+      // Gone since the folder was listed: scanFile finds nothing in it.
+    }
+    const old = known.get(file);
+    if (old && size >= 0 && old[1] === size && old[2] === modified) {
+      now.push(old);
+      for (const f of old[3]) out.push({ ...f, serif: f.serif, file });
+      continue;
+    }
+    changed = true;
+    const found = scanFile(file);
+    out.push(...found);
+    now.push([file, size, modified, found.map(({ file: _file, ...rest }) => rest)]);
+  }
+  if (changed) {
+    const tmp = `${keep}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, JSON.stringify({ version: INDEX_VERSION, files: now }), { mode: 0o600 });
+      renameSync(tmp, keep);
+    } catch {
+      // Not kept: the next run reads the fonts again.
+      try {
+        rmSync(tmp, { force: true });
+      } catch {
+        // Nothing to remove.
+      }
+    }
+  }
+  return out;
+}
+
+function allFaces(): Face[] {
+  return (faces ??= indexFaces(systemFontFiles(), indexFile()) as Face[]);
 }
 
 /** The index of installed faces (built on first use, then cached). */

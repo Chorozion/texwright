@@ -18,7 +18,7 @@ import { type Brand, brandRgb } from "../brand.js";
 import { type InlineState, type Theme, brandedTheme, geometry, lengthPt, sideways, textStyle, theme as loadTheme } from "./style.js";
 import { parseMicrotype } from "../layout/microtype.js";
 import { type LayoutNote, Typesetter } from "./typesetter.js";
-import { contrast, lintLayout } from "../lint.js";
+import { contrast, lintFloats, lintLayout } from "../lint.js";
 import { tagBox, tagOf } from "../layout/tags.js";
 import type { VNode } from "../layout/types.js";
 import { place } from "../quality/findings.js";
@@ -312,8 +312,8 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
     }
     const drifted = (b: typeof best): number => {
       const scratch = new Diagnostics();
-      lintLayout(b.result.pages, b.result.anchors, doc, g.textWidth, scratch);
-      return scratch.items.filter((d) => d.code === "LAY004").length;
+      lintFloats(b.result.pages, b.result.anchors, doc, scratch);
+      return scratch.items.length;
     };
     const drift = drifted(best);
     if (drift) {
@@ -377,10 +377,16 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
   };
 }
 
+/** What the PDF writer left out. A link to nothing was reported at its line already (REF001). */
+function reportWriter(warnings: readonly string[], diagnostics: Diagnostics): void {
+  const said = new Set(diagnostics.items.flatMap((d) => (d.code === "REF001" ? (/^Link to "#(.*)" goes nowhere/.exec(d.message)?.[1] ?? []) : [])));
+  for (const w of warnings) if (!said.has(/link to undefined destination "(.*)" dropped/.exec(w)?.[1] ?? "")) diagnostics.add("PDF003", w);
+}
+
 export function typesetPdf(input: PdfInput, o: PdfLayoutOptions): PdfResult {
   const { writer, ...drawn } = drawPdf(input, o);
   const bytes = writer.finish();
-  for (const w of writer.warnings) input.diagnostics.add("PDF003", w);
+  reportWriter(writer.warnings, input.diagnostics);
   return { bytes, ...drawn };
 }
 
@@ -388,7 +394,7 @@ export function typesetPdf(input: PdfInput, o: PdfLayoutOptions): PdfResult {
 export async function typesetPdfAside(input: PdfInput, o: PdfLayoutOptions): Promise<PdfResult> {
   const { writer, ...drawn } = drawPdf(input, o);
   const bytes = await (writer.finishAside?.() ?? writer.finish());
-  for (const w of writer.warnings) input.diagnostics.add("PDF003", w);
+  reportWriter(writer.warnings, input.diagnostics);
   return { bytes, ...drawn };
 }
 

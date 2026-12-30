@@ -28,19 +28,17 @@ Also explore the [research showcase source](examples/showcase/showcase.md) and [
 
 ## Install a ready-built release
 
-The published release is 0.3.4. Word and PowerPoint output, slides, brands, page repair, the quality report, the REST API and the client kits are newer than that: [build from source](#install-from-source) for them.
-
-Requires Node.js 20+. The versioned GitHub release includes the CLI, MCP server, fonts, themes, and templates. No compiler or source build is needed:
+Requires Node.js 20+. The package holds the CLI, the MCP server, fonts, themes, and templates. No compiler or source build is needed:
 
 ~~~sh
-npm install -g https://github.com/Chorozion/texwright/releases/download/v0.3.4/texwright-0.3.4.tgz
+npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz
 texwright --version
 texwright new report -o report.md
 texwright repair report.md -o report.pdf
 texwright preview report.md --page 1
 ~~~
 
-Download the package and SHA-256 checksum from [release v0.3.4](https://github.com/Chorozion/texwright/releases/tag/v0.3.4). The unscoped npm package and official MCP Registry listing are pending publication; use this GitHub release or build from source. [Distribution status and publishing guide](docs/distribution.md).
+That address always holds the newest version. The [texwright page](https://sophiaxt.com/texwright) has the same package as a zip, and [release.json](https://sophiaxt.com/texwright/release.json) gives the version and SHA-256 hashes. The npm package and the MCP Registry listing are not published yet. [Distribution status and publishing guide](docs/distribution.md).
 
 ### Connect an MCP client
 
@@ -95,6 +93,31 @@ texwright does the whole job in one small package:
 - **Looks at its own pages.** Tables, long words and formulas are fitted to the page, headings stay with their text, and each such repair is reported. `texwright report` then draws the pages and gives one answer: pass or fail, a score, and every problem with its page and place, from overlapping text to a table without a header row.
 - **Reads what models write.** Models asked for a PDF reach for siunitx, mhchem and physics commands, `thebibliography`, `algorithmic`, the `letter` and `exam` classes, tcolorbox, pandoc's front matter and chat-style Markdown. texwright takes all of these as they are written. [bench/](bench/) holds 80 documents that models wrote for a PDF and the runner that measures how many come out clean on the first try.
 - **Safe with untrusted input.** Agent-written documents are untrusted, so raw HTML is sanitized, nothing is fetched from the network, every expansion mechanism has a budget, and images are read only from the document's folder unless you widen that explicitly.
+
+## Against other tools
+
+We gave texwright 0.6.0, Typst 0.15.1 and pandoc 3.7 the same short report with one mistake put in at a time, 27 in all, from a misspelt citation key to a table wider than the page.
+
+| | texwright | Typst | pandoc |
+|:--|--:|--:|--:|
+| Mistakes it said something about | 25 of 27 | 12 of 24 | 7 of 27 |
+| Named the line | 25 | 12 | 2 |
+
+The two texwright says nothing about, a very long identifier and near-white text, come out right on the page. Typst's markup has no counterpart for three of the mistakes. Typst said nothing when a formula and a picture ran off the paper and when the cells of a wide table were printed over each other. Its PDF/UA mode, which is off unless asked for, reports three more: the missing character, the missing picture description and the skipped heading level.
+
+Time for one command, median, on an 8-core Ryzen 7 5800X running other work as well:
+
+| | texwright | with `warm on` | Typst | pandoc |
+|:--|--:|--:|--:|--:|
+| 1-page PDF | 246 ms | 175 ms | 71 ms | |
+| 6-page PDF | 462 ms | 175 ms | 125 ms | |
+| 38-page PDF | 737 ms | 415 ms | 469 ms | |
+| 150-page PDF | 1.66 s | 1.34 s | 1.57 s | |
+| HTML | 193 ms | 140 ms | | 236 ms |
+| Word | 358 ms | 231 ms | | 327 ms |
+| PowerPoint | 790 ms | 403 ms | | 320 ms |
+
+Typst is quicker on short documents. pandoc is quicker for PowerPoint, where it leaves the fitting of the slides to you, and needs another program for PDF. We chose the mistakes, so read [the list](bench/README.md#against-other-tools) and run it yourself.
 
 ## Writing
 

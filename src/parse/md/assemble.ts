@@ -582,6 +582,12 @@ export class Assembler implements InlineHost {
           hint: `The cells after column ${cols} are left out. Add a column to the header and the delimiter row, or merge the cells.`,
           fix: this.widerTable(b, parts.length - cols),
         });
+      // One cell alone in a row is how people write a group's name; more than one is a cell forgotten.
+      else if (parts.length > 1 && parts.length < cols)
+        this.doc.ctx.diagnostics.add("TBL001", `Table row has ${parts.length} cells but the table has ${cols} columns`, this.blockPos(seg.line), {
+          severity: "info",
+          hint: `The last ${cols - parts.length === 1 ? "cell is" : `${cols - parts.length} cells are`} left empty. If a cell before the end was forgotten, the values after it stand one column too far left`,
+        });
       const out: TableCell[] = [];
       for (let k = 0; k < cols; k++) {
         const text = (parts[k] ?? "").trim();

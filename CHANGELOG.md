@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (not published)
+## 0.6.0 (2026-12-30)
 
 - Word files are read: `texwright report.docx -t md` writes Markdown with the pictures beside it, and PDF, HTML, PowerPoint and JSON work too. Headings, lists, tables with merged cells, captions, references, footnotes, formulas, charts, code and page setup come across; what has no equivalent is DOCX002, with how many and where. Tracked changes are read as accepted (DOCX003).
 - Markdown is an output (`-t md`), from LaTeX and JSON as well as Word.
@@ -16,6 +16,12 @@
 - `texwright warm on` keeps a helper running between commands: a render that spends most of its time starting up takes a third of it or less. Off until asked for; it leaves after ten idle minutes, answers only the same user, and `texwright warm off` ends it.
 - Files a document uses are read again only when they have changed; box copies, the PDF writer and the overlap check do less work.
 - Commands start sooner: a check loads half the modules it did, since the Word, PowerPoint, slide and chart code now waits until something needs it. Words are shaped once per font and size, and a PDF's pages and fonts are compressed several at a time. The compiled code kept between runs now covers every format used, not only the first.
+- Links inside a document work by label, as in pandoc: `[the method](#sec:method)` was dropped from the PDF, and now arrives, as does a heading's name written another way (`#My-Section`). A link to nothing is REF001 at its line, with the nearest name as a fix. It used to pass `check` and the quality report in silence.
+- Bold that shows its stars is reported: `**` never closed, and `** word**` or `**Note: **` with a space on the inner side, which has a fix. `2 ** 3`, `**kwargs` and significance stars are left alone.
+- A table row with a cell missing is noted (TBL001), and so is a picture asked for wider than the page (LAY007).
+- pandoc's bracketed spans are read: `[text]{.underline}`, `{.smallcaps}`, `{.mark}`, `{color="#c00"}` and `{#name}`. Attributes after a link (`{target="_blank"}`, `{:target="_blank"}`) are read and left out. All of these used to be printed as written.
+- Long documents: the note about a paragraph's lone line searched the whole text again for each one; 150 pages take about an eighth less time. The command line keeps its index of installed fonts between runs and reads only changed files again.
+- `bench/rivals/` puts one mistake at a time into the same report for texwright, Typst and pandoc, and times all three.
 - Glyph bounds, outlines and CFF subsetting also exist in Rust (`native/`), shipped as one small WebAssembly file for every system. It gives the same results as the TypeScript, which takes over wherever it can't run; `TEXWRIGHT_NATIVE=off` turns it off.
 - `npm run bench:suite` measures every output, the Word and PowerPoint packages, the quality scores, how many deliberate mistakes are caught and repaired, and times, and compares two runs. Its first run found that a code block left open before another one went unreported; it is MD001 now.
 - `pagetitle:` gives a document a title for tabs, file properties and screen readers without printing it. A table whose bold names go down the side has its first column tagged as row headers. The starter templates state their language and score 100.

@@ -3,10 +3,10 @@
 > A Node.js document typesetting engine for AI agents: Markdown, LaTeX, or structured JSON to PDF, Word, PowerPoint, and self-contained HTML, with equations, citations, cross-references, figures, footnotes, slides, brands, and a quality report on the finished pages.
 
 Canonical repository: https://github.com/Chorozion/texwright
-Source version: 0.6.0. Published release: 0.3.4. Requires Node.js 20 or later. MIT license.
+Version: 0.6.0. Requires Node.js 20 or later. MIT license.
 Contributors: Sophia, Xe5, and Thomas Garren (SOPHIA XT LLC).
 
-Ready-built installation: npm install -g https://github.com/Chorozion/texwright/releases/download/v0.3.4/texwright-0.3.4.tgz. Then run texwright. Alternatively clone, npm ci, npm run build, and invoke node dist/cli.mjs. The unscoped npm package and MCP Registry listing are pending publication.
+Ready-built installation: npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz. Then run texwright. Alternatively clone, npm ci, npm run build, and invoke node dist/cli.mjs. The npm package and the MCP Registry listing are not published yet.
 
 The engine has no runtime npm dependencies and requires neither TeX nor a browser. Development dependencies are required to build and test. It supports CLI, JavaScript API, REST API with JavaScript and Python clients, and 11 MCP tools over stdio or HTTP. Its drawing interpreters support documented subsets, not arbitrary LaTeX packages.
 

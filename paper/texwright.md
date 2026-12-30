@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "texwright: Fast, Adaptable Typesetting for Language-Model Agents"
 author:
   - name: Thomas Garren
@@ -393,26 +394,28 @@ Table: Findings of the adversarial review. {#tbl:review}
 
 # Robustness and performance {#sec:robustness}
 
-The suite has over 1,800 tests. Beyond unit and end-to-end tests it fuzzes all three readers and the drawing interpreters with deterministic random soups of syntax fragments (nothing may throw), feeds them pathological structures (twenty thousand nested braces, deep JSON, unclosed environments by the thousand), corrupts real font and image files at random, and pins the running time of every hostile pattern found during review. The engine's parts are checked against independent implementations: font tables and CFF subsets against fontTools, the PDF output by reading it back with two unrelated PDF readers, and SVG figures against a browser. On 30 test figures covering gradients, masks, filters, text and the output of diagram tools, texwright's preview differs from Chrome's rendering by 0.7 levels in 255 per pixel on average, and the PDF itself, drawn by poppler, by 0.9; most of what remains is the anti-aliasing of text. The suite passes on Windows and on Linux, including a Linux system with no fonts installed at all, where every face comes from the package.
+The suite has over 2,500 tests. Beyond unit and end-to-end tests it fuzzes all three readers and the drawing interpreters with deterministic random soups of syntax fragments (nothing may throw), feeds them pathological structures (twenty thousand nested braces, deep JSON, unclosed environments by the thousand), corrupts real font and image files at random, and pins the running time of every hostile pattern found during review. The engine's parts are checked against independent implementations: font tables and CFF subsets against fontTools, the PDF output by reading it back with two unrelated PDF readers, and SVG figures against a browser. On 30 test figures covering gradients, masks, filters, text and the output of diagram tools, texwright's preview differs from Chrome's rendering by 0.7 levels in 255 per pixel on average, and the PDF itself, drawn by poppler, by 0.9; most of what remains is the anti-aliasing of text. The suite passes on Windows and on Linux, including a Linux system with no fonts installed at all, where every face comes from the package.
 
 | Task | Time |
 |:-----|-----:|
-| `check` the showcase document | 15 ms |
-| `check` the LaTeX article example | 13 ms |
-| showcase to standalone HTML | 14 ms |
-| showcase to PDF (3 pages) | 85 ms |
-| LaTeX article to PDF (2 pages) | 49 ms |
-| this paper to PDF (16 pages, eight drawn figures) | 0.42 s |
+| `check` the showcase document | 12 ms |
+| `check` the LaTeX article example | 9 ms |
+| showcase to standalone HTML | 11 ms |
+| showcase to PDF (3 pages) | 38 ms |
+| LaTeX article to PDF (2 pages) | 23 ms |
+| this paper to PDF (17 pages, eight drawn figures) | 0.26 s |
 | a Mermaid diagram, parsed, laid out and drawn | 1 to 15 ms |
-| `check` 2,000 paragraphs and 200 equations (132 KB) | 92 ms |
-| the same document to PDF (67 pages) | 1.0 s |
-| `check` 1 MB of mixed Markdown | 0.97 s |
+| `check` 2,000 paragraphs and 200 equations (132 KB) | 90 ms |
+| the same document to PDF (67 pages) | 0.39 s |
+| `check` 1 MB of mixed Markdown | 1.3 s |
 
-Table: Median times on a desktop PC with Node 22, after the program has loaded and run each task once. `scripts/measure.mjs` in the repository reproduces them; with more warm-up the showcase PDF settles near 60 ms. {#tbl:perf}
+Table: Median times on a desktop PC with Node 22, after the program has loaded and run each task once. `scripts/measure.mjs` in the repository reproduces them. {#tbl:perf}
 
-Every PDF time in @tbl:perf includes all layout passes. The browser-based writer that this engine replaced needed 2.7 s for the showcase, most of it spent printing the document three times; the engine does the same job more than forty times faster, because a layout pass is a function call rather than a print.
+Every PDF time in @tbl:perf includes all layout passes. The browser-based writer that this engine replaced needed 2.7 s for the showcase, most of it spent printing the document three times; the engine does the same job about seventy times faster, because a layout pass is a function call rather than a print.
 
-A command-line call also pays for starting Node and loading the program. The package ships as one bundled module loaded through Node's compile cache, so `texwright --version` returns in about 0.2 s; through the MCP server, which keeps a warm worker, a repeated check or render returns in 15 to 20 ms. For comparison, on the 80 benchmark documents pandoc 3.7 converts to HTML in a median of 244 ms per process and texwright in 282 ms, so pandoc's native binary starts faster; but pandoc makes a PDF only through a TeX installation, and texwright makes one in a median of 0.7 s with nothing else installed.
+A command-line call also pays for starting Node and loading the program. The package ships as one bundled module whose compiled code is kept between runs. Against Typst 0.15.1, which is compiled ahead of time, one fresh command on the same words took 246 ms for one page (Typst: 71 ms), 737 ms for 38 pages (469 ms) and 1.66 s for 150 pages (1.57 s). With a helper that stays running between commands (`texwright warm on`) the three take 175 ms, 415 ms and 1.34 s. Short documents are Typst's; long ones are about even. For HTML, texwright took a median of 193 ms against 236 ms for pandoc 3.7 on twelve of the benchmark documents. pandoc makes a PDF only through another program.
+
+The same three tools were given one report with one mistake at a time, 27 in all. texwright said something about 25 and named the line for each, Typst about 12 of the 24 its markup allows (15 with its PDF/UA mode on), pandoc about 7. The remaining two came out right on texwright's page. The list is ours, and four of its mistakes had passed texwright in silence until the comparison was first run. `bench/rivals` holds both comparisons.
 
 # Limitations {#sec:limits}
 

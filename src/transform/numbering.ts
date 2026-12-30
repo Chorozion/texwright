@@ -293,6 +293,7 @@ export function numberDocument(doc: Document, diagnostics: Diagnostics): Numberi
 
   visit(doc.blocks, null);
   checkReferences(doc, labels, diagnostics);
+  resolveLinks(doc, labels, ids, diagnostics);
   resolveMathRefs(doc, labels, diagnostics);
   formatCrefs(doc, labels, names);
   return { labels, ids };
@@ -505,6 +506,54 @@ function checkReferences(doc: Document, labels: Map<string, LabelInfo>, diagnost
       });
     }
   });
+}
+
+/** Ids the writers make themselves, or that a browser knows: notes, bibliography entries, the top of the page. */
+const MADE_IDS = /^(?:$|top$|ref-|fn-?|fnref-?|page[-=.]?\d)/i;
+
+/**
+ * Links inside the document, `[the method](#sec:method)`: a label becomes the id its heading, figure or
+ * table has in the output, a name written another way ("#My-Section", "#1-intro--setup") finds the id it
+ * means, and a link to nothing is reported.
+ */
+function resolveLinks(doc: Document, labels: Map<string, LabelInfo>, ids: ReadonlySet<string>, diagnostics: Diagnostics): void {
+  const links: Extract<Inline, { t: "Link" }>[] = [];
+  const known = new Set(ids);
+  const html = (text: string) => {
+    for (const m of text.matchAll(/\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi)) known.add(m[1] ?? m[2] ?? m[3]!);
+  };
+  allInlines(doc, (i) => {
+    if (i.t === "Link" && i.url.startsWith("#")) links.push(i);
+    else if (i.t === "Span" && i.attr.id) known.add(i.attr.id);
+    else if (i.t === "RawInline" && i.format === "html") html(i.text);
+  });
+  if (!links.length) return;
+  walkBlocks(doc.blocks, (b) => {
+    if (b.t === "RawBlock" && b.format === "html") html(b.text);
+    if ("id" in b && b.id) known.add(b.id);
+    if ("attr" in b && b.attr?.id) known.add(b.attr.id);
+  });
+  for (const link of links) {
+    let name = link.url.slice(1);
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // Not percent-encoded: taken as written.
+    }
+    if (known.has(name) || MADE_IDS.test(name)) continue;
+    const id = labels.get(name)?.id ?? (known.has(slugify(name)) ? slugify(name) : undefined);
+    if (id) {
+      link.url = `#${id}`;
+      continue;
+    }
+    const names = [...new Set([...labels.keys(), ...known])];
+    const fix = closestFix(name, names);
+    diagnostics.add("REF001", `Link to "#${name}" goes nowhere: nothing in this document has that name`, link.pos, {
+      severity: "warning",
+      hint: fix ? `Did you mean "#${fix.replacement}"?` : names.length ? `Names to link to: ${names.slice(0, 8).map((n) => `#${n}`).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}` : "Give the place a name, such as {#name} after a heading",
+      fix: fix && { old: link.url, new: `#${fix.replacement}`, safe: fix.safe },
+    });
+  }
 }
 
 /** Text a reference prints, before linking. Page references return null (filled in by the PDF writer). */

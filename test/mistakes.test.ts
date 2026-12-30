@@ -177,3 +177,68 @@ describe("values and files that cannot work", () => {
     assert.match(d.map((x) => x.message).join("\n"), /cut off[\s\S]*is empty[\s\S]*not a PNG/);
   });
 });
+
+describe("bold text that shows its stars", () => {
+  test("never closed", () => {
+    reported("It ran **without changes here.", "markdown", "MD001", "1:8", /Unclosed \*\*/);
+  });
+  test("a space on the inner side of the stars", () => {
+    reported("One\n** Bold** word", "markdown", "MD001", "2:1", /space after the first/, "One\n**Bold** word");
+    reported("**Note: **read this", "markdown", "MD001", "1:1", /space before the closing/, "**Note:** read this");
+  });
+  test("stars that mean something else", () => {
+    for (const ok of ["2 ** 3 is 8", "pass **kwargs on, or f(**kw)", "0.45** and 0.3*", "*p < 0.05, **p < 0.01", "\\*\\*not bold", "**fine** and ***both***", "`**`"]) assert.deepEqual(diagnose(ok, "markdown"), [], ok);
+  });
+});
+
+describe("links inside the document", () => {
+  const pdfLinks = async (source: string) => (await convert({ source, from: "markdown", to: "html" })).data!.toString();
+  test("to nothing", () => {
+    reported("# Method {#sec:method}\n\nSee [it](#sec:metod).", "markdown", "REF001", "3:5", /goes nowhere/, "# Method {#sec:method}\n\nSee [it](#sec:method).");
+    assert.equal(diagnose("# A\n\nSee [it](#nowhere-near).", "markdown")[0]?.severity, "warning");
+  });
+  test("a label, a heading's own name, and names written another way all arrive", async () => {
+    const source = "# My Method {#sec:method}\n\n# Set Up!\n\n[a](#sec:method) [b](#sec-method) [c](#Set-Up) [d](#set-up) [e](#top) [f]{#here} [g](#here) <a id=\"raw\"></a>[h](#raw)";
+    assert.deepEqual(diagnose(source, "markdown"), []);
+    const html = await pdfLinks(source);
+    const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+    for (const m of html.matchAll(/href="#([^"]+)"/g)) if (m[1] !== "top") assert.ok(ids.has(m[1]!), `#${m[1]} is there`);
+    const pdf = await convert({ source: source.replace(/\[e\].*/, ""), from: "markdown", to: "pdf" });
+    assert.deepEqual(pdf.diagnostics.map((d) => d.message), []);
+  });
+  test("is said once in a PDF, at its line", async () => {
+    const { diagnostics } = await convert({ source: "# A\n\n[x](#gone)", from: "markdown", to: "pdf" });
+    assert.deepEqual(diagnostics.map((d) => `${d.code} ${d.line}`), ["REF001 3"]);
+  });
+});
+
+describe("other things said now", () => {
+  test("a table row with a cell forgotten, but not a group's name alone in its row", () => {
+    reported("| a | b | c |\n|---|---|---|\n| 1 | 2 |", "markdown", "TBL001", "3:1", /2 cells but the table has 3/);
+    assert.deepEqual(diagnose("| a | b | c |\n|---|---|---|\n| **Group** |\n| 1 | 2 | 3 |", "markdown"), []);
+  });
+  test("a picture asked for wider than the page", async () => {
+    const input = join(tmp, "wide.md");
+    writeFileSync(join(tmp, "bar.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 6"><rect width="20" height="6"/></svg>');
+    const notes = async (width: string) => {
+      writeFileSync(input, `![A bar](bar.svg){width=${width}}`);
+      return (await convert({ input, to: "pdf" })).diagnostics.map((d) => `${d.code} ${d.message}`);
+    };
+    const wide = await notes("30cm");
+    assert.equal(wide.length, 1, wide.join("; "));
+    assert.match(wide[0]!, /^LAY007 Picture set [\d.]+ cm wide to fit the column \(30cm was asked for\)/);
+    assert.deepEqual(await notes("5cm"), []);
+    assert.deepEqual(await notes("100%"), []);
+  });
+});
+
+describe("pandoc's bracketed spans", () => {
+  test("become what they say, with their text", async () => {
+    const html = (await convert({ source: 'A [line]{.underline}, [Caps]{.smallcaps}, [red *text*]{color="#c00"}, [blue]{style="color: #0000ff"}, [plain]{.whatever}, [site](https://a.example){target="_blank"} and [k](https://b.example){:target="_blank"}.', from: "markdown", to: "html" })).data!.toString();
+    for (const want of ["<u>line</u>", ">Caps</span>", 'style="color:#cc0000">red <em>text</em></span>', 'style="color:#0000ff">blue</span>', "<span>plain</span>", '<a href="https://a.example">site</a> and <a href="https://b.example">k</a>.']) assert.ok(html.includes(want), `${want} in ${/<p>A .*<\/p>/.exec(html)?.[0]}`);
+  });
+  test("leave braces alone that are no attributes", async () => {
+    const html = (await convert({ source: "x[3]{y} and [not]{a span} and [a] {b}", from: "markdown", to: "html" })).data!.toString();
+    assert.ok(html.includes("x[3]{y} and [not]{a span} and [a] {b}"));
+  });
+});

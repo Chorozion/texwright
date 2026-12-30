@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -24,6 +24,7 @@ import { STANDARD_GLYPH_NAMES } from "../src/font/encodings.js";
 import { GposKerning, KernTable } from "../src/font/layout.js";
 import { Reader } from "../src/font/reader.js";
 import { FLAVOR_OTTO, buildSfnt } from "../src/font/sfnt.js";
+import { indexFaces } from "../src/font/system.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1247,5 +1248,38 @@ describe("system font discovery", () => {
     assert.equal(bold!.familyName, "Times New Roman");
     assert.equal(bold!.bold, true);
     assert.equal(findSystemFont("No Such Family 12345"), undefined);
+  });
+});
+
+describe("the index of installed fonts kept between runs", () => {
+  it("gives the same faces, reads only changed files again, and survives damage", () => {
+    const dir = mkdtempSync(join(tmpdir(), "texwright-fontindex-"));
+    try {
+      const fonts = systemFontFiles([fontsDir()]).slice(0, 4);
+      const copies = fonts.map((f, k) => join(dir, `${k}${f.slice(-4)}`));
+      fonts.forEach((f, k) => copyFileSync(f, copies[k]!));
+      const keep = join(dir, "fonts.json");
+      const fresh = indexFaces(copies, undefined);
+      assert.ok(fresh.length >= 4);
+      assert.deepEqual(indexFaces(copies, keep), fresh, "the first run, which writes it");
+      const written = statSync(keep).mtimeMs;
+      assert.deepEqual(indexFaces(copies, keep), fresh, "the second, which reads it");
+      assert.equal(statSync(keep).mtimeMs, written, "nothing changed, nothing written");
+      // Another font under the same name.
+      copyFileSync(fonts[1]!, copies[0]!);
+      utimesSync(copies[0]!, 1, 1);
+      assert.deepEqual(indexFaces(copies, keep), indexFaces(copies, undefined), "a replaced file is read again");
+      // A font taken away.
+      assert.deepEqual(indexFaces(copies.slice(1), keep), indexFaces(copies.slice(1), undefined));
+      const good = readFileSync(keep, "utf8");
+      for (const bad of ["", "{", "null", "[]", '{"version":1,"files":[null,1,["x"]]}', good.replace(/"cmapOffset":\d+/, '"cmapOffset":-1'), good.replace(/"family":"[^"]*"/, '"family":7'), good.replace('"version":1', '"version":99')]) {
+        writeFileSync(keep, bad);
+        assert.deepEqual(indexFaces(copies, keep), indexFaces(copies, undefined), bad.slice(0, 40));
+      }
+      // Nowhere to write it: only slower.
+      assert.deepEqual(indexFaces(copies, join(dir, "missing", "fonts.json")), indexFaces(copies, undefined));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -82,7 +82,7 @@ export const CODES = {
   MATH003: { severity: "info", summary: "Undefined shorthand read the conventional way" },
   MATH004: { severity: "info", summary: "Diagram drawn approximately (tikz-cd as a grid of straight arrows)" },
   // references and numbering
-  REF001: { severity: "error", summary: "Reference to an undefined label" },
+  REF001: { severity: "error", summary: "Reference or link to an undefined label" },
   REF002: { severity: "error", summary: "Label defined more than once" },
   REF003: { severity: "warning", summary: "Reference prefix does not match the label's kind" },
   REF004: { severity: "info", summary: "Page reference resolved only in PDF, Word and PowerPoint output" },
@@ -105,7 +105,7 @@ export const CODES = {
   FONT001: { severity: "warning", summary: "Character missing from every available font" },
   FONT002: { severity: "warning", summary: "A font the document asks for (mainfont, sansfont, monofont) could not be used; the theme's face is kept" },
   LAY001: { severity: "warning", summary: "Line sticks out into the margin (overfull box)" },
-  TBL001: { severity: "warning", summary: "Table row has more cells than the table has columns; the extra cells are left out" },
+  TBL001: { severity: "warning", summary: "Table row has more or fewer cells than the table has columns; extra cells are left out" },
   LAY002: { severity: "info", summary: "Layout tightened to fit max-pages" },
   LAY003: { severity: "warning", summary: "Document is longer than its max-pages, even at the tightest layout" },
   LAY004: { severity: "warning", summary: "Figure or table placed more than two pages after its first reference" },

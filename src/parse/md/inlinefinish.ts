@@ -214,9 +214,16 @@ function convert(list: ItemList, host: FinishHost, where: "top" | "nested" | "im
       case "Subscript":
         out.push({ t: node.t, content });
         break;
+      case "Underline":
+      case "SmallCaps":
+      case "Span":
+        out.push({ ...node, content });
+        break;
       case "Link": {
         const link: Inline = { t: "Link", url: node.url, content: [] };
         if (node.title !== undefined) link.title = node.title;
+        // Only a link inside the document can be wrong in a way that is reported at its line.
+        if (node.pos && node.url.startsWith("#")) link.pos = node.pos;
         link.content = content;
         out.push(link);
         break;

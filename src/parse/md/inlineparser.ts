@@ -24,7 +24,7 @@ import { ItemList, type Delim, type DisplayMath, type Item } from "./items.js";
 import { linkAtStart } from "./linkify.js";
 import { entityAt, isAsciiPunct, normalizeLabel, scanDestination, scanTitle, unescapeText } from "./linkparts.js";
 import { crefGroup } from "../../ast.js";
-import { ScanIndex, crossRefLabel, isMathEnv, isWordChar, readAttrAt, splitLocator, type AttrSpec } from "./scan.js";
+import { ScanIndex, crossRefLabel, isMathEnv, isWordChar, parseAttrBody, readAttrAt, splitLocator, type AttrSpec } from "./scan.js";
 import { normalizeLink, normalizeLinkText, validateLink } from "./url.js";
 
 /** What the inline phase needs from the document around it. */
@@ -217,7 +217,7 @@ export class InlineParser {
   /** Scan `src[from, to)` into items, then resolve emphasis. `depth` counts enclosing links, images and notes. */
   tokenize(from: number, to: number, depth: number): ItemList {
     const out = new ItemList();
-    const st: ScanState = { out, textStart: from, delims: null, lastDelim: null, floor: this.floor };
+    const st: ScanState = { out, textStart: from, delims: null, lastDelim: null, floor: this.floor, stars: [] };
     let pos = from;
     while (pos < to) {
       const c = this.src.charCodeAt(pos);
@@ -231,6 +231,7 @@ export class InlineParser {
     }
     this.flushText(st, to);
     processEmphasis(out, st.delims ? firstDelim(st.lastDelim) : null);
+    if (st.stars!.length) this.strayStars(st.stars!);
     return out;
   }
 
@@ -471,8 +472,40 @@ export class InlineParser {
     const canOpen = ch === "*" ? f.left : f.left && (!f.right || f.prevPunct);
     const canClose = ch === "*" ? f.right : f.right && (!f.left || f.nextPunct);
     const it = this.push(st, pos, end, { t: "Text", text: s.slice(pos, end) });
+    if (ch === "*" && end - pos === 2) st.stars?.push({ pos, end, item: it, opens: canOpen, closes: canClose });
     if (canOpen || canClose) addDelim(st, it, ch, end - pos, end - pos, canOpen, canClose, pos);
     return end;
+  }
+
+  /**
+   * Says when `**` was meant to make text bold and stays on the page as stars: never closed, or kept
+   * from working by a space on its inner side. Left alone: `2 ** 3`, `**kwargs`, and the stars of
+   * significance in and under a table (`0.45**`, `**p < 0.01`).
+   */
+  private strayStars(all: readonly Stars[]): void {
+    const left = all.filter((x) => x.item.node?.t === "Text" && x.item.node.text === "**");
+    const [a, b] = left;
+    if (!a) return;
+    const s = this.src;
+    const short = (text: string) => (text.length > 40 ? `${text.slice(0, 39)}…` : text).replace(/\s+/g, " ");
+    const inner = b ? s.slice(a.end, b.pos) : "";
+    const oneLine = !!inner.trim() && !/[\n*]/.test(inner);
+    if (b && oneLine && !a.opens && !a.closes && b.closes && !b.opens) {
+      this.host.warn(`"${short(s.slice(a.pos, b.end))}" is shown with its stars, not bold: there is a space after the first **`, this.posAt(a.pos), "Write ** directly before and after the words", {
+        fix: { old: s.slice(a.pos, b.end), new: `**${inner.trim()}**`, safe: true },
+      });
+      return;
+    }
+    if (!a.opens || a.closes) return;
+    if (b && oneLine && /\s$/.test(inner) && !b.closes) {
+      this.host.warn(`"${short(s.slice(a.pos, b.end))}" is shown with its stars, not bold: there is a space before the closing **`, this.posAt(a.pos), "Write ** directly before and after the words", {
+        fix: { old: s.slice(a.pos, b.end), new: `**${inner.trimEnd()}**${/^\s|^$/.test(s.slice(b.end, b.end + 1)) ? "" : " "}`, safe: !b.opens || /:\s+$/.test(inner) },
+      });
+      return;
+    }
+    const rest = s.slice(a.end, a.end + 60);
+    if (/[(,[{=]\s?$/.test(s.slice(Math.max(0, a.pos - 2), a.pos)) || /^(?:\w*_\w+|kw|kwargs|args|opts|options|params)\b/.test(rest) || /^p\s*[<=≤]/i.test(rest)) return;
+    this.host.warn(`Unclosed **: "**${short(rest.split("\n")[0]!)}" is shown with its stars, not bold`, this.posAt(a.pos), "Close it with ** directly after the last bold word, or write \\*\\* for two stars");
   }
 
   /**
@@ -577,6 +610,13 @@ export class InlineParser {
     }
     // Links and images.
     const link = this.linkAt(open, to, depth, image);
+    // [text](url){target=_blank}, and kramdown's {:target="_blank"}: nothing here for a page to show.
+    if (link && !image && s.charCodeAt(link.end) === Ch.LBrace && link.end < to) {
+      const a = readAttrAt(s, link.end, to);
+      const m = a ? null : /^\{:[^{}\n]{1,200}\}/.exec(s.slice(link.end, Math.min(to, link.end + 204)));
+      if (a && a.end <= to) link.end = a.end;
+      else if (m && parseAttrBody(m[0].slice(2, -1))) link.end += m[0].length;
+    }
     if (link) {
       if (!st.silent) {
         let content: ItemList;
@@ -595,7 +635,7 @@ export class InlineParser {
           this.push(st, start, end, node, { kids: content, attr: a?.attr ?? null, raw: s.slice(open + 1, link.labelEnd) });
           return end;
         }
-        const node: Extract<Inline, { t: "Link" }> = { t: "Link", url: link.url, content: [] };
+        const node: Extract<Inline, { t: "Link" }> = { t: "Link", url: link.url, content: [], pos: this.posAt(start) };
         if (link.title !== undefined) node.title = link.title;
         this.push(st, start, link.end, node, { kids: content });
         return link.end;
@@ -621,7 +661,31 @@ export class InlineParser {
         return end;
       }
     }
-    return open;
+    return this.span(open, to, depth, st);
+  }
+
+  /** pandoc's `[text]{.underline #id color="#c00"}`; `open` when there is none. */
+  private span(open: number, to: number, depth: number, st: ScanState): number {
+    const s = this.src;
+    const labelEnd = this.labelEnd(open, to, depth, false);
+    if (labelEnd < 0 || labelEnd + 1 >= to || s.charCodeAt(labelEnd + 1) !== Ch.LBrace) return open;
+    const a = readAttrAt(s, labelEnd + 1, to);
+    if (!a || a.end > to) return open;
+    if (st.silent) return a.end;
+    const { id, classes, attrs } = a.attr;
+    const color = attrs.color ?? /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(attrs.style ?? "")?.[1]?.trim();
+    const hex = color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? (color.length === 4 ? `#${[...color.slice(1)].map((c) => c + c).join("")}` : color).toLowerCase() : undefined;
+    const has = (...names: string[]) => classes.some((c) => names.includes(c));
+    const pos = this.posAt(open);
+    let node: Inline;
+    if (!id && !hex && has("underline", "ul")) node = { t: "Underline", content: [], pos };
+    else if (!id && !hex && has("smallcaps", "sc")) node = { t: "SmallCaps", content: [], pos };
+    else {
+      const kept = [...(hex ? ["color"] : []), ...classes.filter((c) => c === "mark")];
+      node = { t: "Span", attr: { ...(id ? { id } : {}), ...(kept.length ? { classes: kept } : {}), ...(hex ? { attrs: { color: hex } } : {}) }, content: [], pos };
+    }
+    this.push(st, open, a.end, node, { kids: this.tokenize(open + 1, labelEnd, depth + 1) });
+    return a.end;
   }
 
   /** An inline link `[text](url "title")` or a reference link, with the label ending at `labelEnd`. */
@@ -1129,6 +1193,17 @@ interface ScanState {
   lastDelim: Delim | null;
   /** Only measuring how far a construct reaches (no items, no diagnostics). */
   silent?: boolean;
+  /** Every `**` read, for the ones that end up making nothing bold. */
+  stars?: Stars[];
+}
+
+/** A run of exactly two stars: where it is, and whether it could open or close bold text. */
+interface Stars {
+  pos: number;
+  end: number;
+  item: Item;
+  opens: boolean;
+  closes: boolean;
 }
 
 interface CitePart {

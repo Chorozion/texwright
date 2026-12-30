@@ -182,7 +182,7 @@ export const EXPLANATIONS: Record<Code, Explanation> = {
     cause: "Bent or crossing arrows in tikz-cd. If they matter, render the diagram to SVG and include it as a figure.",
   },
   REF001: {
-    means: "A reference names a label that no heading, figure, table, equation or theorem has. It is shown as ??.",
+    means: "A reference names a label that no heading, figure, table, equation or theorem has. It is shown as ??. As a warning: a link such as [the method](#method) leads to nothing in the document.",
     cause: "A misspelt label (then there is a fix), or a label that was never added: {#sec:name} after a heading, {#fig:name} after an image, \\label{eq:name} in an equation.",
     lang: "md",
     before: "# Method {#sec:method}\n\nSee @sec:methods.",
@@ -353,7 +353,7 @@ export const EXPLANATIONS: Record<Code, Explanation> = {
     cause: "A large picture shrunk to fit, whose labels shrank with it, or light gray text. Make the picture wider or its labels larger.",
   },
   TBL001: {
-    means: "A table row has more cells than the table has columns. The extra cells are left out of the output, so text is missing.",
+    means: "A table row has more cells than the table has columns. The extra cells are left out of the output, so text is missing. As a note: a row has fewer, and its last cells are empty.",
     cause: "A | inside a cell (write \\| for it), or a separator row with too few columns.",
     lang: "md",
     before: "| Name | Value |\n| --- | --- |\n| pipe | a | b |",

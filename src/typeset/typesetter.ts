@@ -1319,6 +1319,18 @@ export class Typesetter {
   // ---------------------------------------------------------------- figures and images
 
   private image(i: Extract<Inline, { t: "Image" }>, maxWidth: number): HNode | undefined {
+    const box = this.imageNode(i, maxWidth);
+    // A width in cm or inches is a wish for the page; one in px is a screen's, and is only ever a limit.
+    const asked = i.width && /(?:cm|mm|in|pt|em)$/.test(i.width.trim()) ? this.dimension(i.width, maxWidth) : undefined;
+    const width = box && "width" in box ? box.width : undefined;
+    if (width && asked && asked > maxWidth + 0.5 && i.pos) {
+      const message = `Picture set ${Math.round((width / 72) * 254) / 100} cm wide to fit the column (${i.width!.trim()} was asked for)`;
+      if (!this.ctx.repairs?.some((r) => r.message === message && r.pos?.line === i.pos!.line)) this.note(message, i.pos);
+    }
+    return box;
+  }
+
+  private imageNode(i: Extract<Inline, { t: "Image" }>, maxWidth: number): HNode | undefined {
     const key = `${i.src}|${i.width ?? ""}|${i.height ?? ""}|${maxWidth}`;
     const cached = this.ctx.imageCache.get(key);
     // sx: the same picture twice is one node with one description, that of its first use.

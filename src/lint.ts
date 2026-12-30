@@ -175,24 +175,34 @@ function anchorsIn(n: HNode | VNode, out: string[] = []): string[] {
   return out;
 }
 
-/** The source line of the paragraph whose text holds `snippet`, found by its first words. */
-function findParagraph(doc: Document, snippet: string): Pos | undefined {
-  const words = snippet.split(String.fromCharCode(173)).join("").replace(/-\s*$/, "").trim().split(/\s+/).slice(0, 4).join(" ");
-  if (words.length < 6) return undefined;
-  let found: Pos | undefined;
-  const visit = (list: Block[]) => {
+/**
+ * Finds the source line of the paragraph whose text holds a snippet, by its first words. The
+ * paragraphs' text is put together once, at the first question.
+ */
+function paragraphFinder(doc: Document): (snippet: string) => Pos | undefined {
+  let texts: { text: string; pos: Pos }[] | undefined;
+  const collect = (list: Block[], out: { text: string; pos: Pos }[]) => {
     for (const b of list) {
-      if (found) return;
-      if ((b.t === "Para" || b.t === "Plain") && b.pos && plainText(b.content).replace(/\s+/g, " ").includes(words)) found = b.pos;
-      for (const kids of childBlocks(b)) visit(kids);
+      if ((b.t === "Para" || b.t === "Plain") && b.pos) out.push({ text: plainText(b.content).replace(/\s+/g, " "), pos: b.pos });
+      for (const kids of childBlocks(b)) collect(kids, out);
     }
+    return out;
   };
-  visit(doc.blocks);
-  return found;
+  return (snippet) => {
+    const words = snippet.split(String.fromCharCode(173)).join("").replace(/-\s*$/, "").trim().split(/\s+/).slice(0, 4).join(" ");
+    if (words.length < 6) return undefined;
+    return (texts ??= collect(doc.blocks, [])).find((p) => p.text.includes(words))?.pos;
+  };
 }
 
 /** LAY004 and LAY005 over built pages. */
 export function lintLayout(pages: readonly Page[], anchors: ReadonlyMap<string, AnchorInfo>, doc: Document, textWidth: number, diagnostics: Diagnostics): void {
+  lintFloats(pages, anchors, doc, diagnostics);
+  lintLines(pages, doc, textWidth, diagnostics);
+}
+
+/** LAY004: figures and tables far from their first reference. */
+export function lintFloats(pages: readonly Page[], anchors: ReadonlyMap<string, AnchorInfo>, doc: Document, diagnostics: Diagnostics): void {
   // Blocks by anchor id, for positions.
   const byId = new Map<string, Block>();
   const index = (list: Block[]) => {
@@ -232,6 +242,11 @@ export function lintLayout(pages: readonly Page[], anchors: ReadonlyMap<string, 
     });
   }
 
+}
+
+/** LAY005: a paragraph's first or last line alone across a page's foot. */
+function lintLines(pages: readonly Page[], doc: Document, textWidth: number, diagnostics: Diagnostics): void {
+  const findParagraph = paragraphFinder(doc);
   for (let k = 0; k < pages.length; k++) {
     const page = pages[k]!;
     const text = page.text;
@@ -245,13 +260,13 @@ export function lintLayout(pages: readonly Page[], anchors: ReadonlyMap<string, 
       const widow = first && paragraphLine(first);
       if (orphan && orphan.index === 0 && orphan.count >= 4) {
         const line = lineText(last!).trim();
-        diagnostics.add("LAY005", `Page ${page.number} ends with the first line of a paragraph alone (an orphan): "${line.slice(0, 40)}${line.length > 40 ? "…" : ""}"`, findParagraph(doc, line), {
+        diagnostics.add("LAY005", `Page ${page.number} ends with the first line of a paragraph alone (an orphan): "${line.slice(0, 40)}${line.length > 40 ? "…" : ""}"`, findParagraph(line), {
           hint: "Shorten or lengthen the text above by a line, or add \\newpage before the paragraph",
         });
       }
       if (widow && widow.index === widow.count - 1 && widow.count >= 3 && naturalWidth(first!) < textWidth / 2) {
         const line = lineText(first!).trim();
-        diagnostics.add("LAY005", `Page ${page.number + 1} starts with the last line of a paragraph alone (a widow): "${line.slice(0, 40)}${line.length > 40 ? "…" : ""}"`, findParagraph(doc, line), {
+        diagnostics.add("LAY005", `Page ${page.number + 1} starts with the last line of a paragraph alone (a widow): "${line.slice(0, 40)}${line.length > 40 ? "…" : ""}"`, findParagraph(line), {
           hint: "Shorten the paragraph by a few words, or lengthen the text above by a line",
         });
       }

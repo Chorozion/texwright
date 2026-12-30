@@ -55,7 +55,7 @@ Numbered environments work as in LaTeX, one number per row:
   f &= g     \label{eq:second}
 \end{align}
 
-See @eq:ftc, \eqref{eq:first}, @fig:plot, @tbl:data and @sec:intro.
+See @eq:ftc, \eqref{eq:first}, @fig:plot, @tbl:data and @sec:intro, or [the introduction](#sec:intro).
 Cite with [@doe2020], [@doe2020, p. 4; @roe2019], @doe2020 says..., or \cite{doe2020}.
 
 ![Temperature over time.](plot.png){#fig:plot width=70%}
@@ -236,14 +236,14 @@ Emit the document tree directly when that is easier than text: `texwright schema
 | Code | Meaning | Usual fix |
 |---|---|---|
 | MATH001 | Formula doesn't parse | Read the hint; balance braces; define unknown macros |
-| REF001 | Reference to an undefined label | The hint lists the closest existing labels |
+| REF001 | Reference to an undefined label, or a link such as `[it](#name)` to nothing | The hint lists the closest existing labels |
 | REF002 | Label defined twice | Rename one |
 | CITE001 | Citation key not in the bibliography | The hint lists the closest keys |
 | CITE002 | Citations but no bibliography | Add `bibliography: refs.bib` |
 | IMG001 | Image not found or outside the document folder | Fix the path, or `--allow-path` |
 | IMG003 | PDF figure or remote image the PDF engine can't embed | Export the figure as SVG or PNG next to the document |
 | LAY001 | A line sticks into the margin, or a table cell into the next column | Usually a long URL, word or formula: shorten it or allow a break |
-| TBL001 | A table row has more cells than the table has columns | Remove the extra cell, or add the column to the spec or header |
+| TBL001 | A table row has more cells than the table has columns, or (info) fewer | Remove the extra cell or add the column; put in the forgotten cell, or leave it empty between two bars |
 | FONT001 | No available font has a character | Use another character, or install a font that has it |
 | LTX001 | Unsupported LaTeX command | Rewrite it, or define it with `\newcommand` |
 | LTX004 | A drawing texwright cannot draw at all | Pre-render the figure as an image |

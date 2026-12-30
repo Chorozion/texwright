@@ -1,27 +1,25 @@
 # Distribution and agent discovery
 
-texwright has a ready-built GitHub release and a source installation. Its npm package and official MCP Registry listing are **pending publication**. The presence of server.json describes the intended listing; it is not evidence of registration.
+texwright has a ready-built package on [its page](https://sophiaxt.com/texwright) and a source installation. Its npm package and official MCP Registry listing are **pending publication**. The presence of server.json describes the intended listing; it is not evidence of registration.
 
-The published release is older than this source. Word and PowerPoint output, slides, brands, the quality report, the REST API and the packages below come with a source build.
-
-## Install the GitHub release
+## Install the ready-built package
 
 Requires Node.js 20 or later:
 
 ~~~sh
-npm install -g https://github.com/Chorozion/texwright/releases/download/v0.3.4/texwright-0.3.4.tgz
+npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz
 texwright --version
 texwright new report -o report.md
 texwright repair report.md -o report.pdf
 texwright preview report.md --page 1
 ~~~
 
-The [release page](https://github.com/Chorozion/texwright/releases/tag/v0.3.4) includes SHA256SUMS. The tarball contains the compiled engine, CLI, MCP worker, fonts, themes, and templates. Installation needs network access; local document rendering does not.
+[release.json](https://sophiaxt.com/texwright/release.json) has the version, sizes and SHA-256 hashes. The tarball contains the compiled engine, CLI, MCP worker, fonts, themes, and templates. Installation needs network access; local document rendering does not.
 
 For clients that cannot launch the global texwright command, install into a chosen local folder:
 
 ~~~sh
-npm install --prefix /absolute/path/to/texwright-runtime https://github.com/Chorozion/texwright/releases/download/v0.3.4/texwright-0.3.4.tgz
+npm install --prefix /absolute/path/to/texwright-runtime https://sophiaxt.com/texwright/texwright-latest.tgz
 ~~~
 
 Then configure stdio MCP with absolute paths:
