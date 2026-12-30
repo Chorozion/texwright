@@ -2,13 +2,13 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Chorozion/texwright",
   "title": "texwright",
-  "description": "Create PDF and HTML from Markdown, LaTeX or JSON, with math, citations, diagrams and page previews.",
+  "description": "Markdown or LaTeX to PDF, Word, PowerPoint and HTML, with checks, fixes and page previews.",
   "version": "0.6.0",
   "repository": {
     "url": "https://github.com/Chorozion/texwright",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/Chorozion/texwright",
+  "websiteUrl": "https://sophiaxt.com/texwright",
   "packages": [
     {
       "registryType": "npm",
