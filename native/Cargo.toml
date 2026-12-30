@@ -1,0 +1,20 @@
+# The parts of Texwright written in Rust. Standard library only, no dependencies.
+# @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
+[package]
+name = "texwright-native"
+version = "0.6.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
