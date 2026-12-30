@@ -95,4 +95,6 @@ export interface PdfDocumentWriter {
   readonly warnings?: string[];
   /** Serialize. Fonts are subset to the glyphs actually drawn. */
   finish(): Uint8Array;
+  /** finish(), with the pages and fonts compressed several at a time while other work goes on. The same bytes. */
+  finishAside?(): Promise<Uint8Array>;
 }

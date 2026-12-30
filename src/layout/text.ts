@@ -17,6 +17,7 @@
  */
 
 import { type Font, FontError } from "../font/index.js";
+import { cachesDisabled, onClearCaches } from "../util/lru.js";
 import type { Color, Glue, Glyphs, HNode, Kern, Penalty } from "./types.js";
 import { INF_PENALTY } from "./types.js";
 
@@ -87,8 +88,12 @@ export function glyphExtent(font: Font, gid: number): [number, number] {
   return e;
 }
 
-/** Kerning (points) folded into each glyph's advance, between it and the next glyph; read by hyphenateList. */
-const runKerns = new WeakMap<Glyphs, number[]>();
+/**
+ * Kerning (points) folded into each advance of a run, between that glyph and the next, by the
+ * run's advances; read by hyphenateList. Only for the runs whose font would answer something
+ * else: those with kerning off, and those with a built cluster.
+ */
+const runKerns = new WeakMap<readonly number[], number[]>();
 
 /** Builds a Glyphs node; advances are in points. */
 export function makeGlyphs(font: Font, size: number, gids: number[], advances: number[], text: string[], yOffsets?: number[], color?: Color): Glyphs {
@@ -257,6 +262,7 @@ function cover(font: Font, cluster: string, slant: number): Piece | undefined {
 
 const CLUSTER = /\P{M}\p{M}*|\p{M}+/gsu;
 const VARIATION = /[︀-️\u{E0100}-\u{E01EF}]/gu;
+const PLAIN = /^[\0-\u02ff\u2010-\u206f\u20a0-\u20bf]*$/;
 const COLLAPSIBLE = new Set([0x20, 0x09, 0x0a, 0x0d, 0x0c, 0x0b]);
 const DASHES = new Set([0x2d, 0x2010, 0x2013, 0x2014]);
 /** Fixed spaces: em fraction (negative: special measure), and whether a break is allowed. */
@@ -350,8 +356,9 @@ export function shapeText(text: string, style: TextStyle, state: ShapeState = { 
     run = null;
   };
 
-  const clusters: string[] = [];
-  for (const m of text.replace(VARIATION, "").matchAll(CLUSTER)) clusters.push(m[0]);
+  // sx: text without combining marks (these blocks have none) is one character per cluster.
+  const clusters: string[] = PLAIN.test(text) ? text.split("") : [];
+  if (!clusters.length) for (const m of text.replace(VARIATION, "").matchAll(CLUSTER)) clusters.push(m[0]);
 
   for (let k = 0; k < clusters.length; k++) {
     const cluster = clusters[k];
@@ -462,14 +469,66 @@ function charWidth(font: Font, cp: number, size: number, fallbackEm: number): nu
   return g ? (font.advance(g) * size) / font.unitsPerEm : fallbackEm * size;
 }
 
+/** A word already set, with the glyphs it was made from. */
+interface Word {
+  from: number[];
+  node: Glyphs;
+}
+
+/** Words kept for one font, size and set of features. */
+const WORDS = 4096;
+
+/**
+ * Words by font, size and features. Text repeats its words, and ligatures, kerning and extents
+ * come out the same each time. sx!: the nodes share their arrays, which nothing may change once
+ * a node is made (as with the leaves cloneBoxes shares).
+ */
+let wordStore = new WeakMap<Font, Map<string, Map<string, Word>>>();
+onClearCaches(() => {
+  wordStore = new WeakMap();
+});
+
+function wordsOf(font: Font, size: number, useLiga: boolean, useKern: boolean): Map<string, Word> {
+  let styles = wordStore.get(font);
+  if (!styles) wordStore.set(font, (styles = new Map()));
+  const key = `${size}${useLiga ? "l" : ""}${useKern ? "k" : ""}`;
+  let words = styles.get(key);
+  if (!words) {
+    if (styles.size >= 32) styles.clear();
+    styles.set(key, (words = new Map()));
+  }
+  return words;
+}
+
+/** The text of a run of plain glyphs, one UTF-16 unit each, so that its letters can't be split another way; undefined for any other run. */
+function wordKey(pieces: readonly Piece[]): string | undefined {
+  if (pieces.length > 40) return undefined;
+  let key = "";
+  for (const p of pieces) {
+    if (p.kind !== "glyph" || p.text.length !== 1) return undefined;
+    key += p.text;
+  }
+  return key;
+}
+
 /** Turns a run's pieces into one Glyphs node: ligatures and kerning across plain glyphs, built clusters as they are. */
 function buildRun(font: Font, size: number, pieces: Piece[], useLiga: boolean, useKern: boolean, color?: Color): Glyphs {
+  const words = cachesDisabled() ? undefined : wordsOf(font, size, useLiga, useKern);
+  const word = words && wordKey(pieces);
+  const known = word === undefined ? undefined : words!.get(word);
+  if (known && known.from.every((gid, i) => gid === (pieces[i] as { gid: number }).gid)) {
+    const { gids, advances, text, width, height, depth } = known.node;
+    const same: Glyphs = { t: "glyphs", font, size, gids, advances, text, width, height, depth };
+    if (color) same.color = color;
+    return same;
+  }
   const scale = size / font.unitsPerEm;
   const gids: number[] = [];
   const adv: number[] = [];
   const yOff: number[] = [];
   const text: string[] = [];
   const kerns: number[] = [];
+  const clustered = pieces.some((p) => p.kind === "cluster");
   let i = 0;
   while (i < pieces.length) {
     const p = pieces[i];
@@ -518,11 +577,15 @@ function buildRun(font: Font, size: number, pieces: Piece[], useLiga: boolean, u
     }
     i = j;
   }
-  const offsets = yOff.map((y) => y * scale);
+  const offsets = clustered ? yOff.map((y) => y * scale) : undefined;
   const node = makeGlyphs(font, size, gids, adv.map((a) => a * scale), text, offsets, color);
   // Runs holding a built cluster always carry yOffsets, even when every accent sits at offset 0.
-  if (!node.yOffsets && pieces.some((p) => p.kind === "cluster")) node.yOffsets = offsets;
-  runKerns.set(node, kerns);
+  if (offsets && !node.yOffsets) node.yOffsets = offsets;
+  if (!useKern || clustered) runKerns.set(node.advances, kerns);
+  if (words && word !== undefined) {
+    if (words.size >= WORDS) words.clear();
+    words.set(word, { from: pieces.map((p) => (p as { gid: number }).gid), node });
+  }
   return node;
 }
 
@@ -573,7 +636,7 @@ export function hyphenateList(list: readonly HNode[], hyphenate: (word: string) 
       out.push(n);
       continue;
     }
-    const kerns = runKerns.get(n);
+    const kerns = runKerns.get(n.advances);
     const scale = n.size / n.font.unitsPerEm;
     let from = 0;
     for (const at of [...cuts, n.gids.length]) {

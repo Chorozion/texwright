@@ -111,7 +111,8 @@ function lastChar(text: readonly string[] | undefined): string {
 
 /** Text that is or ends in white space (a space glyph drawn as such). */
 function isSpace(t: string): boolean {
-  return /\s$/u.test(t);
+  const last = t.charCodeAt(t.length - 1);
+  return last > 0x20 && last < 0x7f ? false : /\s$/u.test(t);
 }
 
 /** CJK and other full-width characters, which are not separated by spaces. */
@@ -136,6 +137,7 @@ function finite(v: unknown, what: string): number {
 /** "r g b" for a colour (components clamped to 0..1), or a single gray value. */
 function colorKey(c: Color, what: string): string {
   if (!Array.isArray(c) || c.length !== 3) throw new PdfError(`${what} must be an [r, g, b] array`);
+  if (c[0] === 0 && c[1] === 0 && c[2] === 0) return "0";
   const [r, g, b] = c.map((v) => Math.min(1, Math.max(0, finite(v, what))));
   return r === g && g === b ? num(round4(r)) : `${num(round4(r))} ${num(round4(g))} ${num(round4(b))}`;
 }

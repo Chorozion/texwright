@@ -9,6 +9,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
+import { ZipError } from "./ziperror.js";
 import { inflateRawSync } from "node:zlib";
 import { crc32 } from "./zip.js";
 
@@ -21,8 +22,6 @@ export interface ZipLimits {
   totalBytes: number;
 }
 export const ZIP_LIMITS: Readonly<ZipLimits> = { entries: 10_000, entryBytes: 64 * 2 ** 20, totalBytes: 256 * 2 ** 20 };
-
-export class ZipError extends Error {}
 
 interface Entry {
   method: number;

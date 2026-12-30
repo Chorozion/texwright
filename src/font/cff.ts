@@ -15,6 +15,7 @@
 import type { PathCommand } from "../layout/types.js";
 import { FontError } from "./errors.js";
 import type { GlyphBox } from "./glyf.js";
+import { type NativeCff, openCff } from "./native.js";
 import { Reader } from "./reader.js";
 
 /** An INDEX: count items, each a byte range inside the Reader. */
@@ -263,9 +264,13 @@ export class CffOutlines {
   private readonly scaleX: number;
   private readonly scaleY: number;
   readonly supported: boolean;
+  private readonly unitsPerEm: number;
+  /** The same table opened by the Rust build, on first use; null when that is not available. */
+  private native: NativeCff | null | undefined;
 
   constructor(r: Reader, cff2: boolean, unitsPerEm: number) {
     this.r = r;
+    this.unitsPerEm = unitsPerEm;
     this.cff2 = cff2;
     const major = r.u8(0);
     const hdrSize = r.u8(2);
@@ -371,8 +376,15 @@ export class CffOutlines {
     }
   }
 
+  private rust(): NativeCff | null {
+    if (this.native === undefined) this.native = this.supported ? (openCff(this.r.bytes, this.cff2, this.unitsPerEm) ?? null) : null;
+    return this.native;
+  }
+
   /** Exact outline bounds of a glyph, or undefined when it draws nothing. */
   box(gid: number): GlyphBox | undefined {
+    const ready = this.rust()?.box(gid);
+    if (ready !== undefined) return ready ?? undefined;
     const box = new BoxBuilder();
     this.draw(gid, box);
     if (box.xMin === Infinity) return undefined;
@@ -386,6 +398,8 @@ export class CffOutlines {
 
   /** A glyph's outline in font units, every contour closed; empty when it draws nothing. */
   outline(gid: number): PathCommand[] {
+    const ready = this.rust()?.outline(gid);
+    if (ready) return ready;
     const path = new PathBuilder(this.scaleX, this.scaleY);
     this.draw(gid, path);
     return path.finish();

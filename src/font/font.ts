@@ -181,6 +181,8 @@ class SfntFont implements Font {
   private names?: GlyphNames | null;
   private kernSource?: GposKerning | KernTable | null;
   private kernCache = new Map<number, number>();
+  /** Glyph ids of the code points below U+0250 asked for so far. */
+  private readonly latin: (number | undefined)[] = [];
   private liga?: GsubLigatures | null;
   private ownBytes?: Uint8Array;
   private capHeightValue?: number;
@@ -365,7 +367,12 @@ class SfntFont implements Font {
   }
 
   glyphForCodePoint(cp: number): number {
-    return this.cmap ? this.cmap.lookup(cp) : 0;
+    // sx: Latin text is looked up in the font's own table the first time only.
+    const known = this.latin[cp];
+    if (known !== undefined) return known;
+    const gid = this.cmap ? this.cmap.lookup(cp) : 0;
+    if (cp >= 0 && cp < 0x250 && Number.isInteger(cp)) this.latin[cp] = gid;
+    return gid;
   }
 
   *codePoints(): Generator<number> {
@@ -426,7 +433,8 @@ class SfntFont implements Font {
     if (!Number.isInteger(left) || !Number.isInteger(right)) return 0;
     if (this.kernSource === undefined) this.kernSource = this.loadKerning();
     if (!this.kernSource) return 0;
-    const key = left * 65536 + right;
+    // sx: a key past 2^30 is a boxed number, slow to look up; this stays under it for all but huge fonts.
+    const key = left * this.glyphCount + right;
     const cached = this.kernCache.get(key);
     if (cached !== undefined) return cached;
     let value = 0;

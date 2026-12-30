@@ -13,7 +13,8 @@ import { documentBrand } from "../src/brand.js";
 import { Diagnostics } from "../src/diagnostics.js";
 import { resolvePart } from "../src/ooxml/package.js";
 import { brandFromTemplate } from "../src/ooxml/template.js";
-import { ZipError, ZipReader } from "../src/ooxml/unzip.js";
+import { ZipReader } from "../src/ooxml/unzip.js";
+import { ZipError } from "../src/ooxml/ziperror.js";
 import { ZipWriter } from "../src/ooxml/zip.js";
 
 const enc = new TextEncoder();

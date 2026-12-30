@@ -301,7 +301,7 @@ function analyse(file, raw) {
       mod.deps.push({ spec: resolveSpec(m[3], st.start), names: null, namespace: m[1] });
       mod.edits.push([st.start, st.end, ""]);
     } else if ((m = /^import (["'])([^"']+)\1 ?;$/.exec(text))) {
-      mod.deps.push({ spec: resolveSpec(m[2], st.start), names: [] });
+      mod.deps.push({ spec: resolveSpec(m[2], st.start), names: [], effects: true });
       mod.edits.push([st.start, st.end, ""]);
     } else if ((m = /^export \{([^}]*)\} from (["'])([^"']+)\2 ?;$/.exec(text))) {
       const spec = resolveSpec(m[3], st.start);
@@ -435,29 +435,36 @@ for (const mod of mods.values()) {
 // every name it imports is a function that the importer only ever calls. The
 // imported name starts as a stand-in that loads the module, replaces itself
 // with the real function and forwards the call, so later calls go straight
-// to the function. Within a unit, and for imports of anything else (classes,
+// to the function. A re-exported name loads its module when it is first asked for. Within a unit, and for imports of anything else (classes,
 // constants, a name also used as a value), modules load as before. Modules
 // in these units have no top-level side effects outside their own unit.
 const LAZY = [
   "index.js",
   "isolate.js",
   "mcp.js",
+  "charts/",
   "cite/",
   "diagram/",
   "font/",
   "layout/",
   "math/",
   "ooxml/",
+  "parse/docx",
+  "parse/json.js",
   "parse/latex",
   "pdf/",
   "pstricks/",
+  "quality/",
   "raster/",
+  "slides/",
   "svg/",
   "tikz/",
   "typeset/",
   "util/highlight.js",
   "util/output.js",
   "util/yaml.js",
+  "warm.js",
+  "write/",
 ];
 const lazyUnit = (file) => LAZY.find((prefix) => file.startsWith(prefix));
 
@@ -507,7 +514,7 @@ for (const mod of mods.values()) {
     const why = !d.names
       ? "namespace import"
       : !d.names.length
-        ? "import or re-export without names"
+        ? d.effects && "import for its side effects" // else a re-export: its getter loads the module when somebody asks for the name
         : d.deferred?.length
           ? "import cycle"
           : (d.names.find(([name]) => declaration(d.spec, name)?.kind !== "function")?.[0] ?? d.names.find(([, local]) => !onlyCalled(mod, local))?.[1]);
@@ -560,7 +567,7 @@ function emitModule(mod) {
   if (names.length) {
     const getters = names.map((name) => {
       const e = exportsOf(mod.file).get(name);
-      const get = e.via ? `() => __tw_ex[${index.get(e.via)}].${e.name}` : `() => ${e.local}`;
+      const get = e.via ? `() => ${lazyUnit(e.via) ? "__tw_load(" + index.get(e.via) + ")" : "__tw_ex[" + index.get(e.via) + "]"}.${e.name}` : `() => ${e.local}`;
       return `${jsString(name)}, ${get}`;
     });
     head.push(`__tw_define(__tw_exports, [${getters.join(", ")}]);`);

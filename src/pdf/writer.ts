@@ -56,6 +56,7 @@ class Writer implements PdfWriter, PageHost {
   private readonly patternDicts = new Map<string, string>();
   private formCount = 0;
   private result: Uint8Array | undefined;
+  private built: { table: ObjectTable; catalog: number; info: number } | undefined;
 
   constructor(options: PdfWriterOptions) {
     this.compress = options.compress !== false;
@@ -64,7 +65,7 @@ class Writer implements PdfWriter, PageHost {
   // ------------------------------------------------------------ PageHost
 
   checkOpen(): void {
-    if (this.result) throw new PdfError("the PDF has already been finished");
+    if (this.built) throw new PdfError("the PDF has already been finished");
   }
 
   fontEntry(font: Font): FontEntry {
@@ -161,7 +162,21 @@ class Writer implements PdfWriter, PageHost {
   }
 
   finish(): Uint8Array {
-    if (this.result) return this.result.slice();
+    if (!this.result) {
+      const { table, catalog, info } = this.build();
+      this.result = table.serialize(catalog, info);
+    }
+    return this.result.slice();
+  }
+
+  async finishAside(): Promise<Uint8Array> {
+    if (!this.result) await this.build().table.squeeze();
+    return this.finish();
+  }
+
+  /** Writes every object into the table; nothing can be drawn after this. */
+  private build(): { table: ObjectTable; catalog: number; info: number } {
+    if (this.built) return this.built;
     if (!this.pages.length) throw new PdfError("a PDF needs at least one page");
     const t = new ObjectTable(this.compress);
     const catalog = t.alloc();
@@ -279,8 +294,8 @@ class Writer implements PdfWriter, PageHost {
     field("Producer", meta.producer ?? "texwright");
     t.set(info, `<<${infoDict} /CreationDate ${textString(date)} /ModDate ${textString(date)} >>`);
 
-    this.result = t.serialize(catalog, info);
-    return this.result.slice();
+    this.built = { table: t, catalog, info };
+    return this.built;
   }
 }
 

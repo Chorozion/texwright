@@ -90,6 +90,13 @@ export class Lru<V> {
 }
 
 const caches: Lru<unknown>[] = [];
+const clearers: (() => void)[] = [];
+
+/** Has clearCaches() empty a cache that is not an Lru as well. */
+export function onClearCaches(clear: () => void): void {
+  clearers.push(clear);
+}
+
 let generation = 0;
 
 /**
@@ -111,6 +118,7 @@ export function clearCaches(): void {
     c.hits = 0;
     c.misses = 0;
   }
+  for (const clear of clearers) clear();
 }
 
 /** Entries, size estimate, hits and misses of each cache, for benchmarks and tests. */

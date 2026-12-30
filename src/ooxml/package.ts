@@ -10,7 +10,8 @@
  */
 
 import { type XmlElement, parseXml } from "../svg/xml.js";
-import { ZipError, type ZipLimits, ZipReader } from "./unzip.js";
+import { type ZipLimits, ZipReader } from "./unzip.js";
+import { ZipError } from "./ziperror.js";
 
 export interface Relationship {
   id: string;

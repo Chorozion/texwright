@@ -20,7 +20,7 @@
  */
 
 import { OfficePackage, type Relationship, attr, deep, kid, kids, local } from "../../ooxml/package.js";
-import { ZipError } from "../../ooxml/unzip.js";
+import { ZipError } from "../../ooxml/ziperror.js";
 import { XML_HEAD, xmlAttr, xmlText } from "../../ooxml/xml.js";
 import type { XmlElement } from "../../svg/xml.js";
 import { FIGURE, TABLE } from "./blocks.js";

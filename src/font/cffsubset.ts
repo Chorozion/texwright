@@ -15,6 +15,7 @@
  */
 
 import { FontError } from "./errors.js";
+import { nativeSubset } from "./native.js";
 
 const ENDCHAR = new Uint8Array([14]);
 const RETURN = new Uint8Array([11]);
@@ -322,7 +323,10 @@ function readPrivate(r: Reader, top: DictEntry[]): PrivateInfo | undefined {
 }
 
 /** Subset a CFF table to the given glyph ids (glyph 0 is always kept). */
-export function subsetCff(cff: Uint8Array, gids: Iterable<number>): Uint8Array {
+export function subsetCff(cff: Uint8Array, glyphIds: Iterable<number>): Uint8Array {
+  const gids = [...glyphIds];
+  const ready = nativeSubset(cff, gids);
+  if (ready) return ready;
   const r = new Reader(cff);
   const major = r.u8(0);
   if (major !== 1) throw new FontError(`CFF: version ${major} is not CFF 1`);

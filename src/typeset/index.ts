@@ -378,7 +378,22 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
 }
 
 export function typesetPdf(input: PdfInput, o: PdfLayoutOptions): PdfResult {
-  const { doc, diagnostics } = input;
+  const { writer, ...drawn } = drawPdf(input, o);
+  const bytes = writer.finish();
+  for (const w of writer.warnings) input.diagnostics.add("PDF003", w);
+  return { bytes, ...drawn };
+}
+
+/** typesetPdf, with the pages and fonts compressed several at a time. The same bytes. */
+export async function typesetPdfAside(input: PdfInput, o: PdfLayoutOptions): Promise<PdfResult> {
+  const { writer, ...drawn } = drawPdf(input, o);
+  const bytes = await (writer.finishAside?.() ?? writer.finish());
+  for (const w of writer.warnings) input.diagnostics.add("PDF003", w);
+  return { bytes, ...drawn };
+}
+
+function drawPdf(input: PdfInput, o: PdfLayoutOptions): Omit<PdfResult, "bytes"> & { writer: ReturnType<typeof createPdfWriter> } {
+  const { doc } = input;
   const writer = createPdfWriter();
   const { pages, passes, ship, anchors } = layoutPages(input, o, writer);
   shipout(writer, pages, { ...ship, tagged: o.tagged !== false });
@@ -392,7 +407,5 @@ export function typesetPdf(input: PdfInput, o: PdfLayoutOptions): PdfResult {
     creator: "texwright",
     date: buildDate(),
   });
-  const bytes = writer.finish();
-  for (const w of writer.warnings) diagnostics.add("PDF003", w);
-  return { bytes, pageCount: pages.length, passes, anchors };
+  return { writer, pageCount: pages.length, passes, anchors };
 }

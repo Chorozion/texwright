@@ -10,13 +10,15 @@
  */
 
 import { createHash } from "node:crypto";
-import { deflateSync } from "node:zlib";
+import { deflate as deflateAsync, deflateSync } from "node:zlib";
 import { PdfError } from "./errors.js";
 import { Lru } from "../util/lru.js";
 
 // ------------------------------------------------------------------ numbers
 
 const LIMIT = 1e20;
+/** ".25" for 2500: the fraction of a number by its ten-thousandths, made as they are needed. */
+const FRACTIONS: string[] = [];
 
 /**
  * A number in PDF syntax: at most four decimals, no exponent, never "-0".
@@ -27,7 +29,15 @@ export function num(v: number): string {
   if (!Number.isFinite(v)) throw new PdfError(`cannot write the number ${v} to a PDF`);
   // Nearly every number arrives rounded to four decimals already, and then JavaScript's shortest
   // form is the same text as toFixed gives below, at a fraction of the cost.
-  if (v < 1e9 && v > -1e9 && Math.round(v * 10000) / 10000 === v) return String(v);
+  if (v < 1e9 && v > -1e9) {
+    const r = Math.round(v * 10000);
+    // sx: put together from a table of fractions, which is several times faster than the general conversion.
+    if (r / 10000 === v) {
+      const a = r < 0 ? -r : r;
+      const f = a % 10000;
+      return `${r < 0 ? "-" : ""}${(a - f) / 10000}${(FRACTIONS[f] ??= `.${String(f).padStart(4, "0").replace(/0+$/, "")}`)}`;
+    }
+  }
   if (v > LIMIT) v = LIMIT;
   else if (v < -LIMIT) v = -LIMIT;
   const s = v.toFixed(4);
@@ -184,7 +194,7 @@ export function pdfDate(d: Date): string {
 // ------------------------------------------------------------------ objects
 
 /** An indirect object body: a plain object, or a stream (dictionary entries plus data). */
-export type ObjectBody = string | { dict: string; data: Uint8Array };
+export type ObjectBody = string | { dict: string; data: Uint8Array; /** Not compressed yet: `data` is the plain bytes. */ plain?: boolean };
 
 /**
  * Indirect objects numbered 1..n. Numbers are handed out with alloc() and
@@ -194,9 +204,11 @@ export type ObjectBody = string | { dict: string; data: Uint8Array };
 /** Compressed streams by content, for documents rendered again (watch, a warm server): unchanged pages and font subsets are not compressed twice. */
 const deflated = new Lru<Uint8Array>("deflate", 2000, 24 * 1024 * 1024);
 
+const deflateKey = (data: Uint8Array): string => createHash("sha256").update(data).digest("base64");
+
 function deflate(data: Uint8Array): Uint8Array {
   if (data.length < 1024) return deflateSync(data);
-  const key = createHash("sha256").update(data).digest("base64");
+  const key = deflateKey(data);
   let out = deflated.get(key);
   if (!out) {
     out = deflateSync(data);
@@ -204,6 +216,23 @@ function deflate(data: Uint8Array): Uint8Array {
   }
   return out;
 }
+
+/** The same bytes as deflate(), compressed on Node's own threads. */
+function deflateAside(data: Uint8Array): Promise<Uint8Array> {
+  const key = deflateKey(data);
+  const known = deflated.get(key);
+  if (known) return Promise.resolve(known);
+  return new Promise((resolve, reject) => {
+    deflateAsync(data, (err, out) => {
+      if (err) return reject(err);
+      deflated.set(key, out, out.length + 64);
+      resolve(out);
+    });
+  });
+}
+
+/** Below this a stream is compressed sooner than a thread takes it up. */
+const ASIDE = 4096;
 
 /** Objects in one object stream: a reader unpacks a whole one to get at any object in it, and its place must fit in a byte. */
 const PACK = 200;
@@ -241,10 +270,22 @@ export class ObjectTable {
     if (opts.filter) {
       this.set(n, { dict: `${dictEntries} /Filter ${opts.filter}`, data });
     } else if (this.compress && opts.compress !== false) {
-      this.set(n, { dict: `${dictEntries} /Filter /FlateDecode`, data: deflate(data) });
+      this.set(n, { dict: `${dictEntries} /Filter /FlateDecode`, data, plain: true });
     } else {
       this.set(n, { dict: dictEntries, data });
     }
+  }
+
+  /** Compresses the larger streams written so far, several at a time; serialize() does the rest. */
+  async squeeze(): Promise<void> {
+    const large = this.bodies.filter((b): b is Exclude<ObjectBody, string> => typeof b === "object" && b.plain === true && b.data.length >= ASIDE);
+    if (large.length < 2) return;
+    await Promise.all(
+      large.map(async (b) => {
+        b.data = await deflateAside(b.data);
+        b.plain = false;
+      }),
+    );
   }
 
   /**
@@ -310,6 +351,10 @@ export class ObjectTable {
       if (typeof body === "string") {
         text(`${i + 1} 0 obj\n${body}\nendobj\n`);
       } else {
+        if (body.plain) {
+          body.data = deflate(body.data);
+          body.plain = false;
+        }
         const entries = body.dict ? `${body.dict} ` : "";
         text(`${i + 1} 0 obj\n<< ${entries}/Length ${body.data.length} >>\nstream\n`);
         bytes(Buffer.from(body.data.buffer, body.data.byteOffset, body.data.byteLength));

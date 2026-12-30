@@ -395,7 +395,7 @@ async function main(argv: string[]): Promise<number> {
     case "brand": {
       if (positionals.length !== 2) fail("give one template: texwright brand company.pptx -o brands/company.yaml");
       const { brandFromTemplate } = await import("./ooxml/template.js");
-      const { ZipError } = await import("./ooxml/unzip.js");
+      const { ZipError } = await import("./ooxml/ziperror.js");
       let made: ReturnType<typeof brandFromTemplate>;
       try {
         made = brandFromTemplate(readFileSync(positionals[1]!), positionals[1]!);

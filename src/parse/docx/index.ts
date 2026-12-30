@@ -17,7 +17,7 @@
 import { type Document, emptyDocument } from "../../ast.js";
 import type { Diagnostics } from "../../diagnostics.js";
 import { OfficePackage, kid, kids, local } from "../../ooxml/package.js";
-import { ZipError } from "../../ooxml/unzip.js";
+import { ZipError } from "../../ooxml/ziperror.js";
 import type { XmlElement } from "../../svg/xml.js";
 import { assignHeadingIds } from "../md/finish.js";
 import { BlockBuilder } from "./blocks.js";

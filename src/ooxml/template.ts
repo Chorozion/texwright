@@ -19,7 +19,7 @@ import { contrast } from "../lint.js";
 import type { XmlElement } from "../svg/xml.js";
 import { rasterSize } from "../svg/image.js";
 import { OfficePackage, attr, deep, kid, kids, local } from "./package.js";
-import { ZipError } from "./unzip.js";
+import { ZipError } from "./ziperror.js";
 
 export interface ImportedBrand {
   /** The brand file. */

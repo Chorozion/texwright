@@ -1,4 +1,4 @@
-//! What JavaScript calls: numbers in, numbers out, and results left in one shared buffer.
+//! What JavaScript calls: numbers in, numbers out, and longer results left where it can read them.
 //!
 //! sx!: the only unsafe code in the crate. JavaScript passes back pointers it got from
 //! `tw_alloc` and handles it got from `tw_cff_open`, with the lengths it was given.
@@ -17,18 +17,25 @@ pub struct Table {
 
 thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static NUMBERS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Leaves numbers for JavaScript to read; gives how many.
 fn numbers(v: &[f64]) -> i32 {
-    OUT.with_borrow_mut(|o| {
+    NUMBERS.with_borrow_mut(|o| {
         o.clear();
-        o.extend(v.iter().flat_map(|x| x.to_le_bytes()));
+        o.extend_from_slice(v);
     });
     v.len() as i32
 }
 
-/// Where the last result starts.
+/// Where the numbers of the last bounds or outline start.
+#[no_mangle]
+pub extern "C" fn tw_numbers() -> *const f64 {
+    NUMBERS.with_borrow(|o| o.as_ptr())
+}
+
+/// Where the last subset starts.
 #[no_mangle]
 pub extern "C" fn tw_out() -> *const u8 {
     OUT.with_borrow(|o| o.as_ptr())
@@ -75,7 +82,7 @@ pub unsafe extern "C" fn tw_cff_glyphs(t: *const Table) -> i32 {
     unsafe { &*t }.outlines.as_ref().map_or(-1, |o| o.glyph_count() as i32)
 }
 
-/// Bounds: 4 numbers in the shared buffer, 0 when the glyph draws nothing, -1 for the TypeScript.
+/// Bounds: 4 numbers at `tw_numbers`, 0 when the glyph draws nothing, -1 for the TypeScript.
 ///
 /// # Safety
 /// `t` must be an open handle.
@@ -89,7 +96,7 @@ pub unsafe extern "C" fn tw_cff_bounds(t: *const Table, gid: u32) -> i32 {
     }
 }
 
-/// An outline as numbers in the shared buffer (see `PathOf`), or -1 for the TypeScript.
+/// An outline as numbers at `tw_numbers` (see `PathOf`): how many, or -1 for the TypeScript.
 ///
 /// # Safety
 /// `t` must be an open handle.
@@ -102,8 +109,8 @@ pub unsafe extern "C" fn tw_cff_outline(t: *const Table, gid: u32) -> i32 {
     }
 }
 
-/// The table cut down to the glyph ids at `ids` (little-endian u32s): its length in the shared
-/// buffer, or -1 for the TypeScript.
+/// The table cut down to the glyph ids at `ids` (little-endian u32s): its length, with
+/// the bytes at `tw_out`, or -1 for the TypeScript.
 ///
 /// # Safety
 /// `t` must be an open handle; `ids` and `len` from one `tw_alloc` call, used once.

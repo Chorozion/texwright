@@ -27,7 +27,7 @@ const { ZipWriter } = await import(pathToFileURL(join(root, "dist/src/ooxml/zip.
 const { createMcpServer } = await import(pathToFileURL(join(root, "dist/src/mcp.js")).href);
 
 /** What the engine needs at run time: the bundle and its data, not the module files or type declarations. */
-const RUNTIME = ["dist/cli.mjs", "dist/worker.mjs", "dist/texwright-core.js", "dist/texwright.mjs", "themes", "brands", "fonts", "hyphenation", "templates", "AGENTS.md", "CHEATSHEET.md", "LICENSE", "THIRD-PARTY-NOTICES.md"];
+const RUNTIME = ["dist/cli.mjs", "dist/worker.mjs", "dist/texwright-core.js", "dist/texwright.mjs", "themes", "brands", "fonts", "hyphenation", "native/texwright.wasm", "templates", "AGENTS.md", "CHEATSHEET.md", "LICENSE", "THIRD-PARTY-NOTICES.md"];
 const about = {
   description: "Documents, slides and Office files from Markdown, LaTeX or JSON, with checks an agent can act on",
   author: { name: "Thomas Garren (SOPHIA XT LLC)", url: "https://sophiaxt.com" },

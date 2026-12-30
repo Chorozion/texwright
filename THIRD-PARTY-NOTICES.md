@@ -10,6 +10,8 @@ texwright is licensed under the MIT License (see `LICENSE`) and has no runtime d
 
 **US English hyphenation patterns** (`hyphenation/en-us.json`). Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken; the patterns include Donald E. Knuth's original `hyphen.tex`. From the `hyph-utf8` package on CTAN (`hyph-en-us.pat.txt` and `hyph-en-us.hyp.txt`, version 2005-05-30), converted to JSON with the patterns unchanged. Licence, kept in the file: "Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved."
 
+**Rust standard library** (inside `native/texwright.wasm`). The font code in `native/src` was written for this project and has no dependencies; compiling it includes the parts of Rust's standard library it uses, with the `dlmalloc` allocator. Copyright (c) The Rust Project Contributors, and Alex Crichton for `dlmalloc`. Used under the MIT License, the same terms as `LICENSE`.
+
 ## In the repository only (tests)
 
 **CommonMark and GFM spec examples** (`test/commonmark.test.ts`). The test inputs are adapted from the examples of the CommonMark Spec, version 0.31.2, by John MacFarlane (https://spec.commonmark.org/0.31.2/), and of the GitHub Flavored Markdown Spec, version 0.29-gfm, by GitHub, Inc. (https://github.github.com/gfm/). Both are licensed under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/), and so is that test file. It is not part of the npm package.

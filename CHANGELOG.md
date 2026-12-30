@@ -15,6 +15,8 @@
 - Markdown lists numbered `1)` keep the parenthesis.
 - `texwright warm on` keeps a helper running between commands: a render that spends most of its time starting up takes a third of it or less. Off until asked for; it leaves after ten idle minutes, answers only the same user, and `texwright warm off` ends it.
 - Files a document uses are read again only when they have changed; box copies, the PDF writer and the overlap check do less work.
+- Commands start sooner: a check loads half the modules it did, since the Word, PowerPoint, slide and chart code now waits until something needs it. Words are shaped once per font and size, and a PDF's pages and fonts are compressed several at a time.
+- Glyph bounds, outlines and CFF subsetting also exist in Rust (`native/`), shipped as one small WebAssembly file for every system. It gives the same results as the TypeScript, which takes over wherever it can't run; `TEXWRIGHT_NATIVE=off` turns it off.
 - `npm run bench:suite` measures every output, the Word and PowerPoint packages, the quality scores, how many deliberate mistakes are caught and repaired, and times, and compares two runs. Its first run found that a code block left open before another one went unreported; it is MD001 now.
 - `pagetitle:` gives a document a title for tabs, file properties and screen readers without printing it. A table whose bold names go down the side has its first column tagged as row headers. The starter templates state their language and score 100.
 - The REST API has `POST /v1/report`, and both clients have `report()`: the quality report for programs that call the server.

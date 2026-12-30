@@ -33,7 +33,7 @@ import { type CitationOutput, type HtmlOptions, type WriteContext, writeHtml } f
 import { writeMarkdown } from "./write/markdown.js";
 import { type MediaFile, movePaths, takePictures } from "./write/pictures.js";
 import { type LayoutOptions, documentLayout, frontMatterLocator, withBrandLayout } from "./layoutopts.js";
-import { type PdfInput, type PdfLayoutOptions, layoutPages, typesetPdf } from "./typeset/index.js";
+import { type PdfInput, type PdfLayoutOptions, layoutPages, typesetPdfAside } from "./typeset/index.js";
 import type { AnchorInfo } from "./layout/pagebuilder.js";
 import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
@@ -49,9 +49,10 @@ import { realPath } from "./util/paths.js";
 import { noteRead } from "./util/reads.js";
 import { type TextEncodingName, TextFileError, encodeText, noteEncoding, readIncluded, readTextFile } from "./util/textfile.js";
 import { type Brand, DEFAULT_BRAND, documentBrand, listBrands } from "./brand.js";
-import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf, isDeck, withoutNotes } from "./slides/index.js";
+import { isDeck, withoutNotes } from "./deck.js";
+import { type DeckScene, buildDeck, checkDeck, deckPages, deckPdf } from "./slides/index.js";
 import { writeDocx } from "./ooxml/docx/index.js";
-import { ZipError } from "./ooxml/unzip.js";
+import { ZipError } from "./ooxml/ziperror.js";
 import { writePptx } from "./ooxml/pptx/index.js";
 
 export type { Document, Block, Inline, Meta, Pos } from "./ast.js";
@@ -770,7 +771,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     } else {
       try {
         const { input, pdfLayout } = pdfSetup(p, opts);
-        const pdf = typesetPdf(input, pdfLayout);
+        const pdf = await typesetPdfAside(input, pdfLayout);
         data = pdf.bytes;
         stats.pages = pdf.pageCount;
         stats.passes = pdf.passes;
