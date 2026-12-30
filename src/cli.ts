@@ -36,12 +36,13 @@ import {
   qualityJsonSchema,
 } from "./index.js";
 import { closestFix } from "./fixes.js";
-import { runIsolated } from "./isolate.js";
+import { type IsolatedRequest, type IsolatedResult, runIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
 import { parseYaml } from "./util/yaml.js";
 import { outputProblem, writeAll, writeOutput } from "./util/output.js";
 import { TextFileError, decodeText } from "./util/textfile.js";
 import { packageRoot } from "./write/assets.js";
+import { runWarm, warmCommand, warmIsOn } from "./warm.js";
 
 const VERSION: string = JSON.parse(readFileSync(join(packageRoot(), "package.json"), "utf8")).version;
 
@@ -69,6 +70,7 @@ Usage
   texwright explain <code>             what a code means, its usual cause, and an example of the repair
   texwright themes                     list themes
   texwright doctor                     show the fonts the PDF engine found
+  texwright warm on|off                keep a helper running between commands: each one then takes a fraction of the time
   texwright brand <template> [-o file] make a brand from a company's PowerPoint or Word template
   texwright mcp                        run as an MCP server on stdio
   texwright serve [--port 8787]        REST API and MCP over HTTP, for this computer only unless given a token
@@ -127,7 +129,7 @@ interface Report {
   unplaced?: Fix[];
 }
 
-const COMMANDS = ["check", "repair", "outline", "preview", "watch", "schema", "guide", "new", "codes", "explain", "themes", "doctor", "mcp"];
+const COMMANDS = ["warm", "check", "repair", "outline", "preview", "watch", "schema", "guide", "new", "codes", "explain", "themes", "doctor", "mcp"];
 
 function fail(message: string): never {
   process.stderr.write(`texwright: ${message}\nRun "texwright --help" for usage.\n`);
@@ -374,6 +376,17 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(`${lines.join("\n")}\n`);
       return 0;
     }
+    case "warm": {
+      if (positionals[1] === "serve") {
+        const { serveWarm } = await import("./warm.js");
+        await serveWarm();
+        return 0;
+      }
+      const said = await warmCommand(positionals[1]);
+      if (said === undefined) fail("warm takes on, off, status or stop");
+      process.stdout.write(`${said}\n`);
+      return 0;
+    }
     case "mcp": {
       const { runMcpServer } = await import("./mcp.js");
       await runMcpServer({ root: values.root, timeoutMs: timeoutMs ?? 120_000, allowNet: values["allow-net"] });
@@ -510,8 +523,12 @@ async function main(argv: string[]): Promise<number> {
     opts.input = input;
   }
 
+  /** The request done elsewhere: by the helper that stays running (src/warm.ts), or in a worker when there is a time limit. undefined: do it here. */
+  const elsewhere = async (req: IsolatedRequest): Promise<IsolatedResult | undefined> =>
+    (warmIsOn() ? await runWarm(req, timeoutMs) : undefined) ?? (timeoutMs ? runIsolated(req, timeoutMs) : undefined);
+
   if (isOutline) {
-    const res = timeoutMs ? await runIsolated({ op: "outline", options: opts }, timeoutMs) : outline(opts);
+    const res = (await elsewhere({ op: "outline", options: opts })) ?? outline(opts);
     if (!res.outline) {
       emit({ ok: false, errors: 1, warnings: 0, diagnostics: res.diagnostics }, diagMode, false, false);
       return 1;
@@ -525,7 +542,7 @@ async function main(argv: string[]): Promise<number> {
     const strictness = values.strictness ?? (values.strict ? "strict" : "standard");
     if (!["draft", "standard", "strict"].includes(strictness)) fail("--strictness takes draft, standard or strict");
     const qopts: QualityOptions = { ...opts, strictness: strictness as QualityOptions["strictness"] };
-    const res = timeoutMs ? await runIsolated({ op: "quality", options: qopts }, timeoutMs) : { diagnostics: [], quality: quality(qopts) };
+    const res = (await elsewhere({ op: "quality", options: qopts })) ?? { diagnostics: [], quality: quality(qopts) };
     if (!res.quality) {
       emit({ ok: false, errors: 1, warnings: 0, diagnostics: res.diagnostics }, diagMode, false, false);
       return 1;
@@ -550,7 +567,7 @@ async function main(argv: string[]): Promise<number> {
     const dpi = values.dpi === undefined ? 100 : Number(values.dpi);
     if (!(dpi >= 10 && dpi <= 600)) fail("--dpi takes a number from 10 to 600");
     const popts: PreviewOptions = { ...opts, dpi, pages };
-    const res = timeoutMs ? await runIsolated({ op: "preview", options: popts }, timeoutMs) : preview(popts);
+    const res = (await elsewhere({ op: "preview", options: popts })) ?? preview(popts);
     const drawn = res.pages ?? [];
     const base = values.output && values.output !== "-" ? values.output : `${(input === "-" ? "document" : input).replace(/\.[^./\\]+$/, "")}.png`;
     const written: string[] = [];
@@ -580,7 +597,7 @@ async function main(argv: string[]): Promise<number> {
 
   if (isCheck && values.fix) {
     if (input === "-") fail("--fix needs a file (it writes the fixes back)");
-    const res = timeoutMs ? await runIsolated({ op: "fix", options: opts }, timeoutMs) : fixDocument(opts);
+    const res = (await elsewhere({ op: "fix", options: opts })) ?? fixDocument(opts);
     const applied = res.applied ?? [];
     const errors = res.diagnostics.filter((d) => d.severity === "error").length;
     const warnings = res.diagnostics.filter((d) => d.severity === "warning").length;
@@ -593,7 +610,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (isCheck) {
-    const res = timeoutMs ? await runIsolated({ op: "check", options: opts }, timeoutMs) : check(opts);
+    const res = (await elsewhere({ op: "check", options: opts })) ?? check(opts);
     const errors = res.diagnostics.filter((d) => d.severity === "error").length;
     const warnings = res.diagnostics.filter((d) => d.severity === "warning").length;
     emit({ ok: res.ok, errors, warnings, diagnostics: res.diagnostics }, diagMode, !!values.quiet, false);
@@ -620,7 +637,8 @@ async function main(argv: string[]): Promise<number> {
     if (!(Number.isInteger(budget) && budget >= 200)) fail("--budget takes a number of characters, at least 200");
     const { repairDocument, formatRepair } = await import("./repair.js");
     const run = async (req: Parameters<typeof runIsolated>[0]) => {
-      if (timeoutMs) return runIsolated(req, timeoutMs);
+      const done = await elsewhere(req);
+      if (done) return done;
       if (req.op === "fix") {
         const r = fixDocument(req.options);
         return { ok: r.ok, diagnostics: r.diagnostics, applied: r.applied, skipped: r.skipped };
@@ -641,9 +659,9 @@ async function main(argv: string[]): Promise<number> {
 
   const toStdout = values.output === "-";
   if (!toStdout) opts.output = values.output ?? defaultOutput(opts.input, to);
-  if (timeoutMs) {
-    if (toStdout) fail("--timeout needs an output file (not -o -)");
-    const iso = await runIsolated({ op: "convert", options: opts }, timeoutMs);
+  if (timeoutMs && toStdout) fail("--timeout needs an output file (not -o -)");
+  const iso = toStdout ? undefined : await elsewhere({ op: "convert", options: opts });
+  if (iso) {
     const errs = iso.diagnostics.filter((d) => d.severity === "error").length;
     const warns = iso.diagnostics.filter((d) => d.severity === "warning").length;
     emit({ ok: iso.ok, output: iso.output, errors: errs, warnings: warns, diagnostics: iso.diagnostics, stats: iso.stats, ...(iso.placement ? { placement: iso.placement } : {}) }, diagMode, !!values.quiet, false);

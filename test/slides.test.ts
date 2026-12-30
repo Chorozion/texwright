@@ -16,6 +16,7 @@ import { check, convert, preview } from "../src/index.js";
 import { buildDeck } from "../src/slides/index.js";
 import type { ImageBox, SlideScene, TableBox, TextBox } from "../src/slides/types.js";
 import { boxes, build, fontless, slideText, textOf } from "./slides-kit.js";
+import { pdfText } from "./pdftext.js";
 
 const layouts = (list: readonly SlideScene[]): string[] => list.map((s) => s.layout);
 const titles = (list: readonly SlideScene[]): string[] => list.map((s) => s.title);
@@ -443,7 +444,7 @@ describe("slides: PDF and previews", () => {
     const r = await convert({ source, to: "pdf" });
     assert.ok(r.ok, JSON.stringify(r.diagnostics));
     assert.equal(r.stats.pages, 4);
-    const raw = Buffer.from(r.data as Uint8Array).toString("latin1");
+    const raw = pdfText(r.data as Uint8Array);
     assert.match(raw, /\/MediaBox\s*\[0 0 960 540\]/);
     assert.match(raw, /\/Outlines/);
     assert.match(raw, /\/Title\s*\(Plan\)/);

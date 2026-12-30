@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { convert } from "../src/index.js";
 import { fontsDir } from "../src/font/index.js";
+import { pdfText } from "./pdftext.js";
 
 /** A folder with a brand family in fonts/: three KaTeX sans files stand in for a client's fonts. */
 function brandFolder(): string {
@@ -16,7 +17,7 @@ function brandFolder(): string {
 }
 
 function pdfFonts(data: Uint8Array): string[] {
-  const s = Buffer.from(data).toString("latin1");
+  const s = pdfText(data);
   return [...new Set([...s.matchAll(/\/BaseFont\s*\/(?:[A-Z]{6}\+)?([^\s/\]>]+)/g)].map((m) => m[1]!))].sort();
 }
 

@@ -236,7 +236,7 @@ Build from source, then configure an MCP client to start the local bundle with N
 ~~~
 
 On Windows, JSON paths can use forward slashes (for example D:/texwright/dist/cli.mjs). See the [agent integration guide](docs/agent-guide.md) for tool arguments and the [generated MCP catalog](docs/reference/mcp-tools.json) for exact schemas.
-The server reads and writes only inside `--root` (default: the folder it starts in), and each request runs in its own worker thread with a time limit (`--timeout`, default 120 s), so a hostile document can't reach other files or stall the server. Agents that prefer a shell can use the CLI the same way: `texwright check doc.md --diagnostics json`, fix, repeat.
+The server reads and writes only inside `--root` (default: the folder it starts in), and each request runs in its own worker thread with a time limit (`--timeout`, default 120 s), so a hostile document can't reach other files or stall the server. Agents that prefer a shell can use the CLI the same way: `texwright check doc.md --diagnostics json`, fix, repeat. For many short commands, `texwright warm on` keeps a helper running between them, which saves most of each command's time; it leaves after ten idle minutes, and `texwright warm off` ends it.
 
 Other programs can use `texwright serve`, a REST API that also speaks MCP over HTTP. It answers this computer only unless it is given a token. JavaScript and Python clients come with it; see [the API guide](docs/api.md).
 

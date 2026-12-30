@@ -15,6 +15,7 @@ import { bundledFont } from "../src/font/index.js";
 import { convert } from "../src/index.js";
 import { type Glyphs, shapeText } from "../src/layout/index.js";
 import { createPdfWriter } from "../src/pdf/writer.js";
+import { pdfText } from "./pdftext.js";
 
 // ===========================================================================
 // A small extractor: the characters each show operator draws, through the
@@ -22,7 +23,7 @@ import { createPdfWriter } from "../src/pdf/writer.js";
 // changes; nothing is inferred from gaps.
 
 function pdfObjects(bytes: Uint8Array): Map<number, { body: string; data?: string }> {
-  const s = Buffer.from(bytes).toString("latin1");
+  const s = pdfText(bytes);
   const out = new Map<number, { body: string; data?: string }>();
   const re = /(\d+) 0 obj\s*([\s\S]*?)endobj/g;
   let m: RegExpExecArray | null;

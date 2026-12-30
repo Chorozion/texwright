@@ -1,8 +1,7 @@
 /**
  * texwright's PDF writer: pages with text, vector paths and images, embedded
  * font subsets, links, named destinations, bookmarks, page labels and
- * document information, serialized as a PDF 1.7 file with a classic
- * cross-reference table.
+ * document information, serialized as a PDF 1.7 file (serialize.ts).
  *
  * Output is deterministic: the same calls with the same PdfInfo.date give
  * byte-identical files (object numbers follow call order, subset tags and the

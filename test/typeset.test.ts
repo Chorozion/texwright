@@ -15,6 +15,7 @@ import { shapeText } from "../src/layout/index.js";
 import { toWoff } from "../src/font/woff.js";
 import { check, convert } from "../src/index.js";
 import { themeFonts } from "../src/write/assets.js";
+import { pdfText } from "./pdftext.js";
 
 type PdfDoc = Awaited<ReturnType<typeof pdfjs.getDocument>["promise"]>;
 
@@ -143,7 +144,7 @@ describe("pdf typesetting", () => {
     assert.ok(!res.diagnostics.some((d) => d.code === "FONT001"));
     assert.match(await pageText(doc, 1), /The office affine fjord figures\./);
     // The body face is a subset of Latin Modern Roman ("ABCDEF+LMRoman10-Regular").
-    assert.match(Buffer.from(res.data as Uint8Array).toString("latin1"), /\/BaseFont \/[A-Z]{6}\+LMRoman10-Regular/);
+    assert.match(pdfText(res.data as Uint8Array), /\/BaseFont \/[A-Z]{6}\+LMRoman10-Regular/);
     // "office" is four glyphs: o, the ffi ligature, c, e.
     const glyphs = shapeText("office", { fonts: bundledFont("LMRoman", "Regular"), size: 10 }).filter((n) => n.t === "glyphs");
     assert.equal(glyphs.reduce((k, n) => k + (n.t === "glyphs" ? n.gids.length : 0), 0), 4);

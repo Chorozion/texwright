@@ -13,6 +13,7 @@ import { widthArray } from "../src/pdf/fonts.js";
 import { num, pdfName, sanitizeFontName, textString } from "../src/pdf/serialize.js";
 import { toUnicodeCMap } from "../src/pdf/tounicode.js";
 import { PdfError, type PdfWriter, createPdfWriter } from "../src/pdf/writer.js";
+import { packedObjects, pdfText } from "./pdftext.js";
 import type { Gradient, PathCommand } from "../src/layout/types.js";
 
 // ===========================================================================
@@ -38,7 +39,64 @@ interface ParsedPdf {
 
 const latin1 = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("latin1");
 
-/** Parses the cross-reference table and checks every offset points at "N 0 obj". */
+/** The object at an offset: checks "N 0 obj", the stream's length and its end. */
+function objectAt(bytes: Uint8Array, text: string, i: number, offset: number): PdfObject {
+  const head = `${i} 0 obj\n`;
+  assert.equal(text.slice(offset, offset + head.length), head, `xref offset of object ${i}`);
+  const start = offset + head.length;
+  const endobj = text.indexOf("\nendobj\n", start);
+  const streamAt = text.indexOf(">>\nstream\n", start);
+  const obj: PdfObject = { num: i, offset, body: "" };
+  if (streamAt >= 0 && streamAt < endobj) {
+    obj.body = text.slice(start, streamAt + 2);
+    const len = Number(/\/Length (\d+)/.exec(obj.body)![1]);
+    const dataAt = streamAt + 10;
+    obj.raw = Buffer.from(bytes.subarray(dataAt, dataAt + len));
+    assert.equal(text.slice(dataAt + len, dataAt + len + 18), "\nendstream\nendobj\n", `stream length of object ${i}`);
+    obj.data = /\/Filter \/FlateDecode/.test(obj.body) ? zlib.inflateSync(obj.raw) : obj.raw;
+  } else {
+    obj.body = text.slice(start, endobj);
+  }
+  return obj;
+}
+
+/** What follows the cross-references: /Size, /Root, /Info and two equal MD5 strings in /ID. */
+function checkTrailer(trailer: string, count: number, objects: Map<number, PdfObject>): ParsedPdf {
+  assert.match(trailer, new RegExp(`/Size ${count} `));
+  const ids = /\/ID \[<([0-9A-F]{32})> <([0-9A-F]{32})>\]/.exec(trailer);
+  assert.ok(ids, "trailer /ID with two MD5 strings");
+  assert.equal(ids![1], ids![2], "both /ID entries are equal");
+  const rootNum = Number(/\/Root (\d+) 0 R/.exec(trailer)![1]);
+  const infoNum = Number(/\/Info (\d+) 0 R/.exec(trailer)![1]);
+  return { objects, trailer, root: objects.get(rootNum)!, info: objects.get(infoNum)! };
+}
+
+/** Parses a cross-reference stream: every entry must lead to its object, on its own or in an object stream. */
+function parsePacked(bytes: Uint8Array, text: string, xrefAt: number): ParsedPdf {
+  const num = Number(/^\d+/.exec(text.slice(xrefAt, xrefAt + 12))![0]);
+  const xref = objectAt(bytes, text, num, xrefAt);
+  assert.match(xref.body, /\/Type \/XRef .*\/W \[1 4 1\] .*\/DecodeParms << \/Predictor 12 \/Columns 6 >>/);
+  const rows = Buffer.from(unpredict(xref.data!, 1, 6));
+  const count = rows.length / 6;
+  assert.equal(count, num + 1, "the cross-reference stream is the last object");
+  const packed = new Map(packedObjects(bytes).map((o) => [o.num, o]));
+  const objects = new Map<number, PdfObject>();
+  assert.deepEqual([...rows.subarray(0, 6)], [0, 0, 0, 0, 0, 255]);
+  for (let i = 1; i < count; i++) {
+    const [type, at, place] = [rows[6 * i], rows.readUInt32BE(6 * i + 1), rows[6 * i + 5]];
+    if (type === 1) {
+      objects.set(i, objectAt(bytes, text, i, at));
+      continue;
+    }
+    assert.equal(type, 2, `entry ${i}`);
+    const o = packed.get(i);
+    assert.deepEqual([o?.stream, o?.place], [at, place], `place of object ${i}`);
+    objects.set(i, { num: i, offset: -1, body: o!.body });
+  }
+  return checkTrailer(xref.body, count, objects);
+}
+
+/** Parses the cross-references, a table or a stream, and checks every one leads to its object. */
 function parsePdf(bytes: Uint8Array): ParsedPdf {
   const text = latin1(bytes);
   assert.ok(text.startsWith("%PDF-1.7\n%"), "header");
@@ -48,7 +106,7 @@ function parsePdf(bytes: Uint8Array): ParsedPdf {
   const sx = text.lastIndexOf("startxref\n");
   assert.ok(sx > 0, "startxref present");
   const xrefAt = Number(text.slice(sx + 10).split("\n")[0]);
-  assert.equal(text.slice(xrefAt, xrefAt + 5), "xref\n", "startxref points at the xref table");
+  if (text.slice(xrefAt, xrefAt + 5) !== "xref\n") return parsePacked(bytes, text, xrefAt);
   const lines = text.slice(xrefAt).split("\n");
   const [first, count] = lines[1].split(" ").map(Number);
   assert.equal(first, 0);
@@ -62,35 +120,11 @@ function parsePdf(bytes: Uint8Array): ParsedPdf {
       assert.equal(e, "0000000000 65535 f\r\n");
       continue;
     }
-    const offset = Number(e.slice(0, 10));
-    const head = `${i} 0 obj\n`;
-    assert.equal(text.slice(offset, offset + head.length), head, `xref offset of object ${i}`);
-    const start = offset + head.length;
-    const endobj = text.indexOf("\nendobj\n", start);
-    const streamAt = text.indexOf(">>\nstream\n", start);
-    const obj: PdfObject = { num: i, offset, body: "" };
-    if (streamAt >= 0 && streamAt < endobj) {
-      obj.body = text.slice(start, streamAt + 2);
-      const len = Number(/\/Length (\d+)/.exec(obj.body)![1]);
-      const dataAt = streamAt + 10;
-      obj.raw = Buffer.from(bytes.subarray(dataAt, dataAt + len));
-      assert.equal(text.slice(dataAt + len, dataAt + len + 18), "\nendstream\nendobj\n", `stream length of object ${i}`);
-      obj.data = /\/Filter \/FlateDecode/.test(obj.body) ? zlib.inflateSync(obj.raw) : obj.raw;
-    } else {
-      obj.body = text.slice(start, endobj);
-    }
-    objects.set(i, obj);
+    objects.set(i, objectAt(bytes, text, i, Number(e.slice(0, 10))));
   }
   const trailerAt = text.indexOf("trailer\n", xrefAt);
   assert.equal(trailerAt, entriesStart + 20 * count, "trailer follows the xref entries");
-  const trailer = text.slice(trailerAt, sx);
-  assert.match(trailer, new RegExp(`/Size ${count} `));
-  const ids = /\/ID \[<([0-9A-F]{32})> <([0-9A-F]{32})>\]/.exec(trailer);
-  assert.ok(ids, "trailer /ID with two MD5 strings");
-  assert.equal(ids![1], ids![2], "both /ID entries are equal");
-  const rootNum = Number(/\/Root (\d+) 0 R/.exec(trailer)![1]);
-  const infoNum = Number(/\/Info (\d+) 0 R/.exec(trailer)![1]);
-  return { objects, trailer, root: objects.get(rootNum)!, info: objects.get(infoNum)! };
+  return checkTrailer(text.slice(trailerAt, sx), count, objects);
 }
 
 function refOf(body: string, key: string): number | undefined {
@@ -618,8 +652,8 @@ describe("PDF primitives", () => {
 });
 
 describe("file structure", () => {
-  it("writes a header, objects, a correct xref table and a trailer with /Root, /Info and /ID", () => {
-    const w = createPdfWriter();
+  it("without compression, writes a header, objects, a correct xref table and a trailer with /Root, /Info and /ID", () => {
+    const w = createPdfWriter({ compress: false });
     const page = w.addPage(200, 100);
     draw(page, main, 12, 10, 50, "xref");
     w.setInfo({ date: DATE });
@@ -633,6 +667,25 @@ describe("file structure", () => {
     const id = /\/ID \[<([0-9A-F]{32})>/.exec(text)![1];
     const before = bytes.subarray(0, text.indexOf("trailer\n"));
     assert.equal(id, createHash("md5").update(before).digest("hex").toUpperCase());
+  });
+
+  it("packs small objects into object streams, however many there are", () => {
+    const build = (compress: boolean) => {
+      const w = createPdfWriter({ compress });
+      for (let i = 0; i < 450; i++) draw(w.addPage(100, 100), main, 10, 10, 10, "p");
+      w.setInfo({ title: "Größe", date: DATE });
+      return finish(w, `packed-${compress}`);
+    };
+    const bytes = build(true);
+    const [packed, plain] = [parsePdf(bytes), parsePdf(build(false))];
+    const held = packedObjects(bytes);
+    assert.ok(held.length > 450 && new Set(held.map((o) => o.stream)).size >= 3);
+    assert.ok(held.every((o) => o.place < 200));
+    // The same objects under the same numbers, wherever they are kept.
+    for (const [n, o] of plain.objects) if (!o.raw) assert.equal(packed.objects.get(n)!.body, o.body, `object ${n}`);
+    const text = latin1(bytes);
+    const xrefAt = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)![1]);
+    assert.equal(/\/ID \[<([0-9A-F]{32})>/.exec(text.slice(xrefAt))![1], createHash("md5").update(bytes.subarray(0, xrefAt)).digest("hex").toUpperCase());
   });
 
   it("compresses content streams and fonts with FlateDecode unless asked not to", () => {
@@ -954,7 +1007,7 @@ describe("text and fonts", () => {
       const w = createPdfWriter();
       draw(w.addPage(100, 100), main, 10, 0, 0, s);
       w.setInfo({ date: DATE });
-      return /\/BaseFont \/([A-Z]{6})\+/.exec(latin1(w.finish()))![1];
+      return /\/BaseFont \/([A-Z]{6})\+/.exec(pdfText(w.finish()))![1];
     };
     assert.equal(tagFor("abc"), tagFor("cab"));
     assert.notEqual(tagFor("abc"), tagFor("abd"));
@@ -1708,7 +1761,7 @@ describe("metadata", () => {
     w.addPage(100, 100);
     w.setInfo({ producer: "custom" });
     const before = Date.now();
-    const text = latin1(finish(w, "producer"));
+    const text = pdfText(finish(w, "producer"));
     assert.match(text, /\/Producer \(custom\)/);
     const m = /\/CreationDate \(D:(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\+00'00'\)/.exec(text)!;
     const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);

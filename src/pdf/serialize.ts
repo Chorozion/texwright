@@ -2,6 +2,11 @@
  * PDF lexical primitives: numbers, names, strings, dates, and the indirect
  * object table that becomes the file body, cross-reference table and
  * trailer.
+ *
+ * A compressed file packs its small objects into object streams and its
+ * cross-references into a stream too (ISO 32000-1, 7.5.7 and 7.5.8; every reader
+ * since PDF 1.5): a tagged document has thousands of them, and they made its
+ * file half as large again. With compression off the file is the classic, readable kind.
  */
 
 import { createHash } from "node:crypto";
@@ -200,6 +205,24 @@ function deflate(data: Uint8Array): Uint8Array {
   return out;
 }
 
+/** Objects in one object stream: a reader unpacks a whole one to get at any object in it, and its place must fit in a byte. */
+const PACK = 200;
+
+/** Cross-reference rows of 1 + 4 + 1 bytes, each written as its difference from the row above (PNG "up"), which packs far better. */
+function xrefRows(rows: readonly (readonly [number, number, number])[]): Uint8Array {
+  const plain = Buffer.alloc(6 * (rows.length + 1));
+  const out = Buffer.alloc(7 * rows.length);
+  rows.forEach(([type, a, b], i) => {
+    const at = 6 * (i + 1);
+    plain[at] = type;
+    plain.writeUInt32BE(a, at + 1);
+    plain[at + 5] = b;
+    out[7 * i] = 2;
+    for (let k = 0; k < 6; k++) out[7 * i + 1 + k] = plain[at + k]! - plain[at + k - 6]!;
+  });
+  return out;
+}
+
 export class ObjectTable {
   private readonly bodies: (ObjectBody | undefined)[] = [];
   constructor(readonly compress: boolean) {}
@@ -224,7 +247,32 @@ export class ObjectTable {
     }
   }
 
-  /** Serializes header, objects, cross-reference table and trailer. */
+  /**
+   * Moves the objects that are not streams into object streams, PACK at a time. Gives, for each
+   * object number, the stream it went to and its place there (undefined: it stays on its own).
+   */
+  private pack(): ([number, number] | undefined)[] {
+    const at: ([number, number] | undefined)[] = [];
+    const loose: number[] = [];
+    this.bodies.forEach((b, i) => {
+      if (typeof b === "string") loose.push(i);
+    });
+    for (let k = 0; k < loose.length; k += PACK) {
+      const group = loose.slice(k, k + PACK);
+      const n = this.alloc();
+      let head = "";
+      let offset = 0;
+      group.forEach((i, place) => {
+        head += `${i + 1} ${offset} `;
+        offset += (this.bodies[i] as string).length + 1;
+        at[i] = [n, place];
+      });
+      this.stream(n, `/Type /ObjStm /N ${group.length} /First ${head.length}`, Buffer.from(`${head}${group.map((i) => this.bodies[i]).join("\n")}\n`, "latin1"));
+    }
+    return at;
+  }
+
+  /** Serializes header, objects, cross-references and trailer. */
   serialize(root: number, info: number): Uint8Array {
     const chunks: Buffer[] = [];
     const md5 = createHash("md5");
@@ -252,11 +300,13 @@ export class ObjectTable {
     };
     // A comment with four bytes above 127 tells transfer tools the file is binary.
     text("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
+    for (let i = 0; i < this.bodies.length; i++) if (this.bodies[i] === undefined) throw new PdfError(`internal error: object ${i + 1} was never written`);
+    const packed = this.compress ? this.pack() : [];
     const offsets: number[] = [];
     for (let i = 0; i < this.bodies.length; i++) {
-      const body = this.bodies[i];
-      if (body === undefined) throw new PdfError(`internal error: object ${i + 1} was never written`);
+      const body = this.bodies[i]!;
       offsets.push(offset);
+      if (packed[i]) continue;
       if (typeof body === "string") {
         text(`${i + 1} 0 obj\n${body}\nendobj\n`);
       } else {
@@ -268,21 +318,32 @@ export class ObjectTable {
     }
     const xrefAt = offset;
     const size = this.bodies.length + 1;
+    const join = (tail: Buffer): Uint8Array => {
+      chunks.push(tail);
+      // A fresh, exactly sized array: never a view into Node's shared buffer pool.
+      const out = new Uint8Array(offset + tail.length);
+      let at = 0;
+      for (const c of chunks) {
+        out.set(c, at);
+        at += c.length;
+      }
+      return out;
+    };
+    if (this.compress) {
+      flush();
+      const id = md5.digest("hex").toUpperCase();
+      const rows = offsets.map((o, i): [number, number, number] => (packed[i] ? [2, ...packed[i]] : [1, o, 0]));
+      const data = deflateSync(xrefRows([[0, 0, 255], ...rows, [1, xrefAt, 0]]));
+      const dict = `/Type /XRef /Size ${size + 1} /W [1 4 1] /Root ${root} 0 R /Info ${info} 0 R /ID [<${id}> <${id}>] /DecodeParms << /Predictor 12 /Columns 6 >> /Filter /FlateDecode /Length ${data.length}`;
+      return join(Buffer.concat([Buffer.from(`${size} 0 obj\n<< ${dict} >>\nstream\n`, "latin1"), data, Buffer.from(`\nendstream\nendobj\nstartxref\n${xrefAt}\n%%EOF\n`, "latin1")]));
+    }
     let xref = `xref\n0 ${size}\n0000000000 65535 f\r\n`;
     for (const o of offsets) xref += `${String(o).padStart(10, "0")} 00000 n\r\n`;
     text(xref);
     flush();
     const id = md5.digest("hex").toUpperCase();
     const trailer = `trailer\n<< /Size ${size} /Root ${root} 0 R /Info ${info} 0 R /ID [<${id}> <${id}>] >>\nstartxref\n${xrefAt}\n%%EOF\n`;
-    chunks.push(Buffer.from(trailer, "latin1"));
-    // A fresh, exactly sized array: never a view into Node's shared buffer pool.
-    const out = new Uint8Array(offset + chunks[chunks.length - 1].length);
-    let at = 0;
-    for (const c of chunks) {
-      out.set(c, at);
-      at += c.length;
-    }
-    return out;
+    return join(Buffer.from(trailer, "latin1"));
   }
 }
 

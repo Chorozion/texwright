@@ -24,6 +24,7 @@ import { breakableText } from "../src/typeset/breaks.js";
 import { theme } from "../src/typeset/style.js";
 import { fitTable, shareOut } from "../src/typeset/tablefit.js";
 import { validate } from "../src/util/validate.js";
+import { pdfText } from "./pdftext.js";
 
 const FM = "---\ntitle: T\nlang: en\n---\n\n";
 const WORDS = "Paragraph text that fills the page with ordinary words, one after another, so that the lines add up. ";
@@ -446,7 +447,7 @@ describe("tagged PDF", () => {
       for (const c of tree?.children ?? []) for (const d of c.children ?? []) walk(d, "");
       pages.push({ lines, artifacts: (text.get("artifact") ?? "").replace(/\s+/g, " ") });
     }
-    return { pages, marked: !!((await doc.getMarkInfo()) as { Marked?: boolean } | null)?.Marked, data: Buffer.from(res.data as Uint8Array).toString("latin1") };
+    return { pages, marked: !!((await doc.getMarkInfo()) as { Marked?: boolean } | null)?.Marked, data: pdfText(res.data as Uint8Array) };
   };
   test("headings, lists, tables, formulas, links and notes, in reading order", async () => {
     const src = `${FM.replace("lang: en", "lang: en\nheader: Running head")}# One\n\nSee [the guide](https://example.com/g) now.[^n]\n\n1. First\n   - Inner\n\n| Name | Value |\n|---|---|\n| a | b |\n\n: Things {#tbl:t}\n\n$$ x^2 $$\n\n## Two\n\n> Quoted.\n\n[^n]: A note.\n`;
