@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, describe, it } from "node:test";
@@ -155,6 +155,29 @@ describe("native: writing the PDF", () => {
 });
 
 describe("native: starting a command", () => {
+  it("keeps compiled code for each format, not only the first one written", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tw-code-"));
+    try {
+      const doc = join(dir, "a.md");
+      writeFileSync(doc, "# A title\n\nSome *text*.\n");
+      const env = { ...process.env, LOCALAPPDATA: dir, XDG_CACHE_HOME: dir, HOME: dir };
+      delete (env as NodeJS.ProcessEnv).NODE_DISABLE_COMPILE_CACHE;
+      const formats = () => {
+        const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".bin"));
+        assert.equal(files.length, 1);
+        const kept = readFileSync(join(dir, files[0]!));
+        return (JSON.parse(kept.subarray(0, kept.indexOf(10)).toString()) as string[]).filter((m) => m.startsWith("format "));
+      };
+      const write = (ext: string) => assert.equal(spawnSync(process.execPath, [join(root, "dist", "cli.mjs"), doc, "-o", join(dir, `a.${ext}`)], { env }).status, 0);
+      write("pdf");
+      assert.deepEqual(formats(), ["format md", "format pdf"]);
+      write("html");
+      assert.deepEqual(formats(), ["format html", "format md", "format pdf"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("loads the Office, slide and chart code only when it is needed", () => {
     const dir = mkdtempSync(join(tmpdir(), "tw-load-"));
     try {

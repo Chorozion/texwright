@@ -769,10 +769,13 @@ function loadCore(mode) {
   const core = script.runInThisContext()(import.meta.url, createRequire);
   if (!cache) return core;
   const none = !cachedData || script.cachedDataRejected;
+  // What this run compiled: its modules, and the formats it named, because each format runs other functions of the same modules.
+  const formats = mode === "command" ? process.argv.slice(2).flatMap((a) => /(?:^|\\.)(pdf|html|docx|pptx|md|json|tex)$/i.exec(a)?.[1].toLowerCase() ?? []) : [];
+  const ran = () => [...core.loaded(), ...formats.map((f) => \`format \${f}\`)];
   const save = () => {
     const tmp = \`\${cache.file}.\${process.pid}.tmp\`;
     try {
-      const modules = [...new Set([...covered, ...core.loaded()])].sort();
+      const modules = [...new Set([...covered, ...ran()])].sort();
       fs.mkdirSync(cache.dir, { recursive: true, mode: 0o700 });
       fs.writeFileSync(tmp, Buffer.concat([Buffer.from(\`\${JSON.stringify(modules)}\\n\`), script.createCachedData()]), { mode: 0o600 });
       fs.renameSync(tmp, cache.file);
@@ -786,7 +789,7 @@ function loadCore(mode) {
   };
   if (mode === "command") {
     process.once("exit", () => {
-      if (process.uptime() <= 60 && (none || core.loaded().some((m) => !covered.includes(m)))) save();
+      if (process.uptime() <= 60 && (none || ran().some((m) => !covered.includes(m)))) save();
     });
   }
   // For src/cli.ts (--version --json) and src/worker.ts (which saves after its first request).
