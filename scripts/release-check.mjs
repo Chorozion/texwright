@@ -61,7 +61,20 @@ mkdirSync(join(work, "fonts"), { recursive: true });
 copyFileSync(join(root, "fonts", "KaTeX_SansSerif-Regular.ttf"), join(work, "fonts", "Benchmark.ttf"));
 writeFileSync(join(work, "b.md"), "---\nmainfont: fonts/Benchmark.ttf\n---\n\nHello.\n");
 run(["b.md", "-o", "b.pdf"]);
-expect("mainfont file is embedded in the PDF", readFileSync(join(work, "b.pdf"), "latin1").includes("KaTeX_SansSerif-Regular"));
+// sx: font names sit in compressed object streams, so every stream is opened before looking.
+const opened = (file) => {
+  const pdf = readFileSync(join(work, file));
+  const text = pdf.toString("latin1");
+  let all = text;
+  for (const m of text.matchAll(/(?<!end)stream\r?\n/g)) {
+    try {
+      const start = m.index + m[0].length;
+      all += inflateSync(pdf.subarray(start, text.indexOf("endstream", start))).toString("latin1");
+    } catch {}
+  }
+  return all;
+};
+expect("mainfont file is embedded in the PDF", /\/FontName\s*\/\w+\+KaTeX_SansSerif-Regular/.test(opened("b.pdf")));
 expect("missing mainfont is FONT002", codes(check("m.md", "---\nmainfont: Nope Sans\n---\n\nx\n")).includes("FONT002"));
 
 // Drawing interpreters through the installed bundle.
@@ -107,7 +120,9 @@ const transport = new StdioClientTransport({ command: process.execPath, args: [j
 try {
   await client.connect(transport);
   const tools = await client.listTools();
-  expect("installed MCP advertises nine tools", tools.tools.length === 9);
+  const catalog = JSON.parse(readFileSync(join(root, "docs", "reference", "mcp-tools.json"), "utf8"));
+  const wanted = (Array.isArray(catalog) ? catalog : catalog.tools).map((t) => t.name).sort().join();
+  expect("installed MCP advertises the documented tools", tools.tools.map((t) => t.name).sort().join() === wanted && wanted.length > 0, wanted);
   const checked = await client.callTool({ name: "check_document", arguments: { source: "# Test\n\nHello from an installed package.\n", format: "markdown" } });
   expect("installed MCP checks a document", !checked.isError && JSON.parse(checked.content.find(c => c.type === "text").text).ok === true, JSON.stringify(checked));
   const rendered = await client.callTool({ name: "render_document", arguments: { path: "d1.md", to: "pdf", output_path: "mcp.pdf" } });
