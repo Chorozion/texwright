@@ -6,7 +6,7 @@ Canonical repository: https://github.com/Chorozion/texwright
 Version: 0.6.0. Requires Node.js 20 or later. MIT license.
 Contributors: Sophia, Xe5, and Thomas Garren (SOPHIA XT LLC).
 
-Ready-built installation: npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz. Then run texwright. Alternatively clone, npm ci, npm run build, and invoke node dist/cli.mjs. The npm package and the MCP Registry listing are not published yet.
+Ready-built installation: npm install -g texwright. Then run texwright. Alternatively clone, npm ci, npm run build, and invoke node dist/cli.mjs. The MCP server also starts without a global install: npx -y texwright mcp --root /absolute/path/to/documents.
 
 The engine has no runtime npm dependencies and requires neither TeX nor a browser. Development dependencies are required to build and test. It supports CLI, JavaScript API, REST API with JavaScript and Python clients, and 11 MCP tools over stdio or HTTP. Its drawing interpreters support documented subsets, not arbitrary LaTeX packages.
 

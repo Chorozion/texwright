@@ -1,25 +1,25 @@
 # Distribution and agent discovery
 
-texwright has a ready-built package on [its page](https://sophiaxt.com/texwright) and a source installation. Its npm package and official MCP Registry listing are **pending publication**. The presence of server.json describes the intended listing; it is not evidence of registration.
+texwright is on npm as [texwright](https://www.npmjs.com/package/texwright). [Its page](https://sophiaxt.com/texwright) has a ready-built package to download, and it can be built from source. server.json describes the MCP Registry entry, io.github.Chorozion/texwright; the [registry API](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Chorozion%2Ftexwright) shows whether a version is listed.
 
 ## Install the ready-built package
 
 Requires Node.js 20 or later:
 
 ~~~sh
-npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz
+npm install -g texwright
 texwright --version
 texwright new report -o report.md
 texwright repair report.md -o report.pdf
 texwright preview report.md --page 1
 ~~~
 
-[release.json](https://sophiaxt.com/texwright/release.json) has the version, sizes and SHA-256 hashes. The tarball contains the compiled engine, CLI, MCP worker, fonts, themes, and templates. Installation needs network access; local document rendering does not.
+The same command accepts the package on our site: `npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz`. [release.json](https://sophiaxt.com/texwright/release.json) has the version, sizes and SHA-256 hashes of the files there. The package contains the compiled engine, CLI, MCP worker, fonts, themes, and templates. Installation needs network access; local document rendering does not.
 
 For clients that cannot launch the global texwright command, install into a chosen local folder:
 
 ~~~sh
-npm install --prefix /absolute/path/to/texwright-runtime https://sophiaxt.com/texwright/texwright-latest.tgz
+npm install --prefix /absolute/path/to/texwright-runtime texwright
 ~~~
 
 Then configure stdio MCP with absolute paths:
@@ -78,7 +78,7 @@ After a build, `node scripts/packages.mjs` makes these in .mybuild/release/packa
 
 Each carries the engine, so none needs an npm registry. All four work on the computer they are installed on. An app inside hosted ChatGPT needs `texwright serve` at a public HTTPS address with OAuth in front of it; the server has token access and no OAuth, so that is not offered yet.
 
-The Python client in sdk/python has no dependencies and talks to `texwright serve`. The JavaScript client is part of the npm package, as texwright/client. Neither is on PyPI or npm. See [the API guide](api.md).
+The Python client in sdk/python has no dependencies and talks to `texwright serve`. It is not on PyPI. The JavaScript client is part of the npm package, as texwright/client. See [the API guide](api.md).
 
 None of these has been submitted to a directory.
 
@@ -92,7 +92,7 @@ npm publish .mybuild/release/texwright-0.6.0.tgz --access public
 npm view texwright@0.6.0 version dist.integrity mcpName
 ~~~
 
-The desired npm name is texwright; availability is only confirmed when publication succeeds. If the owner chooses a scoped package instead, update package.json, package-lock.json, server.json, and the installation examples before rebuilding. npm may require browser or two-factor confirmation.
+npm may require browser or two-factor confirmation. A published version cannot be replaced, so raise the version for any later change.
 
 The [official registry quickstart](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx) requires the package to exist first. package.json contains mcpName matching the server identity in server.json:
 
@@ -101,6 +101,6 @@ mcp-publisher login github
 mcp-publisher publish server.json
 ~~~
 
-Authenticate as Chorozion for the io.github.Chorozion/texwright namespace. Verify the result through the [MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Chorozion%2Ftexwright). After both publications succeed, update the pending status in this file, README.md, and llms.txt. Only then advertise npx texwright@0.6.0 mcp as an npm installation.
+Authenticate as Chorozion for the io.github.Chorozion/texwright namespace. Verify the result through the [MCP Registry API](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Chorozion%2Ftexwright).
 
 For later npm releases, [trusted publishing](https://docs.npmjs.com/trusted-publishers/) can use GitHub Actions OIDC after the package owner configures the trusted publisher. Do not assume that repository access alone grants npm publishing rights.

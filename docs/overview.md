@@ -83,9 +83,9 @@ Use texwright for research notes, engineering reports, educational handouts, pro
 
 \newpage
 
-# Start from this repository {#sec:start}
+# Install or build from source {#sec:start}
 
-Build the checked-out source with Node.js 20 or later:
+With Node.js 20 or later, `npm install -g texwright` installs the finished package. To build the source instead:
 
 ~~~sh
 git clone https://github.com/Chorozion/texwright.git
@@ -98,7 +98,7 @@ node dist/cli.mjs report.md -o report.pdf
 node dist/cli.mjs preview report.md --page 1
 ~~~
 
-The repository is the installation source for this version. The unscoped npm package was not publicly available when these guides were prepared; do not assume an npm registry release exists.
+With the installed package, the last four commands start with `texwright` in place of `node dist/cli.mjs`.
 
 ## Use diagnostics as the contract
 

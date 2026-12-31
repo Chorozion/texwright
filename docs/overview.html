@@ -298,8 +298,8 @@ tr.tw-rule-above > td { border-top: 0.4pt solid var(--tw-rule, #000); }
 <h3 id="where-it-fits" class="tw-heading"><span class="tw-secnum">2.2</span> Where it fits</h3>
 <p>Use texwright for research notes, engineering reports, educational handouts, proposals, and agent-produced technical documents. Its bounded interpreters support documented subsets of drawing languages; it is not a drop-in replacement for every LaTeX package.</p>
 <div class="tw-pagebreak"></div>
-<h2 id="sec-start" class="tw-heading"><span class="tw-secnum">3</span> Start from this repository</h2>
-<p>Build the checked-out source with Node.js 20 or later:</p>
+<h2 id="sec-start" class="tw-heading"><span class="tw-secnum">3</span> Install or build from source</h2>
+<p>With Node.js 20 or later, <code>npm install -g texwright</code> installs the finished package. To build the source instead:</p>
 <pre class="tw-code"><code class="language-sh"><span class="hljs-built_in">git</span> clone https://github.com/Chorozion/texwright.<span class="hljs-built_in">git</span>
 <span class="hljs-built_in">cd</span> texwright
 <span class="hljs-built_in">npm</span> ci
@@ -308,7 +308,7 @@ tr.tw-rule-above > td { border-top: 0.4pt solid var(--tw-rule, #000); }
 <span class="hljs-built_in">node</span> dist/cli.mjs check report.md --diagnostics compact
 <span class="hljs-built_in">node</span> dist/cli.mjs report.md -o report.pdf
 <span class="hljs-built_in">node</span> dist/cli.mjs preview report.md --page 1</code></pre>
-<p>The repository is the installation source for this version. The unscoped npm package was not publicly available when these guides were prepared; do not assume an npm registry release exists.</p>
+<p>With the installed package, the last four commands start with <code>texwright</code> in place of <code>node dist/cli.mjs</code>.</p>
 <h3 id="use-diagnostics-as-the-contract" class="tw-heading"><span class="tw-secnum">3.1</span> Use diagnostics as the contract</h3>
 <p>A successful check verifies the document before page layout. A render can still reveal a table that is too wide, a delayed figure, or a missing glyph. The report command draws the pages and looks for these. Read its verdict and the exit status, then look at the page image. The presence of a PDF alone does not establish success.</p>
 <h3 id="known-boundaries" class="tw-heading"><span class="tw-secnum">3.2</span> Known boundaries</h3>

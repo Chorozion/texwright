@@ -20,7 +20,7 @@ Also here: [the REST API with its JavaScript and Python clients](api.md).
 
 ## For LLMs and tool builders
 
-- [Distribution and installation](distribution.md): ready-built releases and npm/MCP publication status.
+- [Distribution and installation](distribution.md): npm, ready-built releases, packages for agents, and how a release is published.
 - [llms.txt](../llms.txt): a concise map to the most useful source documents.
 - [AGENTS.md](../AGENTS.md): the full document-writing reference.
 - [CHEATSHEET.md](../CHEATSHEET.md): a compact syntax reminder.

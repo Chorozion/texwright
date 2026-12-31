@@ -31,14 +31,14 @@ Also explore the [research showcase source](examples/showcase/showcase.md) and [
 Requires Node.js 20+. The package holds the CLI, the MCP server, fonts, themes, and templates. No compiler or source build is needed:
 
 ~~~sh
-npm install -g https://sophiaxt.com/texwright/texwright-latest.tgz
+npm install -g texwright
 texwright --version
 texwright new report -o report.md
 texwright repair report.md -o report.pdf
 texwright preview report.md --page 1
 ~~~
 
-That address always holds the newest version. The [texwright page](https://sophiaxt.com/texwright) has the same package as a zip, and [release.json](https://sophiaxt.com/texwright/release.json) gives the version and SHA-256 hashes. The npm package and the MCP Registry listing are not published yet. [Distribution status and publishing guide](docs/distribution.md).
+The [texwright page](https://sophiaxt.com/texwright) also has a ready-built package and a zip to download, with SHA-256 hashes in [release.json](https://sophiaxt.com/texwright/release.json). [Distribution and publishing guide](docs/distribution.md).
 
 ### Connect an MCP client
 
