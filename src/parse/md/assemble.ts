@@ -749,14 +749,22 @@ function displayBlock(d: DisplayMath): Block {
   return mathBlock(d.tex, d.env, d.attr, d.pos);
 }
 
+/** `{#eq:x}` as the last thing in a formula. `{#1}` is a macro's parameter, and `\{#x}` a printed brace. */
+const LABEL_INSIDE = /(?<![\s\\])\s*\{#([A-Za-z][\w:.-]*)\s*\}\s*$/;
+
 /**
  * A math block. It is numbered when it is an environment without a star,
  * or has a label (from its attribute list or a `\label`), unless the
  * attribute list says `.unnumbered`.
  */
 function mathBlock(tex: string, env: string | undefined, attr: AttrSpec | null | undefined, pos: Pos): Block {
+  // sx: `$$ x {#eq:a} $$` is how models tend to write it. TeX has no use for a "#" there, so it can only be the label.
+  const inside = env === undefined && !attr?.id ? LABEL_INSIDE.exec(tex) : null;
+  const before = inside ? tex.slice(0, inside.index) : "";
+  const labelled = before.trim() !== "" && !/(?<!\\)%/.test(before.slice(before.lastIndexOf("\n") + 1));
+  if (labelled) tex = before;
+  const label = attr?.id ?? (labelled ? inside![1]! : firstLabel(tex));
   const m: Extract<Block, { t: "MathBlock" }> = { t: "MathBlock", tex, numbered: false };
-  const label = attr?.id ?? firstLabel(tex);
   m.numbered = !hasClass(attr, "unnumbered") && (env ? !env.endsWith("*") : !!label);
   if (env) m.env = env;
   if (label) {

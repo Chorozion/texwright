@@ -2,7 +2,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
   "name": "texwright",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Markdown, LaTeX, and structured JSON to PDF and HTML with a self-contained TeX-style engine, structured diagnostics, and an MCP server for AI document workflows.",
   "codeRepository": "https://github.com/Chorozion/texwright",
   "url": "https://github.com/Chorozion/texwright",

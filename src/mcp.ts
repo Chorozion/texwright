@@ -37,8 +37,8 @@
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { type ConvertOptions, type OutputFormat, defaultOutput, documentJsonSchema, formatCompact, formatOutline, formatReport, listThemes } from "./index.js";
+import { dirname, extname, join, resolve } from "node:path";
+import { type ConvertOptions, type OutputFormat, defaultOutput, documentJsonSchema, formatCompact, formatOfFile, formatOutline, formatReport, listThemes } from "./index.js";
 import { type IsolatedResult, runIsolated, warmUpIsolated } from "./isolate.js";
 import { TEMPLATES, template } from "./templates.js";
 import { outputProblem, writeAll, writeOutput } from "./util/output.js";
@@ -140,7 +140,7 @@ function serverVersion(): string {
 
 // ------------------------------------------------------------------ tool arguments
 
-const TO: JsonSchema = { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"], default: "pdf", description: "docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it" };
+const TO: JsonSchema = { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"], description: "Output format; without it, the ending of `output_path` decides (report.docx is Word), else pdf. docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it" };
 
 const INPUT_PROPERTIES: Record<string, JsonSchema> = {
   source: { type: "string", description: "Document text. Give this or `path`." },
@@ -193,6 +193,18 @@ interface RenderArgs extends InputArgs {
   title?: string;
   paper?: "letter" | "a4" | "a5" | "legal" | "b5";
   max_pages?: number;
+}
+
+/**
+ * The output format of a call: `to`, else what the ending of `output_path` says, else PDF. A file whose
+ * name promises one format and holds another opens in nothing, so the two may not disagree.
+ */
+function outputFormat(args: { to?: OutputFormat; output_path?: string }): OutputFormat {
+  const ending = args.output_path ? extname(args.output_path) : "";
+  const named = args.output_path ? formatOfFile(args.output_path) : undefined;
+  if (args.to && named && named !== args.to) throw new ArgumentError(`\`output_path\` ends in "${ending}" but \`to\` is "${args.to}": give the file the ending .${args.to}, or leave \`to\` out`);
+  if (!args.to && !named && /^\.(?:doc|dotx?|docm|odt|rtf|ppt|ppsx?|pptm|odp|txt|tex|epub|xlsx?|png|jpe?g|svg)$/i.test(ending)) throw new ArgumentError(`"${ending}" files are not an output format. \`output_path\` can end in .pdf, .docx, .pptx, .html, .md or .json`);
+  return args.to ?? named ?? "pdf";
 }
 
 /** Other names models give the arguments, without case, "_" and "-". */
@@ -288,9 +300,9 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(raw, signal) {
         const args = raw as RenderArgs;
-        const to = args.to ?? "pdf";
         let fresh: string | undefined;
         try {
+          const to = outputFormat(args);
           const opts: ConvertOptions = { ...baseOptions(args), to };
           opts.meta = { ...opts.meta };
           if (args.toc !== undefined) opts.meta.toc = args.toc;
@@ -417,7 +429,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         try {
           const args = raw as InputArgs & { to?: OutputFormat; output_path?: string; budget?: number };
           if (!args.path) throw new ArgumentError("Give `path`: fixes are written back to the file.");
-          const to = args.to ?? "pdf";
+          const to = outputFormat(args);
           const opts = baseOptions({ path: args.path, bibliography: args.bibliography });
           const output = args.output_path ? inRoot(args.output_path, "output_path") : defaultOutput(opts.input, to);
           const { repairDocument, formatRepair } = await import("./repair.js");

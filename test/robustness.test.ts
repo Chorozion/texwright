@@ -21,7 +21,7 @@ const MD_PIECES = [
   "::: note", ":::", "```", "~~~", "|", "|---|", "> ", "- ", "1. ", "* ", "_", "**", "`", "<", ">", "<script>", "</div>", "<img src=x>",
   "\\begin{align}", "\\end{align}", "\\begin{figure}", "\\end{figure}", "\\label{", "\\ref{", "\\cite{", "\\newcommand{\\x}{", "\\frac{",
   "^[", "[^1]", "[^1]: ", "{#", "{.", "}", "![", "](a.png)", "---\n", "title: x\n", "...\n", "\\newpage", "[[toc]]", "\t", "\u0000", "￿",
-  "é", "😀", "\r\n", "&amp;", "&#x0;", "\\", "x", "word ", "%", "#1", "^", "_", "\\\\", "&", "](#", "]{", "{.underline}", "{target=_blank}", "{:target=\"_blank\"}", "{color=\"#c00\"}", "** ", " **",
+  "é", "😀", "\r\n", "&amp;", "&#x0;", "\\", "x", "word ", "%", "#1", "^", "_", "\\\\", "&", "](#", "]{", "{.underline}", "{target=_blank}", "{:target=\"_blank\"}", "{color=\"#c00\"}", "** ", " **", " {#eq:x}$$", "{#eq:x} ",
 ];
 
 const TEX_PIECES = [

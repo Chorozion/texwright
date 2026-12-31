@@ -2,7 +2,7 @@
 title: "The texwright visual cookbook"
 subtitle: "Working mathematics, diagrams, and cross-references"
 author: [Sophia, Xe5, Thomas Garren]
-date: "Version 0.6.0"
+date: "Version 0.6.1"
 lang: en
 theme: article
 papersize: a4

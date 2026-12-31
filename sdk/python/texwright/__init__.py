@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 __all__ = ["Texwright", "TexwrightError", "Diagnostic", "Fix", "Result", "Page"]
 
 FileContent = Union[str, bytes, "os.PathLike[str]"]

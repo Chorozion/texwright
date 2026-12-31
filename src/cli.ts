@@ -7,7 +7,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import {
   check,
   convert,
   defaultOutput,
+  formatOfFile,
   detectFormat,
   diagnosticJsonSchema,
   documentJsonSchema,
@@ -464,10 +465,7 @@ async function main(argv: string[]): Promise<number> {
 
   let to = (values.to === "markdown" ? "md" : values.to) as OutputFormat | undefined;
   if (to && !["pdf", "html", "json", "docx", "pptx", "md"].includes(to)) fail(`unknown output format "${to}"`);
-  if (!to && values.output && values.output !== "-") {
-    const ext = extname(values.output).toLowerCase();
-    to = ext === ".html" || ext === ".htm" ? "html" : ext === ".json" ? "json" : ext === ".docx" ? "docx" : ext === ".pptx" ? "pptx" : ext === ".md" || ext === ".markdown" ? "md" : "pdf";
-  }
+  if (values.output && values.output !== "-") to ??= formatOfFile(values.output);
   to ??= "pdf";
 
   const meta: ConvertOptions["meta"] = { ...(parseMetaPairs(values.meta) as ConvertOptions["meta"]) };

@@ -191,6 +191,36 @@ describe("bold text that shows its stars", () => {
   });
 });
 
+describe("labels", () => {
+  const ref = (source: string) => diagnose(source, "markdown").find((d) => d.code === "REF001");
+  test("a name of another kind is never a safe fix, however near", () => {
+    const d = ref("# Period {#sec:period}\n\nSee @eq:period.");
+    assert.equal(d?.fix?.safe, false);
+    assert.equal(d?.hint, 'No equation here has that label. The nearest name, "sec:period", is a section');
+    assert.equal(ref("# Setup {#sec:setup}\n\nSee @eq:setup and $\\ref{eq:setup}$.")?.fix?.safe, false);
+    assert.equal(ref("# Period {#sec:period}\n\nSee [it](#eq:period).")?.fix?.safe, false);
+    const inMath = diagnose("# Period {#sec:period}\n\n$x \\text{ by } \\ref{eq:period}$", "markdown").find((x) => x.code === "REF001");
+    assert.equal(inMath?.fix?.safe, false);
+  });
+  test("a misspelt name of the same kind still is, also with a nearer name of another kind beside it", () => {
+    const d = ref("# Period {#sec:period}\n\n$$T$$ {#eq:periods}\n\nSee @eq:period.");
+    assert.deepEqual([d?.fix?.new, d?.fix?.safe], ["eq:periods", true]);
+    reported("# Intro {#sec:intro}\n\nSee @sec:intr.", "markdown", "REF001", "3:5", /undefined label/, "# Intro {#sec:intro}\n\nSee @sec:intro.");
+    // tab: and tbl: are the same kind.
+    assert.equal(ref("| a |\n|---|\n| b |\n\nTable: T. {#tbl:sales}\n\nSee @tab:sales.")?.fix?.safe, true);
+  });
+  test("inside display math they number the equation, and references find it", () => {
+    assert.deepEqual(diagnose("# Period {#sec:period}\n\n$$ T = 2\\pi\\sqrt{L/g} {#eq:period} $$\n\nSee @eq:period.", "markdown"), []);
+  });
+  test("elsewhere in a formula they are said to be labels", () => {
+    for (const s of ["$x {#eq:a}$", "$$x {#eq:a} + y$$", "\\begin{equation}\nx {#eq:a}\n\\end{equation}"]) {
+      const d = diagnose(s, "markdown").find((x) => x.code === "MATH001");
+      assert.match(d?.hint ?? "", /looks like a label.*\\label\{eq:a\}/, s);
+    }
+    assert.match(diagnose("$x # y$", "markdown")[0]?.hint ?? "", /literal #/);
+  });
+});
+
 describe("links inside the document", () => {
   const pdfLinks = async (source: string) => (await convert({ source, from: "markdown", to: "html" })).data!.toString();
   test("to nothing", () => {

@@ -76,6 +76,26 @@ const PREFIX_KIND: Record<string, LabelKind> = {
   ex: "thm",
 };
 
+/** The kind of thing a label says it is on by its prefix ("eq:x", and "eq-x" as an id), if it does. */
+function prefixKind(label: string): LabelKind | undefined {
+  const prefix = /^([A-Za-z]+)[:-]/.exec(label)?.[1]?.toLowerCase();
+  return prefix && Object.hasOwn(PREFIX_KIND, prefix) ? PREFIX_KIND[prefix] : undefined;
+}
+
+/**
+ * The label that `name` probably misspells. One of the same kind comes first. "eq:period" is two letters
+ * from "sec:period" and yet not a typo of it: a name of another kind (`other`) is only ever a suggestion.
+ */
+function labelFix(name: string, candidates: Iterable<string>, labels: Map<string, LabelInfo>): { replacement: string; safe: boolean; other?: LabelKind } | undefined {
+  const kind = prefixKind(name);
+  const all = [...candidates];
+  if (!kind) return closestFix(name, all);
+  const same = closestFix(name, all.filter((c) => prefixKind(c) === kind || labels.get(c)?.kind === kind));
+  if (same) return same;
+  const near = closestFix(name, all);
+  return near && { replacement: near.replacement, safe: false, other: labels.get(near.replacement)?.kind ?? prefixKind(near.replacement) };
+}
+
 function letters(n: number, upper = true): string {
   let s = "";
   let x = n;
@@ -422,7 +442,7 @@ function resolveMathRefs(doc: Document, labels: Map<string, LabelInfo>, diagnost
       const key = label.trim();
       const info = labels.get(key);
       if (!info) {
-        const fix = closestFix(key, labels.keys());
+        const fix = labelFix(key, labels.keys(), labels);
         diagnostics.add("REF001", `Reference to undefined label "${key}"`, pos, { hint: labelsHint(labels), fix: fix && { old: key, new: fix.replacement, safe: fix.safe } });
       }
       const style = cmd === "eqref" ? "eq" : cmd === "ref" ? "number" : "auto";
@@ -490,15 +510,15 @@ function checkReferences(doc: Document, labels: Map<string, LabelInfo>, diagnost
     const info = labels.get(i.label);
     if (!info) {
       const near = closest(i.label, [...labels.keys()], 3);
-      const fix = closestFix(i.label, labels.keys());
+      const fix = labelFix(i.label, labels.keys(), labels);
+      const kind = prefixKind(i.label);
       diagnostics.add("REF001", `Reference to undefined label "${i.label}"`, i.pos, {
-        hint: near.length ? `Did you mean ${near.map((n) => `"${n}"`).join(", ")}?` : labels.size ? labelsHint(labels) : "No labels are defined in this document; add one where it should point, such as {#sec:name} after a heading or \\label{sec:name} in LaTeX",
+        hint: fix?.other && kind ? `No ${KIND_NAMES[kind].replace(/^an? /, "")} here has that label. The nearest name, "${fix.replacement}", is ${KIND_NAMES[fix.other]}` : near.length ? `Did you mean ${near.map((n) => `"${n}"`).join(", ")}?` : labels.size ? labelsHint(labels) : "No labels are defined in this document; add one where it should point, such as {#sec:name} after a heading or \\label{sec:name} in LaTeX",
         fix: fix && { old: i.label, new: fix.replacement, safe: fix.safe },
       });
       return;
     }
-    const prefix = /^([A-Za-z]+):/.exec(i.label)?.[1]?.toLowerCase();
-    const expected = prefix ? PREFIX_KIND[prefix] : undefined;
+    const expected = /^[A-Za-z]+:/.test(i.label) ? prefixKind(i.label) : undefined;
     if (expected && expected !== info.kind) {
       const wants = KIND_NAMES[expected];
       diagnostics.add("REF003", `Label "${i.label}" looks like the label of ${wants} but is on ${KIND_NAMES[info.kind]}`, i.pos, {
@@ -547,7 +567,7 @@ function resolveLinks(doc: Document, labels: Map<string, LabelInfo>, ids: Readon
       continue;
     }
     const names = [...new Set([...labels.keys(), ...known])];
-    const fix = closestFix(name, names);
+    const fix = labelFix(name, names, labels);
     diagnostics.add("REF001", `Link to "#${name}" goes nowhere: nothing in this document has that name`, link.pos, {
       severity: "warning",
       hint: fix ? `Did you mean "#${fix.replacement}"?` : names.length ? `Names to link to: ${names.slice(0, 8).map((n) => `#${n}`).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}` : "Give the place a name, such as {#name} after a heading",

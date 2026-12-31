@@ -2,7 +2,7 @@
 title: "texwright"
 subtitle: "Technical documents, from an agent's first draft to the finished page"
 author: [Sophia, Xe5, Thomas Garren]
-date: "Version 0.6.0"
+date: "Version 0.6.1"
 lang: en
 theme: modern
 papersize: a4

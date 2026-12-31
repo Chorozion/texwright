@@ -227,7 +227,7 @@ describe("mcp protocol (raw JSON-RPC)", () => {
       assert.ok(t.title && t.description && t.annotations, t.name);
     }
     const { description: _, ...to } = tools[0].inputSchema.properties.to;
-    assert.deepEqual(to, { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"], default: "pdf" });
+    assert.deepEqual(to, { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"] }); // No default in the schema: a client that fills it in would undo the choice by file ending.
     assert.deepEqual(tools[0].annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
     assert.deepEqual(Object.keys(tools.find((t: { name: string }) => t.name === "check_document").inputSchema.properties), ["source", "path", "format", "base_dir", "files", "bibliography", "citation_style", "brand", "slides", "strict", "compact"]);
     assert.deepEqual(tools[1].annotations, { readOnlyHint: true, openWorldHint: false });
@@ -365,6 +365,34 @@ describe("mcp protocol (raw JSON-RPC)", () => {
     assert.match(under.result.content[0].text, /is a file, not a folder/);
     const why = await call(server, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_guide", arguments: { code: "ref001" } } });
     assert.match(why.result.content[0].text, /^REF001 \(error\)/);
+  });
+
+  test("the ending of output_path picks the format, and may not contradict `to`", async () => {
+    const server = createMcpServer({ root: rawRoot });
+    writeFileSync(join(rawRoot, "format.md"), "# Hi\n\nText.\n");
+    const run = async (name: string, args: Record<string, unknown>) => (await call(server, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { path: "format.md", ...args } } })).result;
+    const starts: Record<string, RegExp> = { "a.docx": /^PK/, "a.PPTX": /^PK/, "a.html": /^<!doctype/i, "a.htm": /^<!doctype/i, "a.json": /^\{/, "a.md": /^# Hi/, "a.pdf": /^%PDF/, a: /^%PDF/ };
+    for (const name of ["render_document", "repair_document"]) {
+      await Promise.all(
+        Object.entries(starts).map(async ([file, start]) => {
+          const out = `${name}-${file}`;
+          const r = await run(name, { output_path: out });
+          assert.ok(!r.isError, r.content[0].text);
+          assert.match(readFileSync(join(rawRoot, out), "latin1").slice(0, 20), start, out);
+        }),
+      );
+      for (const [args, says] of [
+        [{ to: "pdf", output_path: "no.docx" }, /ends in ".docx" but .to. is "pdf"/],
+        [{ output_path: "no.doc" }, /".doc\\?" files are not an output format/],
+      ] as const) {
+        const r = await run(name, args);
+        assert.ok(r.isError);
+        assert.match(r.content[0].text.replace(/\\"/g, '"'), says);
+        assert.ok(!existsSync(join(rawRoot, args.output_path)), "nothing is written");
+      }
+      // An ending that says nothing leaves the choice to `to`.
+      assert.ok(!(await run(name, { to: "html", output_path: `${name}.page` })).isError);
+    }
   });
 
   test("a client that sends its requests and closes its end still gets every answer", () => {

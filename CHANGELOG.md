@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (2026-12-31)
+
+- MCP: `render_document` and `repair_document` take the format from the ending of `output_path`, as the command line does. Without `to`, asking for report.docx used to write a PDF under that name and answer ok. A `to` that contradicts the ending, or an ending no output has (.doc), is refused with what to write instead.
+- A label inside display math, `$$ E = mc^2 {#eq:energy} $$`, numbers the equation as one after the closing `$$` does. It was MATH001 with advice about a literal #. Elsewhere in a formula the hint says that it looks like a label, and where it goes.
+- A reference is never repaired to a label of another kind: `@eq:period` became `@sec:period` when only the section existed, as a safe fix. A near name of the same kind is preferred; one of another kind is named in the hint and left to the writer.
+
 ## 0.6.0 (2026-12-30)
 
 - Word files are read: `texwright report.docx -t md` writes Markdown with the pictures beside it, and PDF, HTML, PowerPoint and JSON work too. Headings, lists, tables with merged cells, captions, references, footnotes, formulas, charts, code and page setup come across; what has no equivalent is DOCX002, with how many and where. Tracked changes are read as accepted (DOCX003).

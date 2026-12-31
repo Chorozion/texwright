@@ -480,6 +480,12 @@ export class Parser {
     throw new MathError(message, pos, hint, fix);
   }
 
+  /** What to do about a stray "#": `{#eq:x}` inside a formula is a label in the wrong place. */
+  private hashHint(pos: number): string {
+    const label = /\{\s*$/.test(this.src.slice(Math.max(0, pos - 20), pos)) ? /^#([A-Za-z][\w:.-]{0,60})\s*\}/.exec(this.src.slice(pos, pos + 80))?.[1] : undefined;
+    return label ? `This looks like a label. Put {#${label}} after the closing $$, or write \\label{${label}}` : "Write \\# for a literal #";
+  }
+
   /** Whether token `t` is the source text at its position (not something a macro produced). */
   private isRaw(t: Token): boolean {
     return t.k === "eof" || (t.k === "char" ? this.src[t.pos] === t.v : this.src.startsWith(t.v, t.pos));
@@ -984,7 +990,7 @@ export class Parser {
    */
   parseAtom(t: Token, list: MathList): MathNode | MathNode[] | null {
     if (t.k === "char") return this.charAtom(t);
-    if (t.k === "param") this.err("Macro parameter character # outside a macro definition", t.pos, "Write \\# for a literal #");
+    if (t.k === "param") this.err("Macro parameter character # outside a macro definition", t.pos, this.hashHint(t.pos));
     if (t.k !== "cs") return null;
     const name = t.v;
 
@@ -1442,7 +1448,7 @@ export class Parser {
       return this.stamp({ type: "group", body, pos: t.pos });
     }
     if (ch === "~") return this.stamp({ type: "space", dim: { v: 0.333333, u: "em" }, kern: false, pos: t.pos });
-    if (ch === "#") this.err("Macro parameter character # outside a macro definition", t.pos, "Write \\# for a literal #");
+    if (ch === "#") this.err("Macro parameter character # outside a macro definition", t.pos, this.hashHint(t.pos));
     if (ch === "$") this.err("Unexpected $ inside math", t.pos, "Remove the inner $ signs; the math delimiters are already given");
     if (this.state.opname) {
       if (ch === "-") return this.symNode({ cls: "ord", fam: "main", cp: 0x2d, text: "-", mml: "mi" }, t.pos);
@@ -1600,7 +1606,7 @@ export class Parser {
       if (!(last && last.k === "space" && !last.dim)) items.push({ k: "space" });
       return;
     }
-    if (t.k === "param") this.err("Macro parameter character # in text", t.pos, "Write \\# for a literal #");
+    if (t.k === "param") this.err("Macro parameter character # in text", t.pos, this.hashHint(t.pos));
     if (t.k === "char") {
       switch (t.v) {
         case "{": {

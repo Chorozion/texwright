@@ -2,7 +2,7 @@
 title: "The texwright agent guide"
 subtitle: "A practical contract for reliable document generation"
 author: [Sophia, Xe5, Thomas Garren]
-date: "Version 0.6.0"
+date: "Version 0.6.1"
 lang: en
 theme: modern
 papersize: a4

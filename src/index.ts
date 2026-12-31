@@ -1016,6 +1016,12 @@ export function quality(opts: QualityOptions): QualityReport {
   });
 }
 
+/** The format a file name asks for by its ending ("report.docx" is Word), or undefined when the ending says nothing. */
+export function formatOfFile(path: string): OutputFormat | undefined {
+  const ext = extname(path).toLowerCase().slice(1);
+  return ext === "htm" ? "html" : ext === "markdown" ? "md" : (["pdf", "html", "json", "docx", "pptx", "md"] as const).find((f) => f === ext);
+}
+
 /** Default output path: the input name with the output extension. */
 export function defaultOutput(input: string | undefined, to: OutputFormat): string {
   const ext = `.${to}`;

@@ -176,6 +176,23 @@ describe("math", () => {
     ]);
   });
 
+  it("takes a label written inside display math, where models tend to put it", () => {
+    const labelled = { t: "MathBlock", tex: "E = mc^2", numbered: true, label: "eq:energy", id: "eq-energy" };
+    for (const source of ["$$E = mc^2 {#eq:energy}$$", "$$E = mc^2 {#eq:energy} $$", String.raw`\[E = mc^2{#eq:energy}\]`]) assert.deepEqual(noPos(parse(source).blocks), [labelled], source);
+    assert.deepEqual(noPos(parse("$$\nE = mc^2\n{#eq:energy}\n$$").blocks), [{ ...labelled, tex: "\nE = mc^2" }]);
+    assert.deepEqual(noPos(parse("So $$E = mc^2 {#eq:energy}$$ holds.").blocks)[1], labelled);
+    // The label after the closer is the one that counts, as before.
+    assert.equal(block(parse("$$x$$ {#eq:a}").blocks[0], "MathBlock").label, "eq:a");
+  });
+
+  it("leaves a macro's parameter, a printed brace and a comment in display math alone", () => {
+    for (const tex of [String.raw`\newcommand{\R}[1]{#1}`, String.raw`a \{#b\}`, "x % {#eq:a}", "{#eq:a}", "{#}", "a {#eq:a} b"]) {
+      const m = block(parse(`$$${tex}$$`).blocks[0], "MathBlock");
+      assert.equal(m.tex, tex);
+      assert.equal(m.label, undefined, tex);
+    }
+  });
+
   it("splits a paragraph around display math written inline", () => {
     const { blocks } = parse(String.raw`Text $$a+b$$ middle \[c\] end.`);
     assert.deepEqual(

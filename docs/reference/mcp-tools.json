@@ -1,5 +1,5 @@
 {
-  "version": "0.6.0",
+  "version": "0.6.1",
   "tools": [
     {
       "name": "render_document",
@@ -77,8 +77,7 @@
               "json",
               "md"
             ],
-            "default": "pdf",
-            "description": "docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it"
+            "description": "Output format; without it, the ending of `output_path` decides (report.docx is Word), else pdf. docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it"
           },
           "output_path": {
             "type": "string",
@@ -351,8 +350,7 @@
               "json",
               "md"
             ],
-            "default": "pdf",
-            "description": "docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it"
+            "description": "Output format; without it, the ending of `output_path` decides (report.docx is Word), else pdf. docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it"
           },
           "output_path": {
             "type": "string",

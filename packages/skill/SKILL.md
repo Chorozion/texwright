@@ -11,7 +11,7 @@ Write the document as text, let texwright check it, fix what it reports, render 
 
 If tools named `check_document`, `render_document` and `repair_document` are available, use them. Otherwise use the command `texwright`. Both do the same work.
 
-The tools take `path` for the source file, `to` for the format (`pdf`, `docx`, `pptx` or `html`), `output_path` for the finished file and `pages: [1, 2]` for previews: `repair_document {"path": "report.md", "to": "docx", "output_path": "report.docx"}`. Always give `to`: without it the tools write a PDF, whatever the file is called.
+The tools take `path` for the source file, `output_path` for the finished one and `pages: [1, 2]` for previews: `repair_document {"path": "report.md", "output_path": "report.docx"}`. The ending of `output_path` picks the format: .pdf, .docx, .pptx, .html, .md or .json.
 
 ## The loop
 
@@ -27,7 +27,7 @@ If the same diagnostic comes back twice, read its explanation (`texwright explai
 ## Writing
 
 - Settings go in front matter: `title`, `author`, `date`, `lang` (en), `theme` (article, modern, compact), `papersize`, `toc`, `brand`, `bibliography`.
-- Math: `$a^2$` in a line, `$$ ... $$ {#eq:name}` on its own. The label goes after the closing `$$`, never inside.
+- Math: `$a^2$` in a line, `$$ ... $$ {#eq:name}` on its own.
 - Labels and references: `# Results {#sec:results}`, then `@sec:results`. Figures use `#fig:`, tables `#tbl:`, equations `#eq:`.
 - Citations: `[@key]` with a `.bib` file in `bibliography`.
 - Table captions: a line `Table: Sales by region. {#tbl:sales}` under the table.
