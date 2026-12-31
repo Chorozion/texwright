@@ -34,7 +34,7 @@ export interface DocumentOptions {
   files?: Record<string, string | Uint8Array>;
   brand?: string;
   slides?: boolean;
-  theme?: "article" | "modern" | "compact";
+  theme?: "article" | "modern" | "compact" | "elegant";
   paper?: "letter" | "a4" | "a5" | "legal" | "b5";
   margin?: string;
   maxPages?: number;

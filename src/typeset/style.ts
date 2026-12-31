@@ -118,6 +118,17 @@ export interface Theme {
   background?: Color;
   /** Running heads and feet; mid grey when absent. */
   mutedColor?: Color;
+  /** Where the title block stands; by the body's face when absent (centered in serif, left in sans). */
+  titleAlign?: "left" | "center";
+  headingAlign?: "left" | "center";
+  /** A rule under top-level headings. */
+  headingRule?: boolean;
+  /** Headings in capitals with this much space between letters, as a share of the size. */
+  headingCaps?: number;
+  /** The title in its bold face; sans titles are bold when absent. */
+  titleBold?: boolean;
+  /** The subtitle in italics and the quieter ink. */
+  quietSubtitle?: boolean;
   /** Character protrusion and font expansion in justified paragraphs (layout/microtype.ts); off when absent. */
   microtype?: MicrotypeOptions | false;
 }
@@ -161,6 +172,18 @@ function systemSans(): Family {
     return { regular, bold, italic, boldItalic };
   }
   return SANS;
+}
+
+/** An installed book face by preference, else the bundled serif. */
+function systemSerif(): Family {
+  for (const name of ["Palatino Linotype", "Palatino", "Georgia", "Noto Serif", "Liberation Serif", "DejaVu Serif"]) {
+    const regular = findSystemFont(name);
+    if (!regular?.embeddingAllowed) continue;
+    const bold = findSystemFont(name, { bold: true }) ?? regular;
+    const italic = findSystemFont(name, { italic: true }) ?? regular;
+    return { regular, bold, italic, boldItalic: findSystemFont(name, { bold: true, italic: true }) ?? bold };
+  }
+  return SERIF;
 }
 
 function systemMono(): Font {
@@ -241,6 +264,48 @@ function baseTheme(name: string): Theme {
       emergencyStretch: size * 2,
     };
   }
+  if (name === "elegant") {
+    // For menus, invitations, programs and certificates: a book face, everything on the center line.
+    const size = 10.5;
+    return {
+      name,
+      serif: systemSerif(),
+      sans: systemSans(),
+      mono: systemMono(),
+      size,
+      baselineSkip: size * 1.36,
+      parIndent: 0,
+      parSkip: { width: size * 0.55, stretch: 1 },
+      headingSize: [13, 11.5, 11, 10.5, 10.5, 10.5],
+      headingAbove: [17, 13, 11, 9, 9, 9],
+      headingBelow: [6, 5, 4, 3, 3, 3],
+      headingBold: false,
+      headingColor: [0.478, 0.302, 0.122],
+      titleSize: 32,
+      titleColor: [0.176, 0.141, 0.11],
+      smallSize: size * 0.92,
+      footnoteSize: size * 0.85,
+      codeSize: size * 0.85,
+      captionSize: size * 0.92,
+      displaySkip: 8,
+      listIndent: size * 1.8,
+      itemSep: 2,
+      linkColor: [0.478, 0.302, 0.122],
+      ruleColor: [0.78, 0.73, 0.66],
+      codeBackground: [0.965, 0.957, 0.941],
+      calloutBackground: [0.965, 0.957, 0.941],
+      calloutRule: [0.698, 0.557, 0.369],
+      bodySans: false,
+      justify: false,
+      pageNumbers: "none",
+      emergencyStretch: size * 2,
+      titleAlign: "center",
+      headingAlign: "center",
+      headingCaps: 0.14,
+      quietSubtitle: true,
+      mutedColor: [0.42, 0.376, 0.325],
+    };
+  }
   // article: LaTeX article class, 11pt.
   return {
     name: "article",
@@ -310,6 +375,8 @@ export interface InlineState {
   smallCaps: boolean;
   /** Set in the theme's heading face, when it has one. */
   heading?: boolean;
+  /** Capitals, with this share of the size between letters. */
+  caps?: number;
 }
 
 const fallbackCache = new Map<string, Font | null>();

@@ -14,12 +14,13 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
+import { AGGREGATES, type Aggregate, askCsv } from "./csvfile.js";
 import { CHART_KINDS, type ChartKind, type ChartSeries, type ChartSpec } from "../chart.js";
 import { safeColor } from "../diagram/theme.js";
 import type { DiagramError } from "../diagram/types.js";
 import { closestFix } from "../fixes.js";
 import { formatCode } from "./format.js";
-import { type At, type ListNode, type MapNode, type Node, readNodes, readTable, type ScalarNode, tableStart } from "./read.js";
+import { type At, type ListNode, type MapEntry, type MapNode, type Node, readNodes, readTable, type ScalarNode, tableStart } from "./read.js";
 
 export interface ChartError extends DiagramError {
   /** Something was left out of the chart; otherwise it was read a likely way and drawn. */
@@ -163,6 +164,10 @@ interface RawSeries {
 const isMap = (n: Node | undefined): n is MapNode => n?.t === "map";
 const isList = (n: Node | undefined): n is ListNode => n?.t === "list";
 const isScalar = (n: Node | undefined): n is ScalarNode => n?.t === "scalar";
+
+/** Where a chart names its data file, and what such a file is called. */
+const FILE_KEYS = /^(data|csv|file|datafile|source|src|series|dataset)$/;
+const DATA_FILE = /^[^\n,|]+\.(csv|tsv|tab|txt|xlsx?|ods|numbers)$/i;
 
 class ChartReader {
   readonly errors: ChartError[] = [];
@@ -461,6 +466,56 @@ class ChartReader {
     this.lenient = true;
     this.setFrame(t.rows);
   }
+
+  /** Columns of a CSV file beside the document. The entries that name the file and its columns are taken out of `map`. */
+  file(map: MapNode, read: ((path: string) => string | undefined) | undefined): void {
+    const from = map.entries.find((e) => FILE_KEYS.test(squeeze(e.key)) && isScalar(e.value) && DATA_FILE.test(e.value.text));
+    if (!from || !isScalar(from.value)) return;
+    const name = from.value.text;
+    const at = from.value;
+    const taken = new Set<MapEntry>([from]);
+    const take = (keys: RegExp): MapEntry | undefined => {
+      const e = map.entries.find((x) => !taken.has(x) && keys.test(squeeze(x.key)));
+      if (e) taken.add(e);
+      return e;
+    };
+    const one = (e: MapEntry | undefined): string | undefined => (e && isScalar(e.value) && e.value.text.trim() ? e.value.text.trim() : undefined);
+    const xn = take(/^(x|category|categories|xaxis|xcolumn)$/)?.value;
+    const x = xn && isScalar(xn) && xn.text.trim() ? xn.text.trim() : undefined;
+    const yn = take(/^(y|ys|values|value|yaxis|ycolumn|ycolumns|columns)$/)?.value;
+    const y = yn && (this.list(yn) ?? [yn]).flatMap((n) => (isScalar(n) && n.text.trim() ? [n.text.trim()] : []));
+    const bn = take(/^(series|by|group|groupby|split|splitby|hue)$/)?.value;
+    const by = bn && isScalar(bn) && bn.text.trim() ? bn.text.trim() : undefined;
+    const how = take(/^(aggregate|agg|aggregation|aggfunc|combine)$/);
+    map.entries = map.entries.filter((e) => !taken.has(e));
+    this.fromFile = true;
+    const word = one(how)?.toLowerCase().replace(/^(average|avg)$/, "mean").replace(/^total$/, "sum") as Aggregate | undefined;
+    if (how && !AGGREGATES.includes(word!)) this.say(how, `"${clip(one(how) ?? "", 40)}" is not a way to put rows together; they are added up`, `One of ${AGGREGATES.join(", ")}`, false, true);
+    if (/\.(xlsx?|ods|numbers)$/i.test(name)) return this.say(at, `${clip(name, 80)} is a spreadsheet; charts read CSV files`, "Save the sheet as CSV and name that file", false, true);
+    const text = read?.(name);
+    if (text === undefined) return this.say(at, `Cannot read ${clip(name, 80)}`, read ? "Give the path from the document's folder; files outside it are not read" : "No files can be read here; put the rows in the chart block", false, true);
+    const kind = map.entries.find((e) => KEYS[squeeze(e.key)] === "kind")?.value;
+    const r = askCsv(text, name.replace(/^.*[\\/]/, ""), { ...(x ? { x } : {}), ...(y?.length ? { y } : {}), ...(by ? { by } : {}), ...(word && AGGREGATES.includes(word) ? { aggregate: word } : {}), scatter: isScalar(kind) && kindOf(kind.text).kind === "scatter" }, readNumber);
+    // A misspelt column is marked where it is written, not at the file's name.
+    const asked = [xn, bn, ...(yn ? (this.list(yn) ?? [yn]) : [])];
+    for (const p of r.problems) {
+      const n = p.column === undefined ? undefined : asked.find((v): v is ScalarNode => isScalar(v) && v.text.trim() === p.column);
+      this.say(n ?? at, p.message, p.hint, n && p.near ? { old: n.raw, new: p.near } : false, p.severe ?? false);
+    }
+    this.lenient = true;
+    const node = (s: string): ScalarNode => ({ t: "scalar", text: s, raw: s, line: at.line, col: at.col });
+    if (r.categories.length) this.categories = r.categories.map(node);
+    for (const s of r.series) this.raw.push({ name: s.name, at, values: s.values.map(node), ...(s.x ? { x: s.x.map(node) } : {}) });
+    const label = (k: "xLabel" | "yLabel", s: string | undefined) => {
+      if (s && !map.entries.some((e) => KEYS[squeeze(e.key)] === k)) this.opt.set(k, { node: node(s), at, key: "fence" });
+    };
+    if (isScalar(kind) && /pie|doughnut|donut/i.test(kind.text)) return;
+    label("yLabel", r.yName);
+    if (r.series.some((s) => s.x)) label("xLabel", r.xName);
+  }
+
+  /** The numbers came from a file, so an error in it is not at a cell of the block. */
+  fromFile = false;
 
   private setFrame(rows: ScalarNode[][], maybeHeader = true): void {
     if (!rows.length) return;
@@ -913,20 +968,25 @@ function clip(s: string, max = MAX_TEXT): string {
 /** Fence attributes that say something about the chart itself, as opposed to its figure. */
 const FIGURE_ATTRS = /^(caption|title|width|height|label|id|alt|class)$/i;
 
-export function parseChart(body: string, attrs: Record<string, string> = {}, classes: readonly string[] = []): ParsedChart {
+export function parseChart(body: string, attrs: Record<string, string> = {}, classes: readonly string[] = [], readFile?: (path: string) => string | undefined): ParsedChart {
   const lines = body.replace(/\r\n?/g, "\n").replace(/^\ufeff/, "").split("\n");
   const r = new ChartReader();
   const table = tableStart(lines);
-  const node = readNodes(table < 0 ? lines : lines.slice(0, table), r.errors as unknown as DiagramError[]);
+  let node = readNodes(table < 0 ? lines : lines.slice(0, table), r.errors as unknown as DiagramError[]);
   // What the reader could not make out was left out of the chart; what it could mend was not.
   for (const e of r.errors) e.severe = !e.fix;
+  if (!node && table < 0 && Object.entries(attrs).some(([k, v]) => FILE_KEYS.test(squeeze(k)) && DATA_FILE.test(v))) node = { t: "map", entries: [], line: 0, col: 0 };
   if (isMap(node)) {
     if (table >= 0) node.entries = node.entries.filter((e) => !(/^(data|csv|table|values|rows)$/i.test(e.key) && isScalar(e.value) && (!e.value.text.trim() || e.value.block)));
+    // The fence may name the file and its columns too: ```{.chart data=sales.csv x=month y=revenue}.
+    if (table < 0) for (const [k, v] of Object.entries(attrs)) if (/^(data|csv|file|source|x|y|series|by|group|aggregate|type|kind)$/i.test(k) && !node.entries.some((e) => squeeze(e.key) === squeeze(k))) node.entries.push({ key: k, line: 0, col: 0, value: { t: "scalar", text: v, raw: v, line: 0, col: 0 } });
+    if (table < 0) r.file(node, readFile);
     r.options(node);
   } else if (node) r.opt.set("series", { node, at: node, key: "data" });
   // The fence says what the body does not.
   for (const [k, v] of Object.entries(attrs)) {
     const key = KEYS[squeeze(k)];
+    if (r.fromFile && /^(data|csv|file|source|x|y|series|by|group|aggregate)$/i.test(k)) continue;
     if (FIGURE_ATTRS.test(k) || !key || !Object.hasOwn(KEYS, squeeze(k)) || r.opt.has(key)) continue;
     const at = { line: 0, col: 0 };
     r.option(k, /^\s*[[{]/.test(v) ? (readNodes([v], []) ?? { t: "scalar", text: v, raw: "", ...at }) : { t: "scalar", text: v, raw: "", ...at }, at);

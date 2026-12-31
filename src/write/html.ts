@@ -7,13 +7,14 @@
 
 import { highlight } from "../util/highlight.js";
 import { HtmlSanitizer } from "../util/sanitize.js";
-import { documentTitle, type Block, type Document, type Inline, type TableCell, hasQedHere, listLabel, plainText } from "../ast.js";
+import { documentTitle, type Block, type Document, type Inline, type TableCell, columnShares, columnsOf, hasQedHere, listLabel, plainText, tablePlace, tableShare, verticalSpace } from "../ast.js";
 import type { BibItem } from "../cite/index.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { mathml } from "../math/index.js";
 import { displaySource, liftMacros } from "../transform/math.js";
 import { type LabelInfo, type Numbering, refText } from "../transform/numbering.js";
 import type { Brand } from "../brand.js";
+import type { Dress } from "../layoutopts.js";
 import { documentFontCss, familyCss } from "../typeset/brandfonts.js";
 import { type ImagePolicy, bundledFontCss, resolveImage, themeCss, themeFonts } from "./assets.js";
 
@@ -23,6 +24,8 @@ export interface HtmlOptions {
   extraCss: string[];
   images: ImagePolicy;
   unsafeHtml: boolean;
+  /** Alignment, rules and frame over the theme's. */
+  dress?: Dress;
   /** Colors, faces and logo over the theme's; none when absent. */
   brand?: Brand;
   /** Text at the foot of the page, shown with a brand. */
@@ -70,6 +73,25 @@ function brandStyle(b: Brand, bodySans: boolean): string {
   if (f?.mono) rules.push(`code,kbd,pre{font-family:${familyCss("tw-brand-mono", f.mono, rules)}, monospace}`);
   if (b.logo) rules.push(`.tw-brand{text-align:right;margin:0 0 1.2em}.tw-brand-logo{width:${b.logo.width}pt;max-width:40%;height:auto}`);
   rules.push(`.tw-brand-footer{margin-top:2.5em;padding-top:.6em;border-top:.6pt solid ${c.rule};color:${c.muted};font-size:.85em}`);
+  return rules.join("\n");
+}
+
+/** The width a table asks for and the side it stands on, as a style attribute; nothing for the usual ones. */
+function tableStyle(b: Extract<Block, { t: "Table" }>, theme: string): string {
+  const share = tableShare(b);
+  const place = tablePlace(b, theme === "modern" || theme === "compact");
+  const css = [share && `width:${+(share * 100).toFixed(2)}%`, place === "left" ? "margin-left:0" : place === "right" && "margin-right:0"].filter(Boolean).join(";");
+  return css ? ` style="${css}"` : "";
+}
+
+/** The document's own alignment, rules and frame over the theme's. */
+function dressStyle(d: Dress): string {
+  const rules: string[] = [];
+  const side = (a: "left" | "center") => (a === "center" ? "center" : "flex-start");
+  if (d.titleAlign) rules.push(`.tw-titleblock,.tw-subtitle,.tw-author,p.tw-affiliation,.tw-date{text-align:${d.titleAlign}}.tw-authors{justify-content:${side(d.titleAlign)}}`);
+  if (d.headingAlign) rules.push(`.tw-heading{text-align:${d.headingAlign}}`);
+  if (d.headingRule !== undefined) rules.push(`h2.tw-heading{border-bottom:${d.headingRule ? ".6pt solid currentColor;padding-bottom:.15em" : "0"}}`);
+  if (d.frame) rules.push(`.tw-doc{border:${d.frame.double ? "4pt double" : "1.2pt solid"} ${d.frame.color ?? "var(--tw-accent, currentColor)"};padding:.6in;margin:.4in auto}`);
   return rules.join("\n");
 }
 
@@ -123,8 +145,8 @@ export class HtmlWriter {
     const diagramCss = this.diagrams ? ".tw-diagram{display:inline-block;max-width:100%}.tw-diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}" : "";
     // The document's own faces (mainfont, sansfont, monofont) over the theme's, before user CSS.
     const themeName = themeCss(this.opts.theme) ? this.opts.theme : "article";
-    const brandCss = documentFontCss(meta.extra, this.opts.images, this.ctx.diagnostics, themeName !== "article");
-    const css = [bundledFontCss([...families]), theme, diagramCss, this.opts.brand ? brandStyle(this.opts.brand, themeName !== "article") : "", brandCss, ...this.opts.extraCss].join("\n");
+    const brandCss = documentFontCss(meta.extra, this.opts.images, this.ctx.diagnostics, themeName !== "article" && themeName !== "elegant");
+    const css = [bundledFontCss([...families]), theme, diagramCss, this.opts.brand ? brandStyle(this.opts.brand, themeName !== "article" && themeName !== "elegant") : "", dressStyle(this.opts.dress ?? {}), brandCss, ...this.opts.extraCss].join("\n");
     const title = documentTitle(meta) || "Document";
     const lang = meta.lang ?? "en";
     const author = (meta.author ?? []).map((a) => plainText(a)).join(", ");
@@ -226,7 +248,7 @@ export class HtmlWriter {
         return `<h${level} id="${escAttr(b.id ?? "")}" class="${escAttr(classes)}">${num}${this.inlines(b.content)}</h${level}>`;
       }
       case "Para":
-        return `<p>${this.inlines(b.content)}</p>`;
+        return `<p>${this.lines(b.content)}</p>`;
       case "Plain":
         return this.inlines(b.content);
       case "CodeBlock":
@@ -347,7 +369,7 @@ export class HtmlWriter {
       : "";
     const head = b.head.length ? `<thead>${rows(b.head, "th")}</thead>` : "";
     const foot = b.foot?.length ? `<tfoot>${rows(b.foot, "td")}</tfoot>` : "";
-    return `<figure class="tw-table"${b.id ? ` id="${escAttr(b.id)}"` : ""}>${caption}<table${b.plainHead ? ' class="tw-plain-head"' : ""}>${colgroup}${head}<tbody>${rows(b.body, "td")}</tbody>${foot}</table></figure>`;
+    return `<figure class="tw-table"${b.id ? ` id="${escAttr(b.id)}"` : ""}>${caption}<table${b.plainHead ? ' class="tw-plain-head"' : ""}${tableStyle(b, this.opts.theme)}>${colgroup}${head}<tbody>${rows(b.body, "td")}</tbody>${foot}</table></figure>`;
   }
 
   private figure(b: Extract<Block, { t: "Figure" }>, sub: boolean): string {
@@ -373,6 +395,9 @@ export class HtmlWriter {
   }
 
   private div(b: Extract<Block, { t: "Div" }>): string {
+    const space = verticalSpace(b);
+    // A web page has no foot to push things to.
+    if (space) return `<div class="tw-space" style="height:${space === "fill" ? "2em" : `${space}pt`}"></div>`;
     const classes = b.attr.classes ?? [];
     const kind = classes.find((c) => ADMONITIONS.has(c));
     const id = b.attr.id ? ` id="${escAttr(b.attr.id)}"` : "";
@@ -399,7 +424,34 @@ export class HtmlWriter {
       return `<div class="tw-algorithmic${every ? " tw-alg-numbered" : ""}"${id}>${lines.join("")}</div>`;
     }
     const cls = classes.length ? ` class="${escAttr(classes.join(" "))}"` : "";
+    const cols = columnsOf(b);
+    if (cols) {
+      const shares = columnShares(cols);
+      return `<div${cls}${id}>${cols.map((c, k) => `<div class="${escAttr(c.attr.classes!.join(" "))}"${c.attr.id ? ` id="${escAttr(c.attr.id)}"` : ""} style="flex:${+shares[k]!.toFixed(4)} 1 0">${this.blocks(c.blocks)}</div>`).join("")}</div>`;
+    }
     return `<div${cls}${id}>${this.blocks(b.blocks)}</div>`;
+  }
+
+  /** A paragraph's content; its lines with \\hfill or \\dotfill become rows whose parts are pushed to the margins. */
+  private lines(content: Inline[]): string {
+    const fill = (i: Inline): string | undefined => (i.t === "Span" ? i.attr.classes?.find((c) => /^(hfill|hrulefill|dotfill)$/.test(c)) : undefined);
+    if (!content.some(fill)) return this.inlines(content);
+    const rows: Inline[][] = [[]];
+    for (const i of content) i.t === "LineBreak" ? rows.push([]) : rows[rows.length - 1]!.push(i);
+    return rows
+      .map((row) => {
+        const parts: string[] = [];
+        let part: Inline[] = [];
+        const close = (): void => void (part.length && parts.push(`<span>${this.inlines(part)}</span>`), (part = []));
+        for (const i of row) {
+          const f = fill(i);
+          if (!f) part.push(i);
+          else close(), parts.push(`<span class="tw-${f}"></span>`);
+        }
+        close();
+        return `<span class="tw-row">${parts.join("")}</span>`;
+      })
+      .join("");
   }
 
   private theorem(b: Extract<Block, { t: "Theorem" }>): string {
@@ -569,10 +621,12 @@ export class HtmlWriter {
           const h = css(a.height) ?? "0.4pt";
           return `<span class="tw-rule" style="display:inline-block;width:${w};height:${h};background:currentColor;vertical-align:${css(a.raise) ?? "0"}"></span>`;
         }
-        if (i.attr.classes?.includes("color") && /^#[0-9a-f]{6}$/i.test(i.attr.attrs?.color ?? "")) {
-          return `<span style="color:${i.attr.attrs!.color}">${this.inlines(i.content, noLinks)}</span>`;
-        }
-        const cls = i.attr.classes?.length ? ` class="${escAttr(i.attr.classes.join(" "))}"` : "";
+        const size = i.attr.classes?.map((c) => /^size-([\d.]+(?:pt|em))$/.exec(c)?.[1]).find(Boolean);
+        const color = i.attr.classes?.includes("color") && /^#[0-9a-f]{6}$/i.test(i.attr.attrs?.color ?? "") ? i.attr.attrs!.color : undefined;
+        const css = [color ? `color:${color}` : "", size ? `font-size:${size};line-height:1.25` : ""].filter(Boolean).join(";");
+        const names = i.attr.classes?.filter((c) => !(color && c === "color") && !(size && c === `size-${size}`)) ?? [];
+        if (css && !names.length && !i.attr.id) return `<span style="${css}">${this.inlines(i.content, noLinks)}</span>`;
+        const cls = `${names.length ? ` class="${escAttr(names.join(" "))}"` : ""}${css ? ` style="${css}"` : ""}`;
         const id = i.attr.id ? ` id="${escAttr(i.attr.id)}"` : "";
         return `<span${cls}${id}>${this.inlines(i.content, noLinks)}</span>`;
       }

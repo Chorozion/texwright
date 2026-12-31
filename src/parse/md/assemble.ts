@@ -8,6 +8,7 @@
  * references receive their notes.
  */
 import { plainText, slugify, type Attr, type Block, type Inline, type Meta, type Pos, type TableCell } from "../../ast.js";
+import { cssColor } from "../../util/color.js";
 import type { FixSpec } from "../../diagnostics.js";
 import { shiftPos, type ParseContext } from "../context.js";
 import { BlockParser, rowCells } from "./blocks.js";
@@ -137,6 +138,8 @@ export class Assembler implements InlineHost {
     private readonly lineBase: number,
     /** Inline Markdown read as a text of its own, whose first line is document line `line + 1` (as front matter values are). */
     private readonly detached: (text: string, line: number) => Inline[],
+    /** Markdown blocks inside something else, read as a text of their own. */
+    private readonly nested: (text: string, line: number) => Block[],
   ) {
     this.refs = parser.refs;
     this.labelSpans = doc.labelSpans;
@@ -159,6 +162,12 @@ export class Assembler implements InlineHost {
 
   hasNote(label: string): boolean {
     return this.parser.notes.has(label);
+  }
+
+  paletteColor(name: string): string | undefined {
+    const colors = this.doc.meta.extra?.colors;
+    const own = colors && typeof colors === "object" && Object.hasOwn(colors, name) ? (colors as Record<string, unknown>)[name] : undefined;
+    return typeof own === "string" ? cssColor(own) : undefined;
   }
 
   noteBlocks(label: string, pos: Pos): Block[] {
@@ -393,11 +402,11 @@ export class Assembler implements InlineHost {
       case "math":
         return [this.displayMathBlock(b, pos)];
       case "rawtex":
-        return [{ t: "RawBlock", format: "latex", text: b.segs.map((s) => s.text).join("\n"), pos }];
+        return this.placed(b) ?? [{ t: "RawBlock", format: "latex", text: b.segs.map((s) => s.text).join("\n"), pos }];
       case "table":
         return [this.table(b)];
       case "quote":
-        return [{ t: "BlockQuote", blocks: this.children(b, false), pos }];
+        return [alert(this.children(b, false), pos)];
       case "list":
         return [this.list(b, pos)];
       case "deflist":
@@ -603,6 +612,8 @@ export class Assembler implements InlineHost {
       return out;
     };
     const t: Extract<Block, { t: "Table" }> = { t: "Table", align: b.aligns, head: [cells(b.segs[0])], body: b.rows.map(cells) };
+    // An empty header row (| | |) is how Markdown writes a table without one.
+    if (t.body.length && t.head[0]!.every((c) => !c.content.length)) t.head = [];
     t.pos = this.blockPos(b.line);
     return t;
   }
@@ -657,6 +668,18 @@ export class Assembler implements InlineHost {
     return { t: "DefList", items, pos };
   }
 
+  /**
+   * `\begin{center}` around Markdown: the div it means. LaTeX prints `**Name**` with its stars, and
+   * nobody who writes that in a Markdown file wants them. Anything only LaTeX can read goes to LaTeX.
+   */
+  private placed(b: BNode): Block[] | undefined {
+    if (this.scanOnly) return undefined;
+    const m = PLACED.exec(b.segs.map((s) => s.text).join("\n"));
+    if (!m || !MARKED.test(m[3]!) || LATEX_ONLY.test(m[3]!)) return undefined;
+    const blocks = this.nested(m[3]!.replace(/\\\\[ \t]*(?=\n)/g, "\\"), this.lineBase + b.line + (m[2]!.includes("\n") ? 1 : 0));
+    return [{ t: "Div", attr: { classes: [m[1]!] }, blocks, pos: this.blockPos(b.line) }];
+  }
+
   private div(b: BNode, pos: Pos): Block[] {
     const attr = b.attr ?? { classes: [], attrs: {} };
     const blocks = this.children(b, false);
@@ -678,10 +701,47 @@ export class Assembler implements InlineHost {
     }
     const a: Attr = {};
     if (attr.id) a.id = attr.id;
-    if (attr.classes.length) a.classes = attr.classes;
-    if (Object.keys(attr.attrs).length) a.attrs = attr.attrs;
+    // {align=center}, {style="text-align:center"} and {.text-center} mean {.center}.
+    const { align, ...attrs } = attr.attrs;
+    const side = SIDES[(align ?? /(?:^|;)\s*text-align\s*:\s*(\w+)/i.exec(attrs.style ?? "")?.[1] ?? attr.classes.map((c) => /^(?:text|align)-(left|center|right)$/.exec(c)?.[1]).find(Boolean) ?? "").toLowerCase()];
+    const classes = side && !attr.classes.includes(side) ? [...attr.classes, side] : attr.classes;
+    const kept = side ? attrs : attr.attrs;
+    if (classes.length) a.classes = classes;
+    if (Object.keys(kept).length) a.attrs = kept;
     return [{ t: "Div", attr: a, blocks, pos }];
   }
+}
+
+const SIDES: Readonly<Record<string, string>> = { center: "center", centre: "center", left: "flushleft", right: "flushright", __proto__: null as never };
+
+/** A whole center, flushleft or flushright environment. */
+const PLACED = /^\s*\\begin\{(center|flushleft|flushright)\}([ \t]*\n?)([\s\S]*?)\n?[ \t]*\\end\{\1\}\s*$/;
+/** Markdown's marks: emphasis, a link, attributes, a heading, a list item. */
+const MARKED = /\*\*\S|(?:^|\s)\*[^\s*][^*\n]*\*(?!\*)|\]\(|\]\{|^#{1,6} |^[-+] |^\d{1,3}\. /m;
+/** What only the LaTeX reader understands: environments, a break inside a line, a comment. */
+const LATEX_ONLY = /\\begin\{|\\\\(?![ \t]*(?:\n|$))|(?:^|[^\\])%/;
+
+/** The kinds of a `> [!note]` block, as GitHub and Obsidian write them. */
+const ALERT = /^\[!(note|tip|hint|important|warning|caution|danger|info)\][ \t]*/i;
+
+/** A quotation, or the callout it is when its first line starts with [!note] or its kin; words after that are the title. */
+function alert(blocks: Block[], pos: Pos): Block {
+  const first = blocks[0];
+  const head = first?.t === "Para" ? first.content[0] : undefined;
+  const m = head?.t === "Text" ? ALERT.exec(head.text) : null;
+  if (!m || first?.t !== "Para" || head?.t !== "Text") return { t: "BlockQuote", blocks, pos };
+  const rest: Inline[] = [{ ...head, text: head.text.slice(m[0].length) }, ...first.content.slice(1)];
+  const end = rest.findIndex((i) => i.t === "SoftBreak" || i.t === "LineBreak");
+  // On one line with nothing under it, the words are what the callout says.
+  const titled = end >= 0 || blocks.length > 1;
+  const title = titled ? plainText(end < 0 ? rest : rest.slice(0, end)).trim() : "";
+  const body = titled ? (end < 0 ? [] : rest.slice(end + 1)) : rest;
+  return {
+    t: "Div",
+    attr: { classes: [m[1]!.toLowerCase()], ...(title ? { attrs: { title } } : {}) },
+    blocks: [...(body.some((i) => i.t !== "Text" || i.text) ? [{ ...first, content: body }] : []), ...blocks.slice(1)],
+    pos,
+  };
 }
 
 /** Trim spaces, tabs and line endings (not other blank space) from both ends. */

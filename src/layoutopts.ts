@@ -7,6 +7,8 @@
  *   theme: modern            papersize: a4        fontsize: 12pt
  *   geometry: margin=2cm     margin: 1in          landscape: true
  *   page-numbers: right      header: Draft        footer: Internal
+ *   title-align: center      heading-align: center      heading-rule: true
+ *   frame: double            (a border around every page: single, double, or a color)
  *   max-pages: 1             (the layout is tightened to fit; see src/fit.ts)
  *   layout-repair: false     (tables, long tokens and page breaks are left as they come)
  */
@@ -14,6 +16,7 @@
 import type { Meta, Pos } from "./ast.js";
 import type { Diagnostics } from "./diagnostics.js";
 import { closestFix } from "./fixes.js";
+import { cssColor } from "./util/color.js";
 import { listThemes } from "./write/assets.js";
 import { PAPER, lengthPt } from "./typeset/style.js";
 import { parseMicrotype } from "./layout/microtype.js";
@@ -21,7 +24,23 @@ import { parseMicrotype } from "./layout/microtype.js";
 export type PaperName = "letter" | "a4" | "a5" | "legal" | "b5";
 export type PageNumbers = "center" | "right" | "none";
 
-export interface LayoutOptions {
+/** How a page is dressed, over its theme. */
+export interface Dress {
+  titleAlign?: "left" | "center";
+  headingAlign?: "left" | "center";
+  /** A rule under top-level headings. */
+  headingRule?: boolean;
+  /** A border around every page; in the headings' color unless it names its own ("#rrggbb"). */
+  frame?: { double: boolean; color?: string } | false;
+}
+
+/** Only what was set, so a theme's own look stays where nothing was asked for. */
+export function dressOf(l: LayoutOptions): Dress {
+  const { titleAlign, headingAlign, headingRule, frame } = l;
+  return Object.fromEntries(Object.entries({ titleAlign, headingAlign, headingRule, frame }).filter(([, v]) => v !== undefined));
+}
+
+export interface LayoutOptions extends Dress {
   theme?: string;
   paper?: PaperName;
   landscape?: boolean;
@@ -180,6 +199,22 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
       else bad("page-numbers", raw, 'Use "center", "right" or "none"', ["center", "right", "none"]);
     }
   }
+  for (const [key, to] of [["title-align", "titleAlign"], ["heading-align", "headingAlign"]] as const) {
+    const v = text(x[key])?.toLowerCase();
+    if (v === undefined || out[to] !== undefined) continue;
+    if (v === "left" || v === "center") out[to] = v;
+    else bad(key, x[key], 'Use "left" or "center"', ["left", "center"]);
+  }
+  if (out.headingRule === undefined && x["heading-rule"] !== undefined) {
+    const v = flag(x["heading-rule"]);
+    if (v === undefined) bad("heading-rule", x["heading-rule"], "Use true or false", ["true", "false"]);
+    else out.headingRule = v;
+  }
+  if (out.frame === undefined && x.frame !== undefined && x.frame !== null) {
+    const v = pageFrame(x.frame);
+    if (v === undefined) bad("frame", x.frame, 'Use "single", "double", "none" or a color in quotes, e.g. "double #8b1e1e"', ["single", "double", "none"]);
+    else out.frame = v;
+  }
   for (const key of ["header", "footer"] as const) {
     const v = text(x[key]);
     if (out[key] === undefined && v) out[key] = v;
@@ -226,6 +261,22 @@ export function documentLayout(opts: LayoutOptions, meta: Meta, diagnostics: Dia
   return out;
 }
 
+
+/** `frame: double`, `frame: "#8b1e1e"`, `frame: "double darkred"`; undefined when it is none of these. */
+function pageFrame(value: unknown): LayoutOptions["frame"] {
+  const on = flag(value);
+  if (on !== undefined) return on && { double: false };
+  const words = text(value)?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  if (words.length === 1 && words[0] === "none") return false;
+  let color: string | undefined;
+  let double: boolean | undefined;
+  for (const w of words) {
+    if (double === undefined && (w === "single" || w === "double")) double = w === "double";
+    else if (color === undefined && (color = cssColor(w))) continue;
+    else return undefined;
+  }
+  return words.length ? { double: !!double, ...(color ? { color } : {}) } : undefined;
+}
 
 /** The position of a top-level front-matter key in a Markdown file's source, for fixes to its value. */
 export function frontMatterLocator(diagnostics: Diagnostics, file: string | undefined): (key: string) => Pos | undefined {

@@ -47,7 +47,7 @@ export function titleBlock(items: Item[], b: BlockBuilder, meta: Meta, creators:
       break;
     }
     if (x.t === "para" && !words(x) && !x.pieces.some((p) => p.k !== "bookmark" && p.k !== "break")) {
-      if (x.p.pageBreak || x.section !== undefined) break;
+      if (x.p.pageBreak || x.section !== undefined || b.space(x)) break;
       continue;
     }
     if (x.t !== "para" || !FRONT.test(x.style.role) || (x !== items[from] && x.p.pageBreak) || (role === "title" && taken.some((t) => t.style.role !== "title"))) break;

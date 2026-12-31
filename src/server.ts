@@ -100,7 +100,7 @@ const INPUT: Record<string, JsonSchema> = {
   files: FILES,
   brand: { type: "string", description: "A brand file among `files` (acme for acme.yaml), or a bundled brand" },
   slides: { type: "boolean", description: "Lay the document out as slides (pptx always does)" },
-  theme: { type: "string", enum: ["article", "modern", "compact"] },
+  theme: { type: "string", enum: ["article", "modern", "compact", "elegant"] },
   paper: { type: "string", enum: ["letter", "a4", "a5", "legal", "b5"] },
   margin: { type: "string" },
   max_pages: { type: "integer", minimum: 1 },

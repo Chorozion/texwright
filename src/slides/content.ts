@@ -8,7 +8,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type CiteNode, type Inline, type Pos, type TableCell, hasQedHere, plainText, walkInlines } from "../ast.js";
+import { type Block, type CiteNode, type Inline, type Pos, type TableCell, hasQedHere, plainText, sizeOf, walkInlines } from "../ast.js";
 import type { BrandColors } from "../brand.js";
 import { MATH_SYMBOLS } from "../math/symbols.js";
 import { typesetMath } from "../math/index.js";
@@ -119,6 +119,8 @@ export function paletteOf(c: BrandColors): Palette {
 
 const ADMONITIONS = new Set(["note", "tip", "hint", "important", "warning", "caution", "danger", "info", "box"]);
 const ITALIC_THEOREMS = new Set(["theorem", "lemma", "corollary", "proposition", "conjecture", "claim", "thm", "lem", "cor", "prop"]);
+/** The size slide text usually has, in points: what a size in points is measured against. */
+const USUAL_BODY = 20;
 const SIZES: Record<string, number> = { tiny: 0.6, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, large: 1.15, Large: 1.3, LARGE: 1.5, huge: 1.75, Huge: 2 };
 /** Panels around panels, lists in lists: past this depth content is set flat. */
 const MAX_DEPTH = 12;
@@ -331,8 +333,8 @@ export class Converter {
     const color = i.attr.attrs?.color;
     const extra: Look = {};
     if (classes.includes("color") && /^#[0-9a-f]{6}$/i.test(color ?? "")) extra.color = color!.toLowerCase();
-    const size = classes.find((c) => c.startsWith("size-"));
-    if (size && Object.hasOwn(SIZES, size.slice(5))) extra.rel = SIZES[size.slice(5)]!;
+    const size = sizeOf(classes, USUAL_BODY, SIZES);
+    if (size) extra.rel = Math.min(5, size);
     if (classes.includes("smallcaps")) extra.smallCaps = true;
     if (classes.includes("underline")) extra.underline = true;
     if (classes.includes("mark")) extra.highlight = mix(this.colors.accent, this.colors.background, 0.18);

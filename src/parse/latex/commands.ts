@@ -3,7 +3,7 @@
 import type { Block, CiteItem, Inline, TableCell } from "../../ast.js";
 import { crefGroup, plainText, slugify } from "../../ast.js";
 import { closestFix } from "../../fixes.js";
-import { CONDITIONALS, LETTER, LEVEL, SIZES, docInfo, drawingError, isChar, keyVals, type Decl, type Heading, type Note, type Sink, type Target, type TheoremDef } from "./base.js";
+import { CONDITIONALS, LETTER, LEVEL, SIZES, isSize, docInfo, drawingError, isChar, keyVals, type Decl, type Heading, type Note, type Sink, type Target, type TheoremDef } from "./base.js";
 import { beginEnv, codeBlock, makeFigure } from "./envs.js";
 import { tikzFromLatex } from "../../tikz/latex.js";
 import { pstricksFromLatex } from "../../pstricks/latex.js";
@@ -77,10 +77,6 @@ const IGNORE: Record<string, string> = {
   raggedright: "",
   raggedleft: "",
   indent: "",
-  vfill: "",
-  smallskip: "",
-  medskip: "",
-  bigskip: "",
   linebreak: "o",
   nolinebreak: "o",
   nopagebreak: "o",
@@ -91,7 +87,6 @@ const IGNORE: Record<string, string> = {
   pagenumbering: "m",
   includeonly: "m",
   theoremstyle: "m",
-  vspace: "sm",
   hyphenation: "m",
   graphicspath: "m",
   hypersetup: "m",
@@ -504,11 +499,11 @@ for (const [name, d] of Object.entries(DECLS)) {
 // Size switches replace one another; \normalsize ends them.
 for (const size of SIZES) {
   on(size, (p) => {
-    p.decls = [...p.decls.filter((d) => !(SIZES as readonly string[]).includes(d)), size];
+    p.decls = [...p.decls.filter((d) => !isSize(d)), size];
   });
 }
 on("normalsize", (p) => {
-  p.decls = p.decls.filter((d) => !(SIZES as readonly string[]).includes(d));
+  p.decls = p.decls.filter((d) => !isSize(d));
 });
 
 const UNDECLS: Record<string, Decl[]> = {
@@ -568,6 +563,37 @@ on("hspace", (p, sink, tok) => {
   p.readArgRaw(tok);
   p.space(sink);
 });
+/**
+ * \vspace{2cm}, \vfill and the skips: space between paragraphs, kept as an empty div the writers give its height.
+ * Space that is negative (a layout nudged to fit another engine's page) or asked for inside a line is left out.
+ */
+on("vspace vfill smallskip medskip bigskip", (p, sink, tok) => {
+  const name = tok.value;
+  const star = name === "vspace" && p.consumeStar();
+  const asked = name === "vspace" ? (p.readArgRaw(tok)?.text ?? "") : "";
+  if (sink.inline) return;
+  const last = sink.para[sink.para.length - 1];
+  if (last?.t === "LineBreak") sink.para.pop();
+  else if (sink.para.some((i) => i.t !== "SoftBreak" && !(i.t === "Text" && !i.text.trim()))) return;
+  const fill = name === "vfill" || /^\s*\\(?:fill|stretch\s*\{[^}]*\})\s*$/.test(asked);
+  const height = fill ? 0 : (SKIPS[name] ?? verticalPt(asked));
+  if (!fill && !(height > 0)) return;
+  p.block(sink, { t: "Div", attr: { classes: [fill ? "vfill" : "vspace"], ...(fill ? {} : { attrs: { height: `${height}pt`, ...(star ? { keep: "true" } : {}) } }) }, blocks: [], pos: p.pos(tok) });
+});
+
+const SKIPS: Readonly<Record<string, number>> = { smallskip: 3, medskip: 6, bigskip: 12 };
+
+/** A LaTeX length down the page in points, no more than a page of it: "2cm", "1.5em", "2\baselineskip", "0.1\textheight plus 1fil". */
+function verticalPt(s: string): number {
+  const m = /^\s*(\d{0,5}(?:\.\d{1,4})?)\s*(pt|bp|mm|cm|in|em|ex|pc|\\baselineskip|\\parskip|\\(?:text|paper)height|\\(?:line|text|column)width)/.exec(s);
+  if (!m) return 0;
+  const unit = m[2]!;
+  const pt = POINTS[unit] ?? (/height$/.test(unit) ? 600 : /width$/.test(unit) ? 400 : 0);
+  return Math.min(700, Math.round((m[1] === "" ? 1 : Number(m[1])) * pt * 100) / 100);
+}
+
+const POINTS: Readonly<Record<string, number>> = { pt: 1, bp: 1, mm: 2.8346, cm: 28.346, in: 72, em: 10, ex: 4.3, pc: 12, "\\baselineskip": 12, "\\parskip": 6 };
+
 /** \hfill: space that stretches to push what follows to the right margin ("Title \hfill 2021--2024"). */
 on("hfill hfil hss", (p, sink) => {
   p.space(sink);
@@ -1215,11 +1241,15 @@ function argCount(p: Parser, tok: Token, o: { text: string } | undefined): numbe
   return 0;
 }
 
-// \fontsize{12}{14}\selectfont: sizes come from the theme and the size commands (\large).
+// \fontsize{28}{34}\selectfont, as a share of the class's size, the way \large is one. The line spacing is the engine's.
 on("fontsize", (p, _sink, tok) => {
+  const asked = p.readArgRaw(tok)?.text.trim() ?? "";
   p.readArgRaw(tok);
-  p.readArgRaw(tok);
-  p.warnOnce("LTX007", tok, "\\fontsize is not applied; the text keeps its size", "Use \\small, \\large or \\Large, or set fontsize for the whole document");
+  const m = /^(\d{1,3}(?:\.\d{1,4})?)\s*(?:pt)?$/.exec(asked);
+  const own = Number(/^\d+(?:\.\d+)?/.exec(String((p.meta.extra as Record<string, unknown> | undefined)?.fontsize ?? ""))?.[0] ?? 10);
+  const share = m ? Math.round((Number(m[1]) / own) * 100) / 100 : 0;
+  if (share >= 0.3 && share <= 12) p.decls = [...p.decls.filter((d) => !isSize(d)), `${share}em`];
+  else p.warnOnce("LTX007", tok, "\\fontsize is not applied; the text keeps its size", "Give the size as a number of points, or use \\small, \\large or \\Large");
 });
 on("selectfont", () => {});
 

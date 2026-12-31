@@ -3,7 +3,7 @@
  *
  * Document lint runs on the tree and so in every output:
  *   A11Y001  an image with no alt text that is not the picture of a captioned figure
- *   A11Y002  coloured text whose contrast with its background is below 4.5:1 (WCAG AA)
+ *   A11Y002  coloured text whose contrast with its background is below 4.5:1, or 3:1 from 18 points up (WCAG AA)
  *
  * Layout lint runs on the pages the PDF engine built:
  *   LAY004   a numbered figure or table more than two pages after the page of its first reference
@@ -16,7 +16,7 @@
  * Every check is one pass over what is already there: no extra layout.
  */
 
-import { type Block, type Document, type Inline, type Pos, blockInlines, childBlocks, plainText } from "./ast.js";
+import { type Block, type Document, type Inline, type Pos, blockInlines, childBlocks, plainText, sizeOf } from "./ast.js";
 import type { Diagnostics } from "./diagnostics.js";
 import type { AnchorInfo, Page } from "./layout/pagebuilder.js";
 import { floatSourcePage, paragraphLine } from "./layout/pagebuilder.js";
@@ -56,14 +56,19 @@ function divBackground(b: Extract<Block, { t: "Div" }>): Color | undefined {
 
 /** WCAG AA's minimum contrast for body-size text. */
 export const MIN_CONTRAST = 4.5;
+/** And for text of 18 points or more. */
+const MIN_CONTRAST_LARGE = 3;
+const LARGE = 18;
 
 // ------------------------------------------------------------------ document lint
 
 /** A11Y001 and A11Y002 over the document tree. */
 export function lintDocument(doc: Document, diagnostics: Diagnostics): void {
   const reported = new Set<string>();
-  const inlines = (run: Inline[], bg: Color, captioned: boolean, pos: Pos | undefined): void => {
+  const inlines = (run: Inline[], bg: Color, captioned: boolean, pos: Pos | undefined, large = false): void => {
     for (const i of run) {
+      const own = i.t === "Span" ? sizeOf(i.attr.classes, 10) : undefined;
+      const big = own === undefined ? large : own * 10 >= LARGE;
       if (i.t === "Image") {
         if (!captioned && !plainText(i.alt).trim() && !i.attr?.attrs?.alt && !i.title) {
           diagnostics.add("A11Y001", `Image ${i.src.startsWith("data:") ? "" : `${i.src} `}has no alt text and no caption`, i.pos ?? pos, {
@@ -73,17 +78,18 @@ export function lintDocument(doc: Document, diagnostics: Diagnostics): void {
       } else if (i.t === "Span" && i.attr.classes?.includes("color")) {
         const fg = hexColor(i.attr.attrs?.color);
         const ratio = fg ? contrast(fg, bg) : 21;
-        const key = `${i.attr.attrs?.color}/${bg.join(",")}`;
-        if (ratio < MIN_CONTRAST && !reported.has(key)) {
+        const least = big ? MIN_CONTRAST_LARGE : MIN_CONTRAST;
+        const key = `${i.attr.attrs?.color}/${bg.join(",")}/${least}`;
+        if (ratio < least && !reported.has(key)) {
           reported.add(key);
           const text = plainText(i.content).trim();
-          diagnostics.add("A11Y002", `Text colour ${i.attr.attrs!.color} has contrast ${ratio.toFixed(1)}:1 with its background${text ? ` ("${text.length > 30 ? `${text.slice(0, 29)}…` : text}")` : ""}, below ${MIN_CONTRAST}:1`, pos, {
+          diagnostics.add("A11Y002", `Text colour ${i.attr.attrs!.color} has contrast ${ratio.toFixed(1)}:1 with its background${text ? ` ("${text.length > 30 ? `${text.slice(0, 29)}…` : text}")` : ""}, below ${least}:1`, pos, {
             hint: "Use a darker colour (blue!60!black, red!70!black) so the text stays readable in print and on screen",
           });
         }
       }
       if (i.t === "Note") blocks(i.blocks, bg, captioned);
-      if ("content" in i && Array.isArray(i.content)) inlines(i.content as Inline[], bg, captioned, pos);
+      if ("content" in i && Array.isArray(i.content)) inlines(i.content as Inline[], bg, captioned, pos, big);
     }
   };
   const blocks = (list: Block[], bg: Color, captioned: boolean): void => {

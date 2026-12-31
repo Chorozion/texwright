@@ -29,6 +29,8 @@ export interface PageGeometry {
   head?: number;
   /** The page before ran on into this one; no page break stands between them. */
   leftover?: boolean;
+  /** Where a border around the page runs: how far in from the paper's edge it starts and ends. */
+  border?: [number, number];
 }
 
 export interface PlacedElement {

@@ -37,6 +37,8 @@ export interface RunProps {
   strike?: boolean;
   noProof?: boolean;
   color?: Ink;
+  /** Space between letters, in twentieths of a point. */
+  spacing?: number;
   /** Points. */
   size?: number;
   underline?: boolean;
@@ -69,6 +71,7 @@ export function runProps(p: RunProps): string {
     toggle("strike", p.strike),
     toggle("noProof", p.noProof),
     p.color && colorEl(p.color),
+    p.spacing && el("w:spacing", { "w:val": Math.round(p.spacing) }),
     p.size && el("w:sz", { "w:val": Math.max(2, Math.round(p.size * 2)) }),
     p.size && el("w:szCs", { "w:val": Math.max(2, Math.round(p.size * 2)) }),
     p.underline !== undefined && el("w:u", { "w:val": p.underline ? "single" : "none" }),

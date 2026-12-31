@@ -111,6 +111,20 @@ series:
 ```
 ````
 
+A chart can read a CSV file in the document's folder: `data` names it, `x` and `y` name columns, and `series` names the column whose values become the lines or bars. There is no need to add the rows up first.
+
+````markdown
+```chart
+type: line
+data: sales.csv
+x: month
+y: revenue
+series: region
+```
+````
+
+`y` may be a list of columns. Without `y`, every column of numbers is drawn. Rows that share a place are put together by `aggregate`: sum, mean, median, min, max or count (which counts rows and needs no `y`). When none is given they are added up and CHART002 says so.
+
 The body can also be CSV or a Markdown table under a few settings such as `type`, `title`, `yLabel` and `format: "$#,##0"`. Use `null` for a gap. Colors come from the brand. A value that can't be read is CHART001 at its line.
 
 A ```` ```mermaid ```` block is drawn by texwright itself, in milliseconds, with no browser: flowchart (and graph), sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie, xychart-beta, quadrantChart, timeline, mindmap and journey, in Mermaid's own syntax.
@@ -136,14 +150,29 @@ author:
 papersize: a4                   # letter (default), a4, a5, legal, b5
 geometry: margin=2cm            # or top=..., bottom=..., left=..., right=...; also `margin: 1in`
 fontsize: 12pt                  # every size and skip of the theme scales with it
-theme: modern                   # article (default, LaTeX look), modern, compact
+theme: modern                   # article (default, LaTeX look), modern, compact, elegant (menus, invitations, certificates)
 landscape: false
 page-numbers: right             # center, right, none
 header: Draft                   # running head, top right
 footer: Internal                # bottom left
 mainfont: Inter                 # body face; sansfont and monofont likewise
+colors: {primary: "#7a2318", background: "#fbf7ec"}   # also text, accent, muted, link: a brand's keys
+title-align: center             # left or center
+heading-align: center           # left or center
+heading-rule: true              # a rule under top headings, as on a résumé
+frame: double                   # a border around every page: single, double, none, or a color
 ---
 ```
+
+Placing things on the page, in any theme:
+
+- Side by side: `::: columns` around `::: {.column width=60%}` blocks. Text, tables and pictures all go in them, and long columns continue on the next page. `.flushright` on a column sets it to the right.
+- `**Role**, Company \hfill 2021 to 2024` puts the dates at the right margin. `**Soup** \dotfill 9` fills the line with dots up to the price; `\hrulefill` draws a line, for signatures and forms.
+- `Table: Caption {width=100%}` under a table makes it as wide as the text, and `{.right width=45%}` stands it at the right. A table whose header cells are all empty is set without a header.
+- `[text]{size=28pt color="#1f3a5f"}` sets words larger, smaller or in color. A size is in points, `px`, `em` or percent. A color can be a name such as `darkred`, or a name from `colors:` in the front matter (`color=accent`). In LaTeX, `\large` and its kin and `\fontsize{28}{34}\selectfont`.
+- `::: center` centers what is in it; `{align=center}`, `\begin{center}` and `<div align="center">` do the same.
+- `\vspace{1.5cm}` or `\bigskip` between paragraphs leaves that much room, and `\vfill` pushes what follows to the foot of the page. Negative space is left out.
+- `max-pages: 1` tightens the page until it fits. `texwright new invoice`, `menu`, `certificate` and `cv` start from finished pages of these kinds.
 
 In LaTeX, `\documentclass[12pt,a4paper]{article}` and `\usepackage[margin=2cm]{geometry}` do the same. Command-line flags and MCP arguments win over the document. Bad values are OPT001 with a hint.
 
@@ -265,4 +294,4 @@ Emit the document tree directly when that is easier than text: `texwright schema
 
 ## Options that matter
 
-`--to pdf|html|docx|pptx|json|md`, `--slides`, `--brand acme`, `--theme article|modern|compact`, `--toc`, `-N`, `--paper a4`, `--bibliography refs.bib`, `--citation-style author-year`, `--diagnostics json`, `--strict`. Images load only from the document's folder. Nothing is fetched from the network: remote images are left out of PDF output, and kept as links in HTML only with `--allow-net`.
+`--to pdf|html|docx|pptx|json|md`, `--slides`, `--brand acme`, `--theme article|modern|compact|elegant`, `--toc`, `-N`, `--paper a4`, `--bibliography refs.bib`, `--citation-style author-year`, `--diagnostics json`, `--strict`. Images load only from the document's folder. Nothing is fetched from the network: remote images are left out of PDF output, and kept as links in HTML only with `--allow-net`.

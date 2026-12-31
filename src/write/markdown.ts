@@ -15,7 +15,7 @@
  *
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
-import { type Align, type Attr, type Block, type Document, type Inline, type Meta, type TableCell, plainText, slugify, walkBlocks, walkInlines } from "../ast.js";
+import { type Align, type Attr, type Block, type Document, type Inline, type Meta, type TableCell, plainText, slugify, verticalSpace, walkBlocks, walkInlines } from "../ast.js";
 import { findLinks, hasLink } from "../parse/md/linkify.js";
 import { entityAt } from "../parse/md/linkparts.js";
 import { crossRefLabel, findBackslashClose, findInlineDollarClose, isMathEnv, isWordChar, readCiteKey, splitLocator } from "../parse/md/scan.js";
@@ -205,7 +205,7 @@ class MarkdownWriter {
       case "Figure":
         return this.figure(b);
       case "Div":
-        return this.div(b.attr, b.blocks);
+        return verticalSpace(b) ? spaceCommand(b) : this.div(b.attr, b.blocks);
       case "Theorem":
         return this.theorem(b);
       case "RawBlock":
@@ -347,7 +347,8 @@ class MarkdownWriter {
     const cols = b.align.length;
     const simple =
       cols > 0 &&
-      b.head.length === 1 &&
+      b.head.length <= 1 &&
+      b.body.length > 0 &&
       !b.foot?.length &&
       !b.widths?.some((w) => w) &&
       !b.rules?.length &&
@@ -358,7 +359,7 @@ class MarkdownWriter {
       return texTable(b, this.o);
     }
     const cell = (c: TableCell | undefined): string => this.run(c?.content ?? [], { line: true }).trim().replace(/\|/g, "\\|");
-    const rows = [...b.head, ...b.body].map((row) => Array.from({ length: cols }, (_, k) => cell(row[k])));
+    const rows = [...(b.head.length ? b.head : [[]]), ...b.body].map((row) => Array.from({ length: cols }, (_, k) => cell(row[k])));
     // Columns line up while the table still fits a screen; a wide one is easier to read ragged.
     const widths = Array.from({ length: cols }, (_, k) => Math.max(3, ...rows.map((r) => r[k]!.length)));
     const pad = widths.reduce((s, w) => s + w + 3, 1) <= 110;
@@ -498,9 +499,20 @@ class MarkdownWriter {
     return `[^${n}]`;
   }
 
-  private span(i: InlineOf<"Span">, w: Where): string {
+  private span(given: InlineOf<"Span">, w: Where): string {
+    const i = oneStyle(given);
+    // Colored text as the reader takes it, [text]{color="#1f3a5f"}, where nothing in it could end the bracket early.
+    const look = isStyled(i) ? [...i.attr.classes!.filter((c) => c !== "color").map((c) => `size=${c.slice(5)}`), ...(i.attr.attrs?.color ? [`color="${i.attr.attrs.color}"`] : [])].join(" ") : "";
+    if (look && !w.label && !w.link && !hasBrackets(i.content)) {
+      const inside = this.run(i.content, w);
+      // Styled words within are brackets that close; any other could end this one early.
+      let rest = inside;
+      for (let was = ""; was !== rest; ) [was, rest] = [rest, rest.replace(/\[[^[\]]*\]\{[^{}[\]]*\}/g, "")];
+      if (inside && !/[[\]]/.test(rest)) return `[${inside}]{${look}}`;
+    }
     const tex = texSpan(i, { ...this.o, flat: true });
-    if (/^\\(?:textcolor|mbox|rule|hfill|numpages|noindent|dotfill|hrulefill|label|[cC]ref)\b/.test(tex)) return tex;
+    // The commands know LaTeX's named sizes only, so a span with one in points stays a span.
+    if (!i.attr.classes?.some((c) => /^size-[\d.]/.test(c)) && /^\\(?:textcolor|mbox|rule|hfill|numpages|noindent|dotfill|hrulefill|label|[cC]ref)\b/.test(tex)) return tex;
     const { id, classes, attrs } = i.attr;
     const inner = this.run(i.content, w);
     const list = [id ? `id=${quotedAttr(id)}` : "", classes?.length ? `class=${quotedAttr(classes.join(" "))}` : "", ...Object.entries(attrs ?? {}).filter(([k]) => /^[A-Za-z_][\w:.-]*$/.test(k)).map(([k, v]) => `${k}=${quotedAttr(v)}`)].filter(Boolean);
@@ -695,8 +707,33 @@ function startOf(i: Inline): string {
   }
 }
 
+/** \vspace or \vfill, as the LaTeX they were. */
+function spaceCommand(b: Of<"Div">): string {
+  const h = verticalSpace(b);
+  return h === "fill" ? "\\vfill" : `\\vspace${b.attr.attrs?.keep ? "*" : ""}{${h}pt}`;
+}
+
+/** Text in a color or a size of its own (points or ems), and nothing else asked of it. */
+function isStyled(i: Inline): boolean {
+  if (i.t !== "Span" || i.attr.id || !i.attr.classes?.length || !i.content.length) return false;
+  const colored = i.attr.classes.includes("color");
+  if (!i.attr.classes.every((c) => c === "color" || /^size-[\d.]+(pt|em)$/.test(c))) return false;
+  const keys = Object.keys(i.attr.attrs ?? {});
+  return colored ? keys.length === 1 && /^#[0-9a-f]{6}$/i.test(i.attr.attrs!.color ?? "") : !keys.length;
+}
+
+/** A color around a size, or the other way about, as one span with both. */
+function oneStyle(i: InlineOf<"Span">): InlineOf<"Span"> {
+  const only = i.content[0];
+  if (i.content.length !== 1 || only?.t !== "Span" || !isStyled(i) || !isStyled(only)) return i;
+  const sets = (s: InlineOf<"Span">) => s.attr.classes!.map((c) => c.slice(0, 5));
+  if (sets(i).some((c) => sets(only).includes(c))) return i;
+  return { ...i, attr: { classes: [...i.attr.classes!, ...only.attr.classes!], attrs: { ...i.attr.attrs, ...only.attr.attrs } }, content: only.content };
+}
+
 /** Nodes that are written as a LaTeX command. */
 function isTexOnly(i: Inline): boolean {
+  if (isStyled(i) && i.t === "Span" && !hasBrackets(i.content)) return false;
   return i.t === "Underline" || i.t === "SmallCaps" || (i.t === "RawInline" && i.format === "latex") || (i.t === "Span" && (!!i.attr.classes?.some((c) => /^(color|size-.+|rule|hfill|numpages|noindent|dotfill|hrulefill)$/.test(c)) || (!i.content.length && !!i.attr.id)));
 }
 

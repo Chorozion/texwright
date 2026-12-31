@@ -1,6 +1,6 @@
 ---
 name: texwright
-description: Make finished documents from Markdown, LaTeX or JSON with texwright. PDF reports and papers, Word files (.docx), PowerPoint decks (.pptx), web pages, with equations, citations, charts, diagrams and a company's branding, and repair the problems it reports. Use when someone wants a document, report, paper, letter, memo, CV or slide deck as a file, or wants a Markdown or LaTeX file converted or fixed. Not for editing an existing spreadsheet or image.
+description: Make finished PDF, Word (.docx), PowerPoint (.pptx) and web page files from text with texwright. Use when someone wants a report, paper, letter, memo, proposal, résumé or CV, invoice, menu, certificate, flyer, newsletter, event program, handout or slide deck as a file, wants a chart or PDF made from a CSV file, or wants a Markdown, LaTeX or Word file converted, restyled or fixed. Handles equations, citations, charts, diagrams, columns, colors and a company's branding, and checks and repairs its own layout. Not for editing spreadsheets, photos or existing PDFs.
 license: MIT
 compatibility: Needs Node.js 20 or newer, and either the texwright MCP tools or the texwright command.
 ---
@@ -15,7 +15,7 @@ The tools take `path` for the source file, `output_path` for the finished one an
 
 ## The loop
 
-1. Start from a template when one fits: `new_document` or `texwright new report -o report.md`.
+1. Start from a template when one fits: `new_document` or `texwright new report -o report.md`. Kinds: paper, report, homework, notes, cv, invoice, menu, certificate, letter, memo, proposal, slides, brand.
 2. Write the content. The syntax you need most is below; `get_guide` or `texwright guide --short` has the rest.
 3. Repair and render in one call: `repair_document` or `texwright repair report.md -o report.docx`. Safe fixes are applied to the file. What is left comes with a line number and a hint.
 4. Fix what is left in the source. Never hide a problem by deleting the content it points at.
@@ -26,12 +26,15 @@ If the same diagnostic comes back twice, read its explanation (`texwright explai
 
 ## Writing
 
-- Settings go in front matter: `title`, `author`, `date`, `lang` (en), `theme` (article, modern, compact), `papersize`, `toc`, `brand`, `bibliography`.
+- Settings go in front matter: `title`, `author`, `date`, `lang` (en), `theme` (article, modern, compact, elegant), `papersize`, `toc`, `brand`, `bibliography`, `max-pages`.
+- The look is front matter too: `colors: {primary: "#7a2318", background: "#fbf7ec"}`, `title-align`, `heading-align: center`, `heading-rule: true`, `frame: double`, `geometry: margin=0.9in`, `mainfont`.
+- Side by side: `::: columns` around `::: {.column width=60%}` blocks. `Role \hfill 2021 to 2024` pushes to the right margin; `Soup \dotfill 9` fills the line with dots; `\hrulefill` draws a line to sign on.
+- Size, color and room: `[Priya Raman]{size=40pt color=primary}` (a color from `colors:`, a name or a hex value), `::: center`, `\vspace{1cm}`, and `\vfill` to push what follows to the foot of the page.
 - Math: `$a^2$` in a line, `$$ ... $$ {#eq:name}` on its own.
 - Labels and references: `# Results {#sec:results}`, then `@sec:results`. Figures use `#fig:`, tables `#tbl:`, equations `#eq:`.
 - Citations: `[@key]` with a `.bib` file in `bibliography`.
-- Table captions: a line `Table: Sales by region. {#tbl:sales}` under the table.
-- Charts: a ```` ```chart ```` block with `type: column`, `x: [Q1, Q2]` and `series: {North: [120, 132]}`. Word and PowerPoint get a chart that can be edited.
+- Table captions: a line `Table: Sales by region. {#tbl:sales}` under the table. `{width=100%}` there makes it as wide as the text, `{.right width=45%}` stands it at the right, and empty header cells leave the header out.
+- Charts: a ```` ```chart ```` block with `type: column`, `x: [Q1, Q2]` and `series: {North: [120, 132]}`. Word and PowerPoint get a chart that can be edited. From a file: `data: sales.csv`, `x: month`, `y: revenue`, `series: region`, and `aggregate: mean` where rows should not be added up.
 - Pictures: `![What it shows](file.png)`. The words are read aloud to people who cannot see it.
 - Callouts: `> [!note]`, `> [!tip]`, `> [!warning]`.
 - Use only facts, numbers and sources you have. A made-up citation passes every check here.

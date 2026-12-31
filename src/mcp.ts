@@ -140,6 +140,16 @@ function serverVersion(): string {
 
 // ------------------------------------------------------------------ tool arguments
 
+/** What a host tells its model about this server before any tool is looked at. */
+const INSTRUCTIONS = [
+  "texwright turns text you write into finished files: PDF, Word (.docx), PowerPoint (.pptx) and web pages.",
+  "Use it when someone wants a report, paper, letter, memo, proposal, résumé or CV, invoice, price list, menu, certificate, flyer, newsletter, event program, handout or slide deck as a file; charts drawn from numbers or from a CSV file; or a Markdown, LaTeX or Word file converted, restyled or fixed.",
+  "It needs no browser, LaTeX, Office or Python library.",
+  "How: new_document gives a starting text for the closest kind. Write the Markdown to a file, then call repair_document with `path` and `output_path`: it fixes what is safe, renders, and says what is left. preview_page shows the pages.",
+  "The look is set in front matter, not in code: theme (article, modern, compact, elegant), colors, title-align, heading-align, heading-rule, frame, margins, fonts. `::: columns` sets blocks side by side, `\\hfill` and `\\dotfill` push text to the right margin, `[words]{size=40pt color=accent}` sets words large or in color, `\\vfill` moves what follows to the foot of the page, and a ```chart block with `data: sales.csv` draws a file. get_guide with short: true has the syntax on one page.",
+  "It does not edit spreadsheets, photos or existing PDFs.",
+].join("\n");
+
 const TO: JsonSchema = { type: "string", enum: ["pdf", "html", "docx", "pptx", "json", "md"], description: "Output format; without it, the ending of `output_path` decides (report.docx is Word), else pdf. docx is Word, pptx is PowerPoint; both with native, editable content. md is Markdown: how to edit a Word file (path report.docx, to md, edit, then to docx); its pictures go in a folder beside it" };
 
 const INPUT_PROPERTIES: Record<string, JsonSchema> = {
@@ -160,7 +170,7 @@ const RENDER_PROPERTIES: Record<string, JsonSchema> = {
   ...INPUT_PROPERTIES,
   to: TO,
   output_path: { type: "string", description: "Where to write the result, inside the workspace; default next to `path`, or a fresh temporary folder for `source`" },
-  theme: { type: "string", enum: ["article", "modern", "compact"] },
+  theme: { type: "string", enum: ["article", "modern", "compact", "elegant"] },
   template: { type: "string", description: "For Word output: a .docx or .dotx in the workspace whose styles, page setup, headers and footers the result keeps. Give the original when writing an edited document back" },
   toc: { type: "boolean" },
   number_sections: { type: "boolean" },
@@ -186,7 +196,7 @@ interface InputArgs {
 interface RenderArgs extends InputArgs {
   to?: OutputFormat;
   output_path?: string;
-  theme?: "article" | "modern" | "compact";
+  theme?: "article" | "modern" | "compact" | "elegant";
   template?: string;
   toc?: boolean;
   number_sections?: boolean;
@@ -295,7 +305,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       name: "render_document",
       title: "Render a document",
       description:
-        "Convert Markdown, LaTeX, a Word file (.docx) or a texwright JSON document to PDF, HTML, Word (docx), PowerPoint (pptx), Markdown (md) or JSON and write it to a file in the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
+        "Make a finished PDF, Word file (docx), PowerPoint deck (pptx) or web page from text: reports, papers, letters, memos, résumés, invoices, menus, certificates, flyers, newsletters, handouts, slides, charts (also straight from a CSV file). Takes Markdown, LaTeX, a Word file (.docx) or a texwright JSON document, and can also write Markdown (md) or JSON; the file goes into the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       inputSchema: { type: "object", properties: RENDER_PROPERTIES },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(raw, signal) {
@@ -604,7 +614,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
         const requested = params.protocolVersion;
         if (typeof requested !== "string") throw new RpcError(RPC_ERRORS.INVALID_PARAMS, 'initialize needs "protocolVersion" (a string)');
         protocolVersion = PROTOCOL_VERSIONS.includes(requested) ? requested : LATEST_PROTOCOL_VERSION;
-        return { protocolVersion, capabilities: { tools: {} }, serverInfo };
+        return { protocolVersion, capabilities: { tools: {} }, serverInfo, instructions: INSTRUCTIONS };
       }
       case "ping":
         return {};

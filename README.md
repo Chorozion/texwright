@@ -164,7 +164,7 @@ LaTeX works too: `\documentclass{article}` documents with sections, figures, tab
 - **PowerPoint**: `texwright talk.md -o talk.pptx`. Text, tables and charts can be edited, each layout has its slide master and placeholders, and speaker notes go with their slides.
 - **JSON**: the document tree after numbering, for tooling.
 
-Three themes: `article` (the default, a LaTeX article look in Latin Modern), `modern` and `compact` (an installed sans-serif face). Layout lives in the document, in pandoc's front matter keys or LaTeX's class options, so an agent changes it by editing the file:
+Four themes: `article` (the default, a LaTeX article look in Latin Modern), `modern` and `compact` (an installed sans-serif face), and `elegant` (a book face with centered headings, for menus, invitations and certificates). `texwright new` lists the starting points, among them a report, letter, résumé, invoice, menu and slide deck. `::: columns` sets blocks side by side, and `colors`, `heading-align`, `heading-rule` and `frame` change the look without a stylesheet. Layout lives in the document, in pandoc's front matter keys or LaTeX's class options, so an agent changes it by editing the file:
 
 ```yaml
 ---
@@ -219,6 +219,18 @@ x: [Q1, Q2, Q3]
 series:
   North: [120, 132, 148]
   South: [80, 84, 90]
+```
+````
+
+Or from a CSV file beside the document. texwright groups the rows, and reports a misspelled column with its fix:
+
+````markdown
+```chart
+type: line
+data: sales.csv
+x: month
+y: revenue
+series: region
 ```
 ````
 

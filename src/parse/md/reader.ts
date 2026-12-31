@@ -54,7 +54,7 @@ export class MarkdownReader {
   blocks(text: string, lineBase: number): Block[] {
     const parser = new BlockParser(text);
     const root = parser.parse();
-    const asm = new Assembler(this.doc, parser, lineBase, (t, line) => this.reread(t, line));
+    const asm = new Assembler(this.doc, parser, lineBase, (t, line) => this.reread(t, line), (t, line) => this.blocks(t, line));
     asm.reportIssues();
     const blocks = asm.children(root, false);
     asm.reportUnusedNotes();
@@ -74,7 +74,7 @@ export class MarkdownReader {
   /** Parse `text` as one run of inline Markdown (front matter values). */
   inline(text: string, lineBase: number): Inline[] {
     const parser = new BlockParser(text);
-    const asm = new Assembler(this.doc, parser, lineBase, (t, line) => this.reread(t, line));
+    const asm = new Assembler(this.doc, parser, lineBase, (t, line) => this.reread(t, line), (t, line) => this.blocks(t, line));
     const segs = parser.text.split("\n").map((t, line) => ({ text: t, line, col: 0 }));
     const { run } = asm.inline(segs);
     return trimInlines(run.map((p) => (p.t === "$display" ? ({ t: "Math", tex: p.tex, pos: p.pos } as Inline) : p)));

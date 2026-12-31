@@ -61,6 +61,8 @@ export interface ParaProps {
   numId?: string;
   level?: number;
   contextual?: boolean;
+  /** A line of exactly this height in points, or "fill": how texwright writes \vspace and \vfill (ooxml/docx/writer.ts). */
+  space?: number | "fill";
   tabs?: TabStop[];
   /** A line above, below, or a full frame. */
   border?: "bottom" | "top" | "box";
@@ -149,6 +151,10 @@ export function readParaProps(e: XmlElement | undefined): ParaProps {
         break;
       case "outlineLvl":
         p.outline = Number(attr(k, "val"));
+        break;
+      case "spacing":
+        // Written with nothing after it; the thin lines between the cells of columns have no such setting.
+        if (attr(k, "lineRule") === "exact" && attr(k, "after") === "0") p.space = attr(k, "before") === "1" ? "fill" : (Number(attr(k, "line")) || 0) / 20;
         break;
       case "contextualSpacing":
         p.contextual = onOff(k);

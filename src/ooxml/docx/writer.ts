@@ -6,7 +6,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type Inline, type TableCell, hasQedHere, plainText, walkBlocks } from "../../ast.js";
+import { type Block, type Inline, type TableCell, columnShares, columnsOf, hasQedHere, plainText, tablePlace, tableShare, verticalSpace, walkBlocks } from "../../ast.js";
 import { ommlDisplay } from "../../math/omml.js";
 import { allInlines, numbersWithin } from "../../transform/numbering.js";
 import { displaySource, liftMacros } from "../../transform/math.js";
@@ -633,6 +633,17 @@ export class DocxWriter extends InlineWriter {
       widths = s.widths;
       full = !s.fits;
     }
+    const share = tableShare(b);
+    if (share) {
+      // As in the PDF: room to spare goes to the columns of words.
+      const spare = available * share - widths.reduce((a, x) => a + x, 0);
+      const words = widths.map((x, k) => (b.align[k] === "right" || b.align[k] === "center" ? 0 : x));
+      const by = words.some((x) => x) ? words : widths;
+      const sum = by.reduce((a, x) => a + x, 0);
+      if (spare > 0) widths = widths.map((x, k) => x + (spare * by[k]!) / sum);
+      full = true;
+      fixed = true;
+    }
     const w = widths.map((x) => Math.max(40, tw(x)));
     const total = w.reduce((a, c) => a + c, 0);
 
@@ -679,8 +690,8 @@ export class DocxWriter extends InlineWriter {
     const look = (b.head.length ? 0x20 : 0) | (last ? 0x40 : 0) | 0x400;
     const caption = plainText(b.caption).trim().slice(0, 250);
     out +=
-      `<w:tbl><w:tblPr>${el("w:tblStyle", { "w:val": b.plainHead ? "DocumentTablePlain" : "DocumentTable" })}<w:tblW ${full ? `w:w="${total}" w:type="dxa"` : 'w:w="0" w:type="auto"'}/>` +
-      (env.left ? `<w:tblInd w:w="${env.left}" w:type="dxa"/>` : '<w:jc w:val="center"/>') +
+      `<w:tbl><w:tblPr>${el("w:tblStyle", { "w:val": b.plainHead ? "DocumentTablePlain" : "DocumentTable" })}<w:tblW ${share && !env.left ? `w:w="${Math.round(share * 5000)}" w:type="pct"` : full ? `w:w="${total}" w:type="dxa"` : 'w:w="0" w:type="auto"'}/>` +
+      (env.left ? `<w:tblInd w:w="${env.left}" w:type="dxa"/>` : `<w:jc w:val="${tablePlace(b, /^(modern|compact)$/.test(this.styles.look.theme))}"/>`) +
       (fixed ? '<w:tblLayout w:type="fixed"/>' : "") +
       `<w:tblLook w:val="${look.toString(16).toUpperCase().padStart(4, "0")}" w:firstRow="${b.head.length ? 1 : 0}" w:lastRow="${last ? 1 : 0}" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>` +
       (caption ? el("w:tblCaption", { "w:val": caption }) : "") +
@@ -768,6 +779,10 @@ export class DocxWriter extends InlineWriter {
   // ------------------------------------------------------------ divs and theorems
 
   private div(b: Of<"Div">, env: Env): string {
+    const space = verticalSpace(b);
+    // Word has no space that fills the page; the text after \vfill follows with a line between, and the
+    // twentieth of a point before it is how the reader knows it for what it was.
+    if (space) return `<w:p><w:pPr><w:spacing w:before="${space === "fill" ? 1 : 0}" w:after="0" w:line="${Math.round((space === "fill" ? 24 : space) * 20)}" w:lineRule="exact"/>${env.left ? `<w:ind w:left="${env.left}"/>` : ""}</w:pPr></w:p>`;
     const classes = b.attr.classes ?? [];
     if (b.attr.id) this.waiting += this.place(b.attr.id, undefined);
     const kind = classes.find((c) => KINDS.has(c));
@@ -782,8 +797,28 @@ export class DocxWriter extends InlineWriter {
       inner.width = Math.round(env.width / 2);
     }
     if (classes.includes("hrule") && !b.blocks.length) return this.block({ t: "HorizontalRule" }, env);
+    const cols = columnsOf(b);
+    if (cols && env.width / cols.length > 700) return this.columns(b, cols, env);
     const out = this.blocks(b.blocks, inner);
     return classes.length ? this.control(`div:${classes.join(" ")}`, out) : out;
+  }
+
+  /** Columns side by side: a table without lines, whose cells may go on over a page. */
+  private columns(b: Of<"Div">, cols: Of<"Div">[], env: Env): string {
+    const before = this.beforeTable();
+    const w = columnShares(cols).map((s) => Math.round(s * env.width));
+    const cells = cols.map((c, k) => {
+      this.afterHeading = false;
+      const inner: Env = { left: 0, right: 0, width: Math.max(300, w[k]! - (k < cols.length - 1 ? 360 : 80)), list: 0, note: env.note, inner: true };
+      let xml = this.div(c, inner);
+      if (!xml.endsWith("</w:p>")) xml += this.spacer();
+      return xml;
+    });
+    const row = cells.map((xml, k) => `<w:tc><w:tcPr><w:tcW w:w="${w[k]}" w:type="dxa"/>${k < cols.length - 1 ? '<w:tcMar><w:right w:w="320" w:type="dxa"/></w:tcMar>' : ""}</w:tcPr>${xml}</w:tc>`).join("");
+    const table =
+      `<w:tbl><w:tblPr><w:tblStyle w:val="LayoutGrid"/><w:tblW w:w="${w.reduce((a, x) => a + x, 0)}" w:type="dxa"/>${env.left ? `<w:tblInd w:w="${env.left}" w:type="dxa"/>` : ""}<w:tblLayout w:type="fixed"/><w:tblLook w:val="0600" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>${this.grid(w)}<w:tr>${row}</w:tr></w:tbl>`;
+    this.afterHeading = false;
+    return this.control(`div:${b.attr.classes!.join(" ")}`, before + table + this.spacer());
   }
 
   private callout(b: Of<"Div">, kind: string, env: Env): string {

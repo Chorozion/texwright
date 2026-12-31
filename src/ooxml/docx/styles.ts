@@ -68,6 +68,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
+import type { Dress } from "../../layoutopts.js";
 import type { Brand } from "../../brand.js";
 import type { TokenKind } from "../../util/highlight.js";
 import type { ChartStyle } from "../chart.js";
@@ -142,12 +143,29 @@ export interface Look {
   headings: number[];
   above: number[];
   title: number;
+  /** The title block on the center line. */
   centered: boolean;
+  headingCentered?: boolean;
+  /** A rule under top-level headings. */
+  headingRule?: boolean;
+  /** Top-level headings in capitals, with this share of the size between letters. */
+  headingCaps?: number;
+  /** Title and headings in the regular weight, the subtitle in italics. */
+  light?: boolean;
 }
 
-export function look(theme: string, fontSize: number | undefined): Look {
-  const base = theme === "compact" ? 9.5 : theme === "modern" ? 10.5 : 11;
+export function look(theme: string, fontSize: number | undefined, dress: Dress = {}): Look {
+  const k = themeLook(theme, fontSize);
+  if (dress.titleAlign) k.centered = dress.titleAlign === "center";
+  if (dress.headingAlign) k.headingCentered = dress.headingAlign === "center";
+  if (dress.headingRule !== undefined) k.headingRule = dress.headingRule;
+  return k;
+}
+
+function themeLook(theme: string, fontSize: number | undefined): Look {
+  const base = theme === "compact" ? 9.5 : theme === "modern" || theme === "elegant" ? 10.5 : 11;
   const size = fontSize ?? base;
+  if (theme === "elegant") return { theme, size, line: 1.05, after: size * 0.55, headings: [1.24, 1.1, 1.05, 1, 1, 1], above: [1.6, 1.2, 1, 0.9, 0.9, 0.9], title: 3.05, centered: true, headingCentered: true, headingCaps: 0.14, light: true };
   if (theme === "compact") return { theme, size, line: 1.05, after: size * 0.5, headings: [1.37, 1.16, 1.05, 1, 1, 1], above: [1.3, 1.1, 1, 0.9, 0.8, 0.8], title: 1.9, centered: false };
   if (theme === "modern") return { theme, size, line: 1.12, after: size * 0.7, headings: [1.52, 1.2, 1.08, 1, 1, 1], above: [1.7, 1.35, 1.15, 1, 1, 1], title: 2.3, centered: false };
   return { theme, size, line: 1.1, after: size * 0.6, headings: [1.4, 1.17, 1.05, 1, 1, 1], above: [1.6, 1.3, 1.15, 1, 1, 1], title: 1.8, centered: true };
@@ -301,8 +319,8 @@ export class Styles {
     this.add({ id: "Normal", name: "Normal", quick: true, builtin: true });
     this.add({ id: "FirstParagraph", name: "First Paragraph", based: "Normal", next: "Normal", quick: true, priority: 1 });
     const front = { before: 0, align: center ?? left } as const;
-    this.add({ id: "Title", name: "Title", based: "Normal", next: "Normal", builtin: true, quick: true, priority: 10, p: { ...front, keepNext: true, after: tw(s * 0.6), line: 1 }, r: { font: "major", bold: true, color: ink.primary, size: s * k.title } });
-    this.add({ id: "Subtitle", name: "Subtitle", based: "Normal", next: "Normal", builtin: true, quick: true, priority: 11, p: { ...front, keepNext: true, after: tw(s * 0.7) }, r: { font: "major", color: ink.muted, size: s * 1.25 } });
+    this.add({ id: "Title", name: "Title", based: "Normal", next: "Normal", builtin: true, quick: true, priority: 10, p: { ...front, keepNext: true, after: tw(s * 0.6), line: 1 }, r: { font: "major", bold: !k.light, color: ink.primary, size: s * k.title } });
+    this.add({ id: "Subtitle", name: "Subtitle", based: "Normal", next: "Normal", builtin: true, quick: true, priority: 11, p: { ...front, keepNext: true, after: tw(s * 0.7) }, r: { font: "major", ...(k.light ? { italic: true } : {}), color: ink.muted, size: s * 1.25 } });
     this.add({ id: "Author", name: "Author", based: "Normal", next: "Normal", priority: 12, p: { ...front, after: tw(s * 0.2) }, r: { size: s * 1.05 } });
     this.add({ id: "Affiliation", name: "Affiliation", based: "Normal", next: "Normal", priority: 12, p: { ...front, after: tw(s * 0.3) }, r: { color: ink.muted, size: small } });
     this.add({ id: "Date", name: "Date", based: "Normal", next: "Normal", builtin: true, priority: 12, p: { ...front, after: tw(s * 1.4) }, r: { color: ink.muted } });
@@ -313,8 +331,9 @@ export class Styles {
 
     for (let n = 1; n <= 6; n++) {
       const at = n - 1;
-      const p: ParaProps = { keepNext: true, keepLines: true, before: tw(s * k.above[at]!), after: tw(s * 0.4), line: 1, outline: at, align: "left" };
-      const r: RunProps = { font: "major", bold: true, italic: n === 6 ? true : undefined, color: n < 5 ? ink.primary : ink.text, size: s * k.headings[at]! };
+      const p: ParaProps = { keepNext: true, keepLines: true, before: tw(s * k.above[at]!), after: tw(s * 0.4), line: 1, outline: at, align: k.headingCentered ? "center" : "left", ...(k.headingRule && n === 1 ? { border: side("bottom", ink.primary, 0.75, 1) } : {}) };
+      const caps = n === 1 && k.headingCaps ? { caps: true, spacing: 20 * k.headingCaps * s * k.headings[0]! } : {};
+      const r: RunProps = { font: "major", bold: !k.light, italic: n === 6 ? true : undefined, ...caps, color: n < 5 ? ink.primary : ink.text, size: s * k.headings[at]! };
       const indent = o.headingIndent[at]!;
       this.add({ id: `Heading${n}`, name: `heading ${n}`, based: "Normal", next: "FirstParagraph", builtin: true, quick: true, priority: 9, p: { ...p, ...(o.headingNum && indent ? { num: [o.headingNum, at] as [number, number] } : {}) }, r });
       this.add({ id: `Heading${n}Unlisted`, name: `Heading ${n} Unlisted`, based: `Heading${n}`, next: "FirstParagraph", priority: 9 });

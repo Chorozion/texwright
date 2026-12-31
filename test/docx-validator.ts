@@ -139,6 +139,8 @@ const SEQUENCES: Record<string, string> = {
   "w:tblCellMar": "w:top w:left w:bottom w:right",
   "w:tblPr": "w:tblStyle w:tblpPr w:tblOverlap w:bidiVisual w:tblStyleRowBandSize w:tblStyleColBandSize w:tblW w:jc w:tblCellSpacing w:tblInd w:tblBorders w:shd w:tblLayout w:tblCellMar w:tblLook w:tblCaption w:tblDescription",
   "w:trPr": "w:cantSplit w:tblHeader",
+  "w:tcMar": "w:top w:left w:bottom w:right",
+  "w:pgBorders": "w:top w:left w:bottom w:right",
   "w:tcPr": "w:cnfStyle w:tcW w:gridSpan w:hMerge w:vMerge w:tcBorders w:shd w:noWrap w:tcMar w:textDirection w:tcFitText w:vAlign w:hideMark",
   "w:tbl": "w:tblPr! w:tblGrid! w:tr+",
   "w:tblGrid": "w:gridCol+",
@@ -268,7 +270,8 @@ const ATTRS: Record<string, Record<string, RegExp>> = {
   "w:jc": { "w:val!": oneOf("left", "center", "right", "both") },
   "w:outlineLvl": { "w:val!": /^[0-9]$/ },
   "w:tab": { "w:val": oneOf("left", "center", "right"), "w:leader": oneOf("dot", "underscore"), "w:pos": INT },
-  "w:spacing": { "w:before": UINT, "w:after": UINT, "w:line": UINT, "w:lineRule": oneOf("auto", "exact", "atLeast") },
+  "w:pgBorders": { "w:offsetFrom": oneOf("page", "text") },
+  "w:spacing": { "w:val": /^-?\d{1,4}$/, "w:before": UINT, "w:after": UINT, "w:line": UINT, "w:lineRule": oneOf("auto", "exact", "atLeast") },
   "w:ind": { "w:left": INT, "w:right": INT, "w:hanging": UINT, "w:firstLine": UINT },
   "w:shd": { "w:val!": oneOf("clear"), "w:color": /^auto$/, "w:fill!": HEX, "w:themeFill": THEME },
   "w:color": { "w:val!": HEX, "w:themeColor": THEME },
@@ -350,7 +353,7 @@ const ATTRS: Record<string, Record<string, RegExp>> = {
 };
 for (const n of ["b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "noProof", "rtl", "keepNext", "keepLines", "pageBreakBefore", "contextualSpacing", "bidi", "cantSplit", "tblHeader"]) ATTRS[`w:${n}`] = { "w:val": FLAG };
 for (const n of ["top", "left", "bottom", "right", "insideH", "insideV"])
-  ATTRS[`w:${n}`] = { "w:val": oneOf("single", "nil"), "w:sz": /^([2-9]|[1-9]\d)$/, "w:space": /^([12]?\d|3[01])$/, "w:color": HEX, "w:themeColor": THEME, "w:w": UINT, "w:type": oneOf("dxa") };
+  ATTRS[`w:${n}`] = { "w:val": oneOf("single", "double", "nil"), "w:sz": /^([2-9]|[1-9]\d)$/, "w:space": /^([12]?\d|3[01])$/, "w:color": HEX, "w:themeColor": THEME, "w:w": UINT, "w:type": oneOf("dxa") };
 for (const n of ["nor", "opEmu", "degHide", "subHide", "supHide", "show", "zeroWid", "zeroAsc", "zeroDesc", "plcHide", "hideTop", "hideBot", "hideLeft", "hideRight", "strikeBLTR", "strikeTLBR"]) ATTRS[`m:${n}`] = { "m:val": FLAG };
 
 /** Parts whose attributes are not checked one by one. */

@@ -10,7 +10,7 @@
  */
 
 import { documentTitle, plainText } from "../../ast.js";
-import { type Brand, brandRgb } from "../../brand.js";
+import { type Brand, DEFAULT_BRAND, brandRgb } from "../../brand.js";
 import type { LayoutOptions } from "../../layoutopts.js";
 import type { DocxShell } from "../../parse/docx/shell.js";
 import { contrast } from "../../lint.js";
@@ -37,7 +37,7 @@ export interface DocxOptions {
 }
 
 /** The families to name: the brand's, unless the document asks for others by name. */
-function families(ctx: WriteContext, brand: Brand): Fonts {
+function families(ctx: WriteContext, brand: Brand, theme: string): Fonts {
   const x = ctx.doc.meta.extra ?? {};
   const name = (key: string): string | undefined => {
     const v = x[key];
@@ -46,9 +46,19 @@ function families(ctx: WriteContext, brand: Brand): Fonts {
     ctx.diagnostics.add("OFF002", `Word files name typefaces by family; "${key}" as a font file is not used`, undefined, { hint: `Give the family name, e.g. ${key}: Georgia` });
     return undefined;
   };
-  const own = brand.fonts.names;
+  const chosen = brand.fonts.names;
+  const plain = DEFAULT_BRAND.fonts.names;
+  // The elegant theme is a book face where the brand names none.
+  const own = theme === "elegant" && chosen.body === plain.body && chosen.heading === plain.heading ? { ...chosen, body: "Palatino Linotype", heading: "Palatino Linotype" } : chosen;
   const main = name("mainfont");
   return { body: main ?? own.body, heading: name("sansfont") ?? (main && own.heading === own.body ? main : own.heading), mono: name("monofont") ?? own.mono };
+}
+
+/** A border around every page, as far from its edge as the PDF's (Word allows 31pt at most). */
+function pageBorders(frame: LayoutOptions["frame"], margin: number, color: string): string {
+  if (!frame) return "";
+  const attrs = { "w:val": frame.double ? "double" : "single", "w:sz": frame.double ? 6 : 10, "w:space": Math.round(Math.max(9, Math.min(31, margin * 0.5))), "w:color": frame.color ? hex6(frame.color) : color };
+  return `<w:pgBorders w:offsetFrom="page">${["top", "left", "bottom", "right"].map((s) => el(`w:${s}`, attrs)).join("")}</w:pgBorders>`;
 }
 
 /** The document's date for its properties: SOURCE_DATE_EPOCH, or a date written year first. */
@@ -63,7 +73,7 @@ function date(ctx: WriteContext): string | undefined {
 export function writeDocx(ctx: WriteContext, o: DocxOptions): Uint8Array {
   const { meta } = ctx.doc;
   const { brand, layout, template: shell } = o;
-  const k = look(layout.theme ?? brand.document.theme ?? "article", shell?.fontSize ?? layout.fontSize ?? brand.document.fontSize);
+  const k = look(layout.theme ?? brand.document.theme ?? "article", shell?.fontSize ?? layout.fontSize ?? brand.document.fontSize, layout);
   const g = geometry(layout.paper ?? brand.document.paper ?? "letter", layout.landscape ?? false, layout.margin ?? brand.document.margin ?? "1in");
   // Margins that leave no room for text would make every width negative.
   const textWidth = shell?.textWidth ?? Math.max(72, g.textWidth);
@@ -74,7 +84,7 @@ export function writeDocx(ctx: WriteContext, o: DocxOptions): Uint8Array {
   const fitting: Fitting | undefined = shell && { numbered: (n) => shell.numbered(n), boldHead: shell.table?.boldHead ?? true };
   const { plan, appendix } = planHeadings(ctx, k.headings.map((h) => h * k.size), fitting);
   if (plan) lists.headings(plan, appendix);
-  const styles = new Styles(brand, k, families(ctx, brand), {
+  const styles = new Styles(brand, k, families(ctx, brand, k.theme), {
     lang,
     rtl: /^(ar|he|fa|ur)\b/.test(lang),
     textWidth: tw(textWidth),
@@ -96,7 +106,7 @@ export function writeDocx(ctx: WriteContext, o: DocxOptions): Uint8Array {
     logo,
     header: shell ? undefined : layout.header ?? brand.document.header,
     footer: shell ? undefined : layout.footer ?? brand.document.footer,
-    pageNumbers: shell ? "none" : layout.pageNumbers ?? brand.document.pageNumbers ?? (k.theme === "article" ? "center" : "right"),
+    pageNumbers: shell ? "none" : layout.pageNumbers ?? brand.document.pageNumbers ?? (k.theme === "article" ? "center" : k.theme === "elegant" ? "none" : "right"),
   });
 
   const rels = writer.documentRels;
@@ -125,6 +135,7 @@ export function writeDocx(ctx: WriteContext, o: DocxOptions): Uint8Array {
     `<w:sectPr>${refs.join("")}` +
     el("w:pgSz", { "w:w": tw(g.pageWidth), "w:h": tw(g.pageHeight), "w:orient": g.pageWidth > g.pageHeight ? "landscape" : undefined }) +
     el("w:pgMar", { "w:top": tw(g.top), "w:right": Math.max(0, tw(g.right)), "w:bottom": tw(g.bottom), "w:left": Math.max(0, tw(g.left)), "w:header": edge(g.top), "w:footer": edge(g.bottom), "w:gutter": 0 }) +
+    pageBorders(layout.frame, Math.min(g.top, g.right, g.bottom, g.left), hex6(brand.colors.primary)) +
     '<w:cols w:space="720"/><w:docGrid w:linePitch="360"/></w:sectPr>';
   const background = shell || hex6(brand.colors.background) === "FFFFFF" ? "" : el("w:background", { "w:color": hex6(brand.colors.background) });
   parts.unshift({ name: "document.xml", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml", xml: root("document", `${background}<w:body>${body}${section}</w:body>`), rels });

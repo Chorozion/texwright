@@ -1,0 +1,39 @@
+/* @extends article */
+/* @fonts none */
+/* texwright theme: elegant. For menus, invitations, programs and certificates: a book face, with the
+   title and headings on the center line and headings in spaced capitals. */
+
+:root {
+  --tw-ink: #2d241c;
+  --tw-muted: #6b6053;
+  --tw-rule: #c7baa8;
+  --tw-light-rule: #c7baa8;
+  --tw-link: #7a4d1f;
+  --tw-accent: #7a4d1f;
+  --tw-code-bg: #f6f4f0;
+  --tw-callout: #f6f4f0;
+}
+
+body {
+  font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Noto Serif", serif;
+  font-size: 10.5pt;
+  line-height: 1.42;
+}
+p { text-align: left; hyphens: manual; margin: 0 0 0.6em; }
+p + p { text-indent: 0; }
+
+.tw-titleblock { margin-bottom: 1.4em; }
+.tw-title { font-size: 32pt; font-weight: normal; line-height: 1.15; margin-bottom: 0.2em; }
+.tw-subtitle { font-size: 12.5pt; font-style: italic; color: var(--tw-muted); margin: 0 0 0.6em; }
+
+.tw-heading { font-weight: normal; text-align: center; color: var(--tw-accent); }
+h2.tw-heading { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.14em; }
+h3.tw-heading { font-size: 11.5pt; }
+
+math { font-family: "STIX Two Math", "Cambria Math", math; }
+figcaption { color: var(--tw-muted); }
+hr { width: 30%; margin: 1.2em auto; }
+table { border-width: 0.6pt; }
+pre.tw-code { border-left: 0; }
+code, kbd, pre { font-family: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace; }
+.tw-callout { border-left-color: #b28e5e; }

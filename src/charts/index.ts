@@ -36,6 +36,8 @@ export interface ChartOptions {
   /** What the fence says: options the body leaves out, width and height. */
   attrs?: Record<string, string>;
   classes?: readonly string[];
+  /** Reads a data file the chart names (`data: sales.csv`); without it, such a chart is an error. */
+  readFile?: (path: string) => string | undefined;
 }
 
 export interface ChartResult extends ParsedChart {
@@ -64,7 +66,7 @@ function renderFresh(body: string, opts: ChartOptions): ChartResult {
   const attrs = opts.attrs ?? {};
   let parsed: ParsedChart;
   try {
-    parsed = parseChart(body, attrs, opts.classes);
+    parsed = parseChart(body, attrs, opts.classes, opts.readFile);
   } catch (e) {
     return { svg: "", alt: "", errors: [{ line: 0, col: 0, message: `Internal error while reading the chart: ${(e as Error).message}`, severe: true }] };
   }

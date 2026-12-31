@@ -35,7 +35,13 @@ export type SizeName = (typeof SIZES)[number];
 /** A colour switch (\color{red}): "color:#rrggbb". */
 export type ColorDecl = `color:#${string}`;
 
-export type Decl = "emph" | "strong" | "code" | "smallcaps" | SizeName | ColorDecl;
+/** \\fontsize as a share of the document's own size: "1.4em". */
+export type SizeDecl = `${number}em`;
+
+export type Decl = "emph" | "strong" | "code" | "smallcaps" | SizeName | SizeDecl | ColorDecl;
+
+/** Whether a switch sets the size; a new one replaces it. */
+export const isSize = (d: Decl): boolean => (SIZES as readonly string[]).includes(d) || /^[\d.]+em$/.test(d);
 
 export interface MacroDef {
   nargs: number;

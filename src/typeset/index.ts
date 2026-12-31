@@ -7,6 +7,7 @@ import { buildDate } from "../util/clock.js";
 import { documentTitle, type Document, type Inline, type Pos, plainText } from "../ast.js";
 import { Diagnostics } from "../diagnostics.js";
 import { type AnchorInfo, type HNode, type Page, type PageMarks, buildPages, glue, hpack, kern, layoutUntilStable, shapeText, shipout } from "../layout/index.js";
+import type { ShipOptions } from "../layout/shipout.js";
 import type { HBox } from "../layout/types.js";
 import type { PdfDocumentWriter } from "../pdf/api.js";
 import { createPdfWriter } from "../pdf/writer.js";
@@ -16,6 +17,7 @@ import type { CitationOutput } from "../write/html.js";
 import { withDocumentFonts } from "./brandfonts.js";
 import { type Brand, brandRgb } from "../brand.js";
 import { type InlineState, type Theme, brandedTheme, geometry, lengthPt, sideways, textStyle, theme as loadTheme } from "./style.js";
+import type { Dress } from "../layoutopts.js";
 import { parseMicrotype } from "../layout/microtype.js";
 import { type LayoutNote, Typesetter } from "./typesetter.js";
 import { contrast, lintFloats, lintLayout } from "../lint.js";
@@ -44,6 +46,8 @@ export interface PdfLayoutOptions {
   fontSize?: number;
   /** Colors, faces and logo over the theme's; none when absent. */
   brand?: Brand;
+  /** Alignment, rules and page border over the theme's. */
+  dress?: Dress;
   /** Fit what does not fit without changing the text (default on). */
   layoutRepair?: boolean;
   /** Write the structure tree that assistive technology reads (default on). */
@@ -121,7 +125,7 @@ export interface LaidOutPages {
   /** Layout passes it took. */
   passes: number;
   /** Page size and margins for shipout(). */
-  ship: PageGeometry & { ink?: Theme["ink"]; background?: Theme["background"] };
+  ship: PageGeometry & Pick<ShipOptions, "ink" | "background" | "frame">;
   /** Where every anchor landed. */
   anchors: ReadonlyMap<string, AnchorInfo>;
   /** What was drawn where (elements only when asked for). */
@@ -190,7 +194,8 @@ function strandedHeadings(pages: readonly Page[]): Set<string> {
  */
 export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDocumentWriter, opts: { elements?: boolean } = {}): LaidOutPages {
   const { doc, diagnostics } = input;
-  const base = loadTheme(o.theme, o.fontSize);
+  const { frame, ...aligned } = o.dress ?? {};
+  const base = { ...loadTheme(o.theme, o.fontSize), ...aligned };
   const t = withMicrotype(paragraphShape(withDocumentFonts(o.brand ? brandedTheme(base, o.brand) : base, doc.meta.extra, o.images, diagnostics), doc.meta.extra), doc.meta.extra);
   const g = geometry(o.paper, o.landscape, o.margin);
   const imageCache = new Map<string, HNode | null>();
@@ -371,7 +376,7 @@ export function layoutPages(input: PdfInput, o: PdfLayoutOptions, writer: PdfDoc
   return {
     pages: result.pages.map((p) => (p.sideways ? Object.assign(p, landscape) : p)),
     passes,
-    ship: { ...upright, ink: t.ink, background: t.background },
+    ship: { ...upright, ink: t.ink, background: t.background, ...(frame ? { frame: { double: frame.double, color: frame.color ? brandRgb(frame.color) : t.headingColor } } : {}) },
     anchors: result.anchors,
     inspection,
   };

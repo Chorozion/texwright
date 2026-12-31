@@ -23,9 +23,13 @@ import { MarkerTable, htmlLengthAt } from "./inlinehtml.js";
 import { ItemList, type Delim, type DisplayMath, type Item } from "./items.js";
 import { linkAtStart } from "./linkify.js";
 import { entityAt, isAsciiPunct, normalizeLabel, scanDestination, scanTitle, unescapeText } from "./linkparts.js";
-import { crefGroup } from "../../ast.js";
+import { TEXT_SIZES, crefGroup, sizeClass } from "../../ast.js";
+import { cssColor } from "../../util/color.js";
 import { ScanIndex, crossRefLabel, isMathEnv, isWordChar, parseAttrBody, readAttrAt, splitLocator, type AttrSpec } from "./scan.js";
 import { normalizeLink, normalizeLinkText, validateLink } from "./url.js";
+
+/** The switches a group opens with: size, weight, shape, color. */
+const SWITCH = /^\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|fontsize|bfseries|itshape|scshape|sffamily|ttfamily|slshape|em|bf|it|sc|color)(?![a-zA-Z])/;
 
 /** What the inline phase needs from the document around it. */
 export interface InlineHost {
@@ -41,6 +45,8 @@ export interface InlineHost {
   warn(message: string, pos: Pos, hint: string, extra?: { code?: "MD002"; fix?: FixSpec }): void;
   /** Label placeholders created by `\label{}`. */
   labelSpans: Set<Inline>;
+  /** A color of the document's own palette (`colors:` in the front matter) by name. */
+  paletteColor(name: string): string | undefined;
 }
 
 /** Where a piece of inline text came from: offset `at` in the text is at (line, col) of the source. */
@@ -312,8 +318,10 @@ export class InlineParser {
         const end = this.inlineNote(pos, to, depth, st);
         return end > pos ? end : this.scriptSpan(pos, to, depth, st);
       }
-      case Ch.LBrace:
-        return this.trailingAttr(pos, to, depth, st);
+      case Ch.LBrace: {
+        const end = this.switchGroup(pos, to, st);
+        return end > pos ? end : this.trailingAttr(pos, to, depth, st);
+      }
       case Ch.Colon:
         return this.linkifyAt(pos, to, st);
       default:
@@ -674,14 +682,18 @@ export class InlineParser {
     if (st.silent) return a.end;
     const { id, classes, attrs } = a.attr;
     const color = attrs.color ?? /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(attrs.style ?? "")?.[1]?.trim();
-    const hex = color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? (color.length === 4 ? `#${[...color.slice(1)].map((c) => c + c).join("")}` : color).toLowerCase() : undefined;
-    const has = (...names: string[]) => classes.some((c) => names.includes(c));
+    const hex = color ? (this.host.paletteColor(color) ?? cssColor(color)) : undefined;
+    const written = attrs.size ?? attrs["font-size"] ?? /(?:^|;)\s*font-size\s*:\s*([^;]+)/i.exec(attrs.style ?? "")?.[1] ?? classes.find((c) => Object.hasOwn(TEXT_SIZES, c));
+    const size = written ? sizeClass(written) : undefined;
     const pos = this.posAt(open);
+    if (written && !size) this.host.warn(`The size "${written.slice(0, 20)}" is not one texwright can set`, pos, "Write it in points from 4 to 200, as in [text]{size=28pt}.");
+    if (color && !hex) this.host.warn(`"${color.slice(0, 20)}" is not a color texwright knows`, pos, 'Write it as "#c00000", as a CSS color name, or as a name from colors: in the front matter.');
+    const has = (...names: string[]) => classes.some((c) => names.includes(c));
     let node: Inline;
-    if (!id && !hex && has("underline", "ul")) node = { t: "Underline", content: [], pos };
-    else if (!id && !hex && has("smallcaps", "sc")) node = { t: "SmallCaps", content: [], pos };
+    if (!id && !hex && !size && has("underline", "ul")) node = { t: "Underline", content: [], pos };
+    else if (!id && !hex && !size && has("smallcaps", "sc")) node = { t: "SmallCaps", content: [], pos };
     else {
-      const kept = [...(hex ? ["color"] : []), ...classes.filter((c) => c === "mark")];
+      const kept = [...(hex ? ["color"] : []), ...(size ? [size] : []), ...classes.filter((c) => c === "mark")];
       node = { t: "Span", attr: { ...(id ? { id } : {}), ...(kept.length ? { classes: kept } : {}), ...(hex ? { attrs: { color: hex } } : {}) }, content: [], pos };
     }
     this.push(st, open, a.end, node, { kids: this.tokenize(open + 1, labelEnd, depth + 1) });
@@ -1164,6 +1176,19 @@ export class InlineParser {
   }
 
   // ---------------------------------------------------------------- attributes
+
+  /** `{\Large text}`: a LaTeX group that opens with a switch, taken whole. Markdown's own bold and italics in it are kept. */
+  private switchGroup(pos: number, to: number, st: ScanState): number {
+    const s = this.src;
+    if (s.charCodeAt(pos + 1) !== Ch.Backslash || !SWITCH.test(s.slice(pos + 1, pos + 24))) return pos;
+    const close = this.index.matchBracket(pos, to);
+    if (close < 0) return pos;
+    if (!st.silent) {
+      const text = s.slice(pos, close + 1).replace(/\*\*([^*\n]+)\*\*/g, "\\textbf{$1}").replace(/\*([^*\s][^*\n]*)\*/g, "\\textit{$1}");
+      this.push(st, pos, close + 1, { t: "RawInline", format: "latex", text, pos: this.posAt(pos) });
+    }
+    return close + 1;
+  }
 
   /** In headings and captions, a `{...}` attribute list that ends the text. */
   private trailingAttr(pos: number, to: number, depth: number, st: ScanState): number {

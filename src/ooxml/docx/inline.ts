@@ -10,7 +10,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type Inline, plainText } from "../../ast.js";
+import { type Block, type Inline, plainText, sizeOf } from "../../ast.js";
 import { chartOf } from "../../chart.js";
 import { type OmmlRun, omml } from "../../math/omml.js";
 import { liftMacros } from "../../transform/math.js";
@@ -61,7 +61,6 @@ interface Target {
   parent?: string;
 }
 
-const SIZE_FACTORS: Record<string, number> = { tiny: 0.5, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, large: 1.2, Large: 1.44, LARGE: 1.728, huge: 2.074, Huge: 2.488 };
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 /** Right-to-left letters with the spaces and marks between them. */
 const RTL_RUN = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc](?:[^A-Za-z\u00c0-\u058f]*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc])?/g;
@@ -356,7 +355,7 @@ export abstract class InlineWriter {
           inner.mark = true;
           break;
         default:
-          if (c.startsWith("size-")) inner.size = (f.size ?? 1) * (SIZE_FACTORS[c.slice(5)] ?? 1);
+          if (c.startsWith("size-")) inner.size = /pt$/.test(c) ? (sizeOf([c], this.styles.look.size) ?? 1) : (f.size ?? 1) * (sizeOf([c], 1) ?? 1);
       }
     }
     if (attrs.lang) inner.lang = langTag(attrs.lang) ?? f.lang;

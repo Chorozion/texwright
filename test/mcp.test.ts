@@ -201,7 +201,11 @@ describe("mcp protocol (raw JSON-RPC)", () => {
       const server = createMcpServer({ root: rawRoot });
       const res = await call(server, init(asked!));
       assert.match(res.result.serverInfo.version, /^\d+\.\d+\.\d+/);
-      assert.deepEqual(res, { jsonrpc: "2.0", id: 1, result: { protocolVersion: agreed, capabilities: { tools: {} }, serverInfo: { name: "texwright", version: res.result.serverInfo.version } } });
+      const { instructions, ...result } = res.result;
+      assert.deepEqual({ ...res, result }, { jsonrpc: "2.0", id: 1, result: { protocolVersion: agreed, capabilities: { tools: {} }, serverInfo: { name: "texwright", version: result.serverInfo.version } } });
+      // What a model reads before it looks at any tool: the files people ask for by name, and where to start.
+      for (const word of ["PDF", "Word", "PowerPoint", "résumé", "invoice", "menu", "CSV", "new_document", "repair_document"]) assert.ok(instructions.includes(word), word);
+      assert.ok(instructions.length < 2000, "it is sent with every session");
       assert.equal(server.protocolVersion, agreed);
     }
     const server = createMcpServer({ root: rawRoot });

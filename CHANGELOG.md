@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- A chart can read a CSV file in the document's folder: `data: sales.csv` with `x`, `y` and `series` naming columns, and `aggregate` for rows that share a place. A misspelled column is CHART001 with a fix, and rows added up without being asked for are CHART002.
+- `::: columns` stands side by side in PDF, HTML and Word, and continues over pages. It used to be stacked everywhere but on slides. Figures and tables in a column stay in it.
+- Page looks from front matter: `colors`, `title-align`, `heading-align`, `heading-rule` and `frame` (a border around every page), in PDF, HTML and Word. The new theme `elegant` is a book face with a centered title and headings in spaced capitals.
+- `[text]{size=28pt}` sets words in any size (points, px, em, percent), in PDF, HTML, Word and slides. `\fontsize{28}{34}\selectfont` is followed now, and `{\Large words}` works in Markdown, where its braces used to be printed. A size or color that is none is reported; it used to be dropped. Text of 18 points or more needs a contrast of 3:1, as WCAG has it.
+- `\vspace`, `\vfill`, `\smallskip`, `\medskip` and `\bigskip` take their room between paragraphs. They were ignored without a word. A Word file written by texwright gives them back when it is read, along with text sizes and empty columns.
+- Centering works however it is asked for: `{align=center}`, `\begin{center}` around Markdown (its stars used to be printed), and in PDFs `<div align="center">`, `<p align="center">` and `<center>`.
+- A line that is only `\hrulefill`, and one that ends in it, is drawn. Lines to sign on were missing from PDFs.
+- Table rows stand a little apart when text in them wraps; the second line of a cell used to read as part of the next row. A document whose tables wrap a lot can run a page longer.
+- The quality report knows a page border from a stray mark (VIS001).
+- Templates for an invoice, a menu and a certificate, and a résumé with dates at the right margin.
+- Tables: `{width=100%}`, `{.left}`, `{.right}`, and no blank band when every header cell is empty.
+- `> [!note]` and its kin are callouts. The guide named them, but they were set as quotations that began with "[!note]".
+- `\dotfill` and `\hrulefill` reach the right margin. In PDFs they shared the line with the space at its end and stopped halfway; in HTML nothing was drawn.
+- `[text]{color=darkred}` takes color names, and Markdown output writes colored text that way.
+- The MCP server introduces itself (`instructions`), and says that it makes résumés, invoices, menus and charts from CSV files.
 - `repair` to PDF and the quality report take about a quarter less time on a long document, and somewhat less on a short one: drawn pages are read a pixel at a time instead of a color at a time, and a run of text no longer sets up anything of its own. What they report is unchanged.
 - MCP: the steps of one repair share what was already laid out. The worker used to look at its memory after every step, and with a long document emptied its caches in between; it now looks once it has rested, or at three times the limit.
 

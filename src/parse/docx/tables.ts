@@ -12,7 +12,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Align, type Block, type Inline, type TableCell, listLabel } from "../../ast.js";
+import { type Align, type Attr, type Block, type Inline, type TableCell, listLabel } from "../../ast.js";
 import { attr, kid, kids, local } from "../../ooxml/package.js";
 import { labelOfBookmark } from "../../ooxml/docx/styles.js";
 import type { XmlElement } from "../../svg/xml.js";
@@ -130,7 +130,13 @@ export function readTable(e: XmlElement, r: DocxReader): Item[] {
   }
   const formula = equation(rows.map((x) => x.cells), layout);
   if (formula) return [{ t: "block", block: formula.block, left, ...(formula.names.length ? { bookmarks: formula.names } : {}) }];
-  if (layout) return [{ t: "box", tag: "row", items: all.map((c): BoxItem => ({ t: "box", tag: "cell", items: c.items })), left }];
+  if (layout) {
+    // Cells of different widths say so, for columns that were asked for with one.
+    const wide = all.map((c) => twips(attr(kid(c.xml, "tcPr", "tcW"), "w")) ?? 0);
+    const sum = wide.reduce((a, w) => a + w, 0);
+    const even = !sum || Math.max(...wide) - Math.min(...wide) <= sum * 0.02;
+    return [{ t: "box", tag: "row", items: all.map((c, k): BoxItem => ({ t: "box", tag: "cell", items: c.items, ...(even ? {} : { attrs: { width: `${Math.round((100 * wide[k]!) / sum)}%` } }) })), left }];
+  }
   if (all.length === 1 && !inCell) {
     r.losses.add("box");
     return [{ t: "box", tag: "callout:box", items: all[0]!.items, left, attrs: { plain: "1" } }];
@@ -188,10 +194,16 @@ export function readTable(e: XmlElement, r: DocxReader): Item[] {
       const borders = rows[k]!.cells.length ? rows[k]!.cells.every((c) => !!kid(c.xml, "tcPr", "tcBorders", "top")) : false;
       if (borders) rules.push(k - head);
     }
+  // Our own tables say their share of the line in percent, and stand to a side when asked.
+  const pct = r.own && attr(kid(pr, "tblW"), "type") === "pct" ? Math.round(Number(attr(kid(pr, "tblW"), "w")) / 50) : 0;
+  const jc = r.own ? attr(kid(pr, "jc"), "val") : undefined;
+  const place = jc === "left" || jc === "right" ? jc : undefined;
+  const given: Attr = { ...(place ? { classes: [place] } : {}), ...(pct > 0 && pct <= 100 ? { attrs: { width: `${pct}%` } } : {}) };
   const block: Block = {
     t: "Table",
     align,
-    ...widthsOf(e, pr, ncol, r),
+    ...(place || given.attrs ? { attr: given } : {}),
+    ...(given.attrs ? {} : widthsOf(e, pr, ncol, r)),
     head: made.slice(0, head),
     body: made.slice(head, rows.length - foot),
     ...(foot ? { foot: made.slice(rows.length - foot) } : {}),

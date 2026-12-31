@@ -248,7 +248,7 @@ const KNOWN_KEYS = new Set([
 /** Keys the page layout reads (layoutopts.ts). */
 const LAYOUT_KEYS = new Set([
   "theme", "papersize", "paper", "geometry", "margin", "landscape", "classoption", "page-numbers", "pageNumbers", "header", "footer", "max-pages", "maxPages", "fontsize", "font-size",
-  "microtype", "brand", "slides", "slide-level", "aspectratio",
+  "microtype", "brand", "slides", "slide-level", "aspectratio", "colors", "frame", "title-align", "heading-align", "heading-rule", "layout-repair", "tagged",
 ]);
 
 /** Keys of pandoc, Quarto, R Markdown and static-site tools: ignored without comment. */

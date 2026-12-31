@@ -91,7 +91,7 @@ function becomeFigure(b: Extract<Block, { t: "CodeBlock" }>, svg: string, alt: s
   Object.assign(target, fig);
 }
 
-function chartBlock(b: Extract<Block, { t: "CodeBlock" }>, diagnostics: Diagnostics, options: { palette?: readonly string[]; theme?: string }, file?: string): void {
+function chartBlock(b: Extract<Block, { t: "CodeBlock" }>, diagnostics: Diagnostics, options: { palette?: readonly string[]; theme?: string; readFile?: (path: string) => string | undefined }, file?: string): void {
   const attrs = b.attr?.attrs ?? {};
   const r = renderChart(b.text, { ...options, attrs, ...(b.attr?.classes ? { classes: b.attr.classes } : {}) });
   const body = b.text.split("\n");
@@ -111,14 +111,14 @@ function chartBlock(b: Extract<Block, { t: "CodeBlock" }>, diagnostics: Diagnost
 }
 
 /** `palette` gives the brand's chart colors, asked for at the first chart; Mermaid diagrams keep their own. */
-export function renderDocumentDiagrams(doc: Document, diagnostics: Diagnostics, file?: string, palette?: () => readonly string[] | undefined): void {
+export function renderDocumentDiagrams(doc: Document, diagnostics: Diagnostics, file?: string, palette?: () => readonly string[] | undefined, readFile?: (path: string) => string | undefined): void {
   const extra = doc.meta.extra ?? {};
   const theme = [extra["diagram-theme"], extra["mermaid-theme"], extra.diagramTheme].find((v): v is string => typeof v === "string");
   walkBlocks(doc.blocks, (b) => {
     if (b.t !== "CodeBlock") return;
     if (isChart(b)) {
       const colors = palette?.();
-      return chartBlock(b, diagnostics, { ...(colors ? { palette: colors } : {}), ...(theme ? { theme } : {}) }, file);
+      return chartBlock(b, diagnostics, { ...(colors ? { palette: colors } : {}), ...(theme ? { theme } : {}), ...(readFile ? { readFile } : {}) }, file);
     }
     if (!isDiagram(b)) return misnamedFence(b, diagnostics);
     const r = renderDiagram(b.text, { theme });

@@ -276,7 +276,47 @@ export const documentTitle = (meta: Document["meta"]): string => meta.pageTitle?
 export function headedByRow(b: Extract<Block, { t: "Table" }>): boolean {
   if (b.head.some((r) => r.some((c) => c.content.length))) return false;
   const bold = (c: TableCell | undefined): boolean => !!c?.content.length && c.content.every((i) => i.t === "Strong" || i.t === "SoftBreak");
-  return b.body.length > 0 && b.body.every((r) => r.length > 1 && bold(r[0]) && !bold(r[1]));
+  // A total at the end may be bold right across.
+  return b.body.length > 0 && b.body.every((r) => r.length > 1 && bold(r[0])) && b.body.some((r) => !bold(r[1]));
+}
+
+/** The columns of a `::: columns` container; undefined when it holds anything else, or fewer than two. */
+export function columnsOf(b: Block): Extract<Block, { t: "Div" }>[] | undefined {
+  if (b.t !== "Div" || !b.attr.classes?.includes("columns") || b.blocks.length < 2 || b.blocks.length > 8) return undefined;
+  const cols = b.blocks.filter((c): c is Extract<Block, { t: "Div" }> => c.t === "Div" && !!c.attr.classes?.includes("column"));
+  return cols.length === b.blocks.length ? cols : undefined;
+}
+
+/** Each column's share of the width, summing to 1: its `width=40%`, and an equal part of what is left for the others. */
+export function columnShares(cols: readonly Extract<Block, { t: "Div" }>[]): number[] {
+  const asked = cols.map((c) => share(c.attr.attrs?.width));
+  const given = asked.reduce((a: number, w) => a + (w ?? 0), 0);
+  const open = asked.filter((w) => w === undefined).length;
+  const each = open ? Math.max(1 - given, 0.1 * open) / open : 0;
+  const all = given + each * open;
+  return asked.map((w) => (w ?? each) / all);
+}
+
+/** "40%" as 0.4; undefined for anything else. */
+function share(v: string | undefined): number | undefined {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*%\s*$/.exec(v ?? "");
+  const n = m ? Number(m[1]) / 100 : 0;
+  return n > 0 && n <= 1 ? n : undefined;
+}
+
+/**
+ * Where a table narrower than the text stands: its class (`{.right}`), else at the left when it is a
+ * list of names and values without a header row in a theme set from the left, else in the middle.
+ */
+export function tablePlace(b: Extract<Block, { t: "Table" }>, fromLeft: boolean): "left" | "center" | "right" {
+  const c = b.attr?.classes ?? [];
+  const asked = (["left", "center", "right"] as const).find((p) => c.includes(p));
+  return asked ?? (fromLeft && !b.head.length && !b.caption?.length ? "left" : "center");
+}
+
+/** The share of the column a table asks to fill (`{width=100%}`, `{.full-width}`); undefined to take the room it needs. */
+export function tableShare(b: Extract<Block, { t: "Table" }>): number | undefined {
+  return share(b.attr?.attrs?.width) ?? (b.attr?.classes?.includes("full-width") ? 1 : undefined);
 }
 
 /** Plain text of an inline run, for ids, PDF bookmarks and sorting. */
@@ -432,4 +472,36 @@ export function crefGroup(labels: string[], capital: boolean, pos?: Pos): Inline
     content: labels.map((label): Inline => ({ t: "Ref", label, style: "number", ...(pos ? { pos } : {}) })),
     ...(pos ? { pos } : {}),
   };
+}
+
+/** LaTeX's size switches relative to the body size (its 10pt class: \large is 12pt, \Huge 24.88pt). */
+export const TEXT_SIZES: Readonly<Record<string, number>> = { tiny: 0.5, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, large: 1.2, Large: 1.44, LARGE: 1.728, huge: 2.074, Huge: 2.488 };
+
+/** How many times the body size (in points) a span is set: its class is size-large, size-28pt or size-1.5em. */
+export function sizeOf(classes: readonly string[] | undefined, body: number, named = TEXT_SIZES): number | undefined {
+  const c = classes?.find((k) => k.startsWith("size-"))?.slice(5);
+  if (c === undefined) return undefined;
+  if (Object.hasOwn(named, c)) return named[c];
+  const m = /^(\d{1,3}(?:\.\d{1,2})?)(pt|em)$/.exec(c);
+  return m ? Number(m[1]) / (m[2] === "pt" ? body : 1) : undefined;
+}
+
+/** The size class for a size as people write it (28pt, 40px, 150%, 1.5em, 28, large), or undefined for one that is none or not sensible. */
+export function sizeClass(value: string): string | undefined {
+  const v = value.trim();
+  if (Object.hasOwn(TEXT_SIZES, v)) return `size-${v}`;
+  const m = /^(\d{1,4}(?:\.\d{1,4})?)\s*(pt|px|em|rem|%)?$/i.exec(v);
+  if (!m) return undefined;
+  const unit = (m[2] ?? "pt").toLowerCase();
+  const pt = unit === "pt" || unit === "px";
+  const n = Math.round(Number(m[1]) * (unit === "px" ? 0.75 : unit === "%" ? 0.01 : 1) * 100) / 100;
+  return n >= (pt ? 4 : 0.3) && n <= (pt ? 200 : 12) ? `size-${n}${pt ? "pt" : "em"}` : undefined;
+}
+
+/** Space down the page that was asked for (\vspace, \vfill): its height in points, or "fill" to push what follows to the foot of the page. */
+export function verticalSpace(b: Block): number | "fill" | undefined {
+  if (b.t !== "Div" || b.blocks.length || b.attr.classes?.length !== 1) return undefined;
+  if (b.attr.classes[0] === "vfill") return "fill";
+  const h = b.attr.classes[0] === "vspace" ? Number(/^(\d{1,3}(?:\.\d+)?)pt$/.exec(b.attr.attrs?.height ?? "")?.[1]) : 0;
+  return h > 0 ? h : undefined;
 }

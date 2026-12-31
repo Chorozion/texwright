@@ -8,7 +8,7 @@
  */
 
 import { dirname } from "node:path";
-import { type Block, type CiteNode, type Document, type Inline, type Pos, hasQedHere, listLabel, plainText } from "../ast.js";
+import { type Block, type CiteNode, type Document, type Inline, type Pos, columnShares, columnsOf, hasQedHere, listLabel, plainText, sizeOf, verticalSpace } from "../ast.js";
 import type { Diagnostics } from "../diagnostics.js";
 import {
   type AnchorInfo,
@@ -29,6 +29,7 @@ import {
   penalty,
   setSplitter,
   splittable,
+  vsplit,
   shapeText,
   nodeOf,
   setStruct,
@@ -55,6 +56,7 @@ import { readBytes } from "../util/files.js";
 
 const FIL = 1 as const;
 const FILL = 2 as const;
+const FILLL = 3 as const;
 
 const ITALIC_THEOREMS = new Set(["theorem", "lemma", "corollary", "proposition", "conjecture", "claim", "thm", "lem", "cor", "prop"]);
 const ADMONITIONS = new Set(["note", "tip", "hint", "important", "warning", "caution", "danger", "info", "box"]);
@@ -130,6 +132,11 @@ interface ParOptions {
 
 /** A broken paragraph, noting whether long tokens had to be broken for it to fit. */
 type BrokenLines = LineBreakResult & { tokensBroken?: boolean };
+
+/** The alignment a container's class asks for. */
+function alignOf(classes: readonly string[] | undefined): "center" | "right" | "ragged" | undefined {
+  return classes?.includes("center") ? "center" : classes?.includes("flushright") ? "right" : classes?.includes("flushleft") ? "ragged" : undefined;
+}
 
 function blankState(t: Theme, size = t.size): InlineState {
   return { bold: false, italic: false, mono: false, sans: false, size, smallCaps: false };
@@ -392,17 +399,20 @@ export class Typesetter {
     const t = this.ctx.theme;
     const m = this.ctx.doc.meta;
     if (!m.title && !m.author?.length && !m.abstract?.length) return;
-    const centered = (inl: Inline[], size: number, bold = false, sans = t.bodySans, heading = false): void => {
-      const res = this.paragraphLines(inl, { ...blankState(t, size), bold, sans, ...(heading && t.headings ? { heading } : {}), ...(heading && t.titleColor ? { color: t.titleColor } : {}) }, env, { align: t.bodySans ? "ragged" : "center", indent: 0 });
+    const align = (t.titleAlign ?? (t.bodySans ? "left" : "center")) === "center" ? "center" : "ragged";
+    const centered = (inl: Inline[], size: number, bold = false, sans = t.bodySans, heading = false, own: Partial<InlineState> = {}): void => {
+      const res = this.paragraphLines(inl, { ...blankState(t, size), bold, sans, ...(heading && t.headings ? { heading } : {}), ...(heading && t.titleColor ? { color: t.titleColor } : {}), ...own }, env, { align, indent: 0 });
       vb.paragraph(res);
     };
+    // The space over a paper's title would only push a menu or a certificate down its one page.
+    const above = t.bodySans || t.name !== "article" ? 0 : 24;
     if (m.title) {
-      vb.glue(t.bodySans ? 0 : 24);
-      centered(m.title, t.titleSize, t.bodySans, t.bodySans, true);
-      vb.glue(t.bodySans ? 6 : 14);
+      vb.glue(above);
+      centered(m.title, t.titleSize, t.titleBold ?? t.bodySans, t.bodySans, true);
+      vb.glue(above ? 14 : 6);
     }
     if (m.subtitle) {
-      centered(m.subtitle, t.size * 1.18);
+      centered(m.subtitle, t.size * 1.18, false, t.bodySans, false, t.quietSubtitle ? { italic: true, ...(t.mutedColor ? { color: t.mutedColor } : {}) } : {});
       vb.glue(8);
     }
     if (m.author?.length) {
@@ -683,7 +693,7 @@ export class Typesetter {
     const t = this.ctx.theme;
     const level = Math.max(0, Math.min(5, b.level - this.topLevel()));
     const size = t.headingSize[level]!;
-    const state: InlineState = { ...blankState(t, size), bold: t.headingBold, sans: t.bodySans, color: t.headingColor, ...(t.headings ? { heading: true } : {}) };
+    const state: InlineState = { ...blankState(t, size), bold: t.headingBold, sans: t.bodySans, color: t.headingColor, ...(t.headings ? { heading: true } : {}), ...(t.headingCaps && level === 0 ? { caps: t.headingCaps } : {}) };
     const content: Inline[] = [...b.content];
     const prefix: HNode[] = [];
     if (b.id) prefix.push({ t: "anchor", id: b.id });
@@ -696,9 +706,17 @@ export class Typesetter {
     this.addPenalty(vb, level === 0 ? -300 : -200);
     this.vspace(vb, glue(t.headingAbove[level]!, 3, 1));
     this.headingLevel = level + 1;
-    const res = this.as("heading", () => this.paragraphLines(content, state, env, { indent: 0, align: "ragged", prefix, inlinePrefix: true } as ParOptions, b.pos));
+    const res = this.as("heading", () => this.paragraphLines(content, state, env, { indent: 0, align: t.headingAlign === "center" ? "center" : "ragged", prefix, inlinePrefix: true } as ParOptions, b.pos));
     vb.paragraph(res, { interlinePenalty: INF_PENALTY, clubPenalty: INF_PENALTY, widowPenalty: INF_PENALTY });
     vb.penalty(INF_PENALTY);
+    if (t.headingRule && level === 0) {
+      // A centered heading stands free of its line; one at the margin sits on it.
+      // The distance is from the baseline and clears a letter's tail, so it is the same under every heading.
+      vb.kern(Math.max(0.5, Math.max(t.headingAlign === "center" ? 5.5 : 3, size * 0.3) - vb.prevDepth));
+      vb.noInterline();
+      vb.box(this.shifted(hpack([{ t: "rule", width: env.width, height: 0.6, depth: 0, color: t.headingColor ?? t.ruleColor }], { width: env.width }).box, env));
+      vb.penalty(INF_PENALTY);
+    }
     this.vspace(vb, glue(t.headingBelow[level]!, 1));
     this.afterHeading = true;
   }
@@ -789,6 +807,16 @@ export class Typesetter {
 
   private text(text: string, state: InlineState, out: HNode[]): void {
     if (!text) return;
+    if (state.caps) {
+      const { caps, ...plain } = state;
+      const letters = text.toUpperCase().match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+      letters.forEach((c, k) => {
+        out.push(...this.shape(c, plain));
+        // Between letters only: the last one's space would push a centered line off its middle.
+        if (k < letters.length - 1) out.push(kern(caps * state.size));
+      });
+      return;
+    }
     if (state.smallCaps) {
       // Fake small capitals: lower-case letters as capitals at 80%.
       for (const m of text.matchAll(/(\p{Ll}+)|([^\p{Ll}]+)/gu)) {
@@ -906,15 +934,16 @@ export class Typesetter {
       }
       case "Span":
         if (i.attr.id) out.push({ t: "anchor", id: i.attr.id });
+        const scale = sizeOf(i.attr.classes, this.bodySize());
+        const sized = scale ? { ...state, size: this.bodySize() * scale } : state;
         if (i.attr.classes?.includes("color") && /^#[0-9a-f]{6}$/i.test(i.attr.attrs?.color ?? "")) {
           const h = i.attr.attrs!.color!;
           const rgb: [number, number, number] = [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255) as [number, number, number];
-          this.inlines(i.content, { ...state, color: rgb }, out);
+          this.inlines(i.content, { ...sized, color: rgb }, out);
           return;
         }
-        const sized = i.attr.classes?.find((c) => c.startsWith("size-"));
-        if (sized && Object.hasOwn(SIZE_FACTORS, sized.slice(5))) {
-          this.inlines(i.content, { ...state, size: this.bodySize() * SIZE_FACTORS[sized.slice(5)]! }, out);
+        if (scale) {
+          this.inlines(i.content, sized, out);
           return;
         }
         if (i.attr.classes?.includes("rule")) {
@@ -939,9 +968,13 @@ export class Typesetter {
         }
         if (i.attr.classes?.includes("hrulefill") || i.attr.classes?.includes("dotfill")) {
           // \hrulefill and \dotfill: glue that stretches to the end of the line, drawn as a rule or dots.
+          // Glue at the start of a line is dropped, so a line that begins with a rule begins with nothing at all.
+          const before = out[out.length - 1];
+          if (!before || before.t === "penalty") out.push({ t: "hbox", width: 0, height: 0, depth: 0, children: [] });
           const dot = hpack([glue(0, 1, 0, FIL), ...shapeText(".", this.style(state)), glue(0, 1, 0, FIL)], { width: state.size * 0.45 }).box;
           const leader = i.attr.classes.includes("dotfill") ? dot : { t: "rule" as const, width: 0, height: 0.4, depth: 0 };
-          out.push({ ...glue(state.size, 1, 0, FIL), leader });
+          // As strong as \hfill, which is what stretches it in TeX: weaker, it would share the line with the fill at its end.
+          out.push({ ...glue(state.size, 1, 0, FILL), leader });
           return;
         }
         this.inlines(i.content, (i.attr.classes ?? []).includes("smallcaps") ? { ...state, smallCaps: true } : state, out);
@@ -1271,7 +1304,7 @@ export class Typesetter {
           used: () => divide(0).used!(),
         });
       }
-      vb.mark({ t: "float", content, placement: "here" });
+      this.float(content, vb, env);
       return;
     }
     this.vspace(vb, glue(10, 3, 2));
@@ -1480,8 +1513,20 @@ export class Typesetter {
 
   private figure(b: Extract<Block, { t: "Figure" }>, vb: VListBuilder, env: Env): void {
     const fig = this.figureBox(b, env.width, false);
-    vb.mark({ t: "float", content: fig, placement: "here" });
+    this.float(fig, vb, env);
     this.afterHeading = false;
+  }
+
+  /** Whether the blocks being set stand in a column beside others. */
+  private inColumn = false;
+
+  /** A captioned figure or table: free to move to the top of a page, except in a column, which it would leave. */
+  private float(content: VBox, vb: VListBuilder, env: Env): void {
+    if (!this.inColumn) return void vb.mark({ t: "float", content, placement: "here" });
+    this.vspace(vb, glue(8, 3, 2));
+    vb.noInterline();
+    vb.box(this.shifted(hpack([content]).box, env));
+    this.vspace(vb, glue(8, 3, 2));
   }
 
   /** The caption of the figure being set: it describes a picture that has no description of its own. */
@@ -1564,6 +1609,15 @@ export class Typesetter {
 
   private div(b: Extract<Block, { t: "Div" }>, vb: VListBuilder, env: Env): void {
     const t = this.ctx.theme;
+    const space = verticalSpace(b);
+    if (space) {
+      // Glue is dropped at the top of a page. \vspace* stands on an empty line that is not, and so does
+      // space that opens a page on purpose: \vfill above and below a block is how it gets to the middle.
+      const before = vb.list[vb.list.length - 1];
+      if (b.attr.attrs?.keep || !before || (before.t === "penalty" && before.penalty <= -INF_PENALTY)) vb.box(hpack([], { width: env.width }).box);
+      vb.glue(space === "fill" ? glue(0, 1, 0, FILLL) : glue(space));
+      return;
+    }
     const classes = b.attr.classes ?? [];
     const kind = classes.find((c) => ADMONITIONS.has(c));
     if (b.attr.id) vb.mark({ t: "anchor", id: b.attr.id });
@@ -1597,7 +1651,7 @@ export class Typesetter {
       vb.glue(12);
       return;
     }
-    const align = classes.includes("center") ? "center" : classes.includes("flushright") ? "right" : classes.includes("flushleft") ? "ragged" : undefined;
+    const align = alignOf(classes);
     if (align && !kind) {
       const saved = this.blockAlign;
       this.blockAlign = align;
@@ -1606,7 +1660,7 @@ export class Typesetter {
       return;
     }
     if (!kind) {
-      this.blocks(b.blocks, vb, env);
+      if (!classes.includes("columns") || !this.columns(b, vb, env)) this.blocks(b.blocks, vb, env);
       return;
     }
     const pad = 8;
@@ -1655,6 +1709,75 @@ export class Typesetter {
     vb.prevDepth = dp;
     this.vspace(vb, glue(10, 3, 2));
     this.afterHeading = true;
+  }
+
+  /**
+   * Columns side by side, their tops level. Longer than the page, each goes on in its own column on the
+   * next one. False when there are not two columns, or they would be too narrow to read.
+   */
+  private columns(b: Extract<Block, { t: "Div" }>, vb: VListBuilder, env: Env): boolean {
+    const t = this.ctx.theme;
+    const cols = columnsOf(b);
+    if (!cols) return false;
+    const gap = t.size * 2;
+    const room = env.width - gap * (cols.length - 1);
+    const widths = columnShares(cols).map((s) => s * room);
+    if (widths.some((w) => w < t.size * 5)) return false;
+    const parts = cols.map((c, k) => {
+      const inner = new VListBuilder({ baselineSkip: t.baselineSkip, lineSkip: 1, lineSkipLimit: 0 });
+      if (c.attr.id) inner.mark({ t: "anchor", id: c.attr.id });
+      const align = alignOf(c.attr.classes);
+      const saved = this.blockAlign;
+      const nested = this.inColumn;
+      if (align) this.blockAlign = align;
+      this.inColumn = true;
+      this.afterHeading = false;
+      this.blocks(c.blocks, inner, { width: widths[k]!, shift: 0 }, { noIndentFirst: true });
+      this.inColumn = nested;
+      this.blockAlign = saved;
+      const list = [...inner.list];
+      // Space over a first heading would set the columns' tops apart.
+      const first = list.findIndex((n) => n.t !== "glue" && n.t !== "kern" && n.t !== "penalty" && n.t !== "anchor");
+      return vpack(list.filter((n, j) => j >= first || n.t === "anchor")).box;
+    });
+    const empty: VBox = vpack([]).box;
+    // Level at the top, which counts as a line of text, so the lines above and below keep their distance.
+    const rise = (v: VBox): number => (v.children.find((n) => n.t === "hbox") as HBox | undefined)?.height ?? 0;
+    const lineOf = (now: readonly VBox[]): number => Math.min(t.baselineSkip, Math.max(...now.map(rise)));
+    // A first line without tall letters comes down to its neighbor's; a picture stays at the top.
+    const dropOf = (v: VBox, line: number): number => (v.children.length && line > rise(v) && line - rise(v) < t.size * 0.5 ? line - rise(v) : 0);
+    const row = (now: readonly VBox[]): HBox => {
+      const children: HNode[] = [];
+      const line = lineOf(now);
+      now.forEach((v, k) => {
+        if (k) children.push(kern(gap));
+        const drop = dropOf(v, line);
+        const inside = drop ? [kern(drop), ...v.children] : v.children;
+        children.push(hpack([{ ...v, children: inside, height: line, depth: Math.max(0, v.height + v.depth + drop - line) }, glue(0, 1, 0, FIL)], { width: widths[k]! }).box);
+      });
+      return this.shifted(hpack(children, { width: env.width }).box, env);
+    };
+    const set = (now: readonly VBox[]): HBox =>
+      setSplitter(row(now), {
+        split: (height) => {
+          const line = lineOf(now);
+          const halves = now.map((v) => {
+            const room = height - dropOf(v, line);
+            return v.height + v.depth <= room ? { first: v, rest: null } : vsplit(v, room);
+          });
+          if (halves.some((h) => !h) || halves.every((h) => !h!.rest)) return null;
+          return { first: row(halves.map((h) => h!.first)), rest: set(halves.map((h) => h!.rest ?? empty)) };
+        },
+        used: () => {},
+      });
+    const headed = cols.some((c) => c.blocks[0]?.t === "Heading");
+    this.vspace(vb, glue(Math.max(t.parSkip.width, t.size * (headed ? 1.1 : 0.6)), 3, 1));
+    vb.box(this.repair ? set(parts) : row(parts));
+    // The last line of the longer column is what the next line keeps its distance from.
+    vb.prevDepth = t.size * 0.25;
+    this.vspace(vb, glue(Math.max(t.parSkip.width, t.size * 0.8), 3, 1));
+    this.afterHeading = false;
+    return true;
   }
 
   /** Pseudocode: one line per Div, indented by depth, numbered every n lines when asked. */
@@ -1807,9 +1930,6 @@ export class Typesetter {
     this.afterHeading = false;
   }
 }
-
-/** LaTeX's size switches relative to the body size (its 10pt class: \large is 12pt, \Huge 24.88pt). */
-const SIZE_FACTORS: Record<string, number> = { tiny: 0.5, scriptsize: 0.7, footnotesize: 0.8, small: 0.9, large: 1.2, Large: 1.44, LARGE: 1.728, huge: 2.074, Huge: 2.488 };
 
 /** PDF names for the ways a list is numbered (ast.ts: List.style). */
 const LIST_NUMBERING: Record<string, StructNode["numbering"]> = { "lower-alpha": "LowerAlpha", "upper-alpha": "UpperAlpha", "lower-roman": "LowerRoman", "upper-roman": "UpperRoman" };

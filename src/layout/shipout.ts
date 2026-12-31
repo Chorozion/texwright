@@ -21,6 +21,8 @@ export interface ShipOptions {
   /** Color of text and rules that have none of their own (black), and of the page (left unpainted). */
   ink?: Color;
   background?: Color;
+  /** A border around the page, halfway into the narrowest margin. */
+  frame?: { double: boolean; color?: Color };
   /** Say which element everything drawn belongs to (a tagged PDF), when the writer can take it. */
   tagged?: boolean;
 }
@@ -90,6 +92,27 @@ function emitOps(page: PdfPage, ops: DrawOp[]): void {
   while (depth-- > 0) page.restore();
 }
 
+/** Where a page's border runs, from the paper's edge: halfway out in the margin. */
+export function frameBand(m: ShipOptions["margins"], double: boolean): [number, number] {
+  const inset = Math.max(9, Math.min(36, Math.min(m.top, m.left, m.right ?? m.left, m.bottom ?? m.top) * 0.5));
+  return [inset, inset + (double ? 4.1 : 1.2)];
+}
+
+function drawFrame(page: PdfPage, o: ShipOptions): void {
+  const color = o.frame!.color ?? o.ink ?? [0, 0, 0];
+  const line = (inset: number, thick: number): void => {
+    const w = o.pageWidth - 2 * inset;
+    const h = o.pageHeight - 2 * inset;
+    page.rect(inset, inset, w, thick, color);
+    page.rect(inset, inset + h - thick, w, thick, color);
+    page.rect(inset, inset + thick, thick, h - 2 * thick, color);
+    page.rect(inset + w - thick, inset + thick, thick, h - 2 * thick, color);
+  };
+  const [inset] = frameBand(o.margins, !!o.frame!.double);
+  line(inset, 1.2);
+  if (o.frame!.double) line(inset + 3.6, 0.5);
+}
+
 /**
  * Ships one page: adds it to the writer and draws the box. Pass the same
  * Walker for consecutive pages so a link that crosses a page break continues.
@@ -97,6 +120,7 @@ function emitOps(page: PdfPage, ops: DrawOp[]): void {
 export function shipPage(writer: PdfDocumentWriter, box: VBox, opts: ShipOptions, walker?: { use(page: PdfPage, opts: ShipOptions): Walker }): PdfPage {
   const page = writer.addPage(opts.pageWidth, opts.pageHeight);
   if (opts.background) page.rect(0, 0, opts.pageWidth, opts.pageHeight, opts.background);
+  if (opts.frame) drawFrame(page, opts);
   const w = walker ? walker.use(page, opts) : makeWalker(writer).use(page, opts);
   w.vbox(box, 0, 0);
   w.endPage();
@@ -165,7 +189,7 @@ export function shipout(writer: PdfDocumentWriter, pages: readonly Shippable[], 
   const out: PdfPage[] = [];
   for (const p of pages) {
     const o: ShipOptions =
-      "box" in p ? { pageWidth: p.pageWidth ?? opts.pageWidth, pageHeight: p.pageHeight ?? opts.pageHeight, margins: p.margins ?? opts.margins, ink: opts.ink, background: opts.background, tagged: opts.tagged } : opts;
+      "box" in p ? { pageWidth: p.pageWidth ?? opts.pageWidth, pageHeight: p.pageHeight ?? opts.pageHeight, margins: p.margins ?? opts.margins, ink: opts.ink, background: opts.background, frame: opts.frame, tagged: opts.tagged } : opts;
     out.push(shipPage(writer, "box" in p ? p.box : p, o, bound));
   }
   bound.walker.finish();

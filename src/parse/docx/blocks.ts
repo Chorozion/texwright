@@ -88,6 +88,11 @@ export class BlockBuilder {
     return x.t === "para" && x.pieces.every((p) => p.k === "bookmark" || p.k === "break" || (p.k === "tab" && !line) || (p.k === "text" && !p.text.trim() && !p.marks.includes("underline")));
   }
 
+  /** The room an empty line of ours stands for. It is set on the paragraph; the lines between our tables have theirs from a style. */
+  space(x: ParaItem): number | "fill" | undefined {
+    return this.r.own && x.p.space !== x.style.p.space ? x.p.space : undefined;
+  }
+
   /** Pictures and nothing else. */
   private pictures(x: Item | undefined): boolean {
     if (x?.t !== "para" || x.style.role === "heading") return false;
@@ -342,7 +347,10 @@ export class BlockBuilder {
 
     if (role === "rule" || (!this.r.own && this.empty(x) && x.p.border === "bottom" && x.pieces.every((p) => p.k === "bookmark"))) return one({ t: "HorizontalRule" });
     if (this.listed(x)) return this.list(items, i, env);
-    if (this.empty(x)) return one(undefined);
+    if (this.empty(x)) {
+      const space = this.space(x);
+      return one(space ? { t: "Div", attr: space === "fill" ? { classes: ["vfill"] } : { classes: ["vspace"], attrs: { height: `${space}pt` } }, blocks: [] } : undefined);
+    }
     if (role === "spacer" && !x.pieces.some((p) => p.k !== "bookmark")) return one(undefined);
 
     if (role === "heading" || (role === "title" && env.top)) return { out: this.heading(x, env), next: i + 1 };
@@ -769,7 +777,19 @@ export class BlockBuilder {
         const classes = rest.split(" ").filter(Boolean);
         const b: Block = { t: "Div", attr: { classes }, blocks: [] };
         claim(b);
+        const row = classes.includes("columns") ? x.items.find((y): y is Extract<Item, { t: "box" }> => y.t === "box" && y.tag === "row") : undefined;
         if (classes.includes("algorithmic")) this.pseudocode(b, x.items);
+        // Our own columns: a cell holds one, its own div inside.
+        else if (row) b.blocks = row.items.flatMap((c) => {
+          const made = c.t === "box" ? this.build(c.items, inner) : [];
+          let col = made.find((y): y is Of<"Div"> => y.t === "Div" && !!y.attr.classes?.includes("column"));
+          // One left empty for its room, or one whose text was typed in Word, is a column all the same.
+          const bare = !col && c.t === "box";
+          if (bare) col = { t: "Div", attr: { classes: ["column"] }, blocks: made };
+          const width = c.t === "box" ? c.attrs?.width : undefined;
+          if (col && width) col.attr = { ...col.attr, attrs: { ...col.attr.attrs, width } };
+          return bare ? [col!] : made;
+        });
         else b.blocks = this.build(x.items, inner);
         return [...page, b];
       }

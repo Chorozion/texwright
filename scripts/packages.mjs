@@ -29,7 +29,7 @@ const { createMcpServer } = await import(pathToFileURL(join(root, "dist/src/mcp.
 /** What the engine needs at run time: the bundle and its data, not the module files or type declarations. */
 const RUNTIME = ["dist/cli.mjs", "dist/worker.mjs", "dist/texwright-core.js", "dist/texwright.mjs", "themes", "brands", "fonts", "hyphenation", "native/texwright.wasm", "templates", "AGENTS.md", "CHEATSHEET.md", "LICENSE", "THIRD-PARTY-NOTICES.md"];
 const about = {
-  description: "Documents, slides and Office files from Markdown, LaTeX or JSON, with checks an agent can act on",
+  description: "Reports, résumés, invoices, menus, slides and charts as PDF, Word and PowerPoint files, from text, with checks an agent can act on",
   author: { name: "Thomas Garren (SOPHIA XT LLC)", url: "https://sophiaxt.com" },
   homepage: pkg.homepage ?? "https://github.com/Chorozion/texwright",
   license: pkg.license,
@@ -88,7 +88,7 @@ write(join(extension, "manifest.json"), {
   display_name: "texwright",
   version: pkg.version,
   description: about.description,
-  long_description: "Write a report, paper, letter or slide deck as text and get a finished PDF, Word, PowerPoint or web page. Equations, citations, charts, diagrams and your company's branding are built in. It works in the one folder you choose, on this computer, and sends nothing anywhere.",
+  long_description: "Write a report, paper, letter, résumé, invoice, menu, certificate or slide deck as text and get a finished PDF, Word, PowerPoint or web page. Equations, citations, charts, diagrams and your company's branding are built in. It works in the one folder you choose, on this computer, and sends nothing anywhere.",
   author: about.author,
   repository: { type: "git", url: "https://github.com/Chorozion/texwright" },
   homepage: about.homepage,

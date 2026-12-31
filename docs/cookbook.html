@@ -189,8 +189,20 @@ pre.tw-raw-latex { padding: 0.6em; white-space: pre-wrap; font-size: 8.5pt; }
 em em, .tw-thm-theorem em, .tw-thm-lemma em, .tw-thm-corollary em, .tw-thm-proposition em, .tw-thm-conjecture em, .tw-thm-claim em { font-style: normal; }
 
 /* LaTeX alignment environments */
+/* Columns side by side; one under the other on a narrow screen. */
+.columns { display: flex; gap: 2em; margin: 0.8em 0; align-items: flex-start; }
+.columns > .column { min-width: 0; }
+.columns > .column > :first-child { margin-top: 0; }
+.columns > .column > p:first-child { text-indent: 0; }
+@media screen and (max-width: 40em) { .columns { flex-direction: column; } }
+/* A line whose parts are pushed apart: \hfill, \dotfill and \hrulefill. */
+.tw-row { display: flex; align-items: baseline; text-indent: 0; }
+.tw-hfill, .tw-dotfill, .tw-hrulefill { flex: 1 1 1em; margin: 0 0.4em; }
+.tw-dotfill { border-bottom: 1.2pt dotted currentColor; }
+.tw-hrulefill { border-bottom: 0.5pt solid currentColor; }
 div.center { text-align: center; }
 div.flushright { text-align: right; }
+.center > p, .flushright > p { text-align: inherit; }
 div.flushleft { text-align: left; }
 
 /* Pseudocode: algorithm floats and algorithmic lines */
@@ -222,6 +234,7 @@ td[rowspan], th[rowspan] { vertical-align: middle; }
 tr.tw-rule-above > td { border-top: 0.4pt solid var(--tw-rule, #000); }
 
 .tw-diagram{display:inline-block;max-width:100%}.tw-diagram svg{display:block;max-width:100%;height:auto;margin:0 auto}
+
 
 </style>
 </head>

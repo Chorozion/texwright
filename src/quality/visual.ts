@@ -488,10 +488,17 @@ function judge(px: Uint8Array, notes: Notes, page: number, count: number, g: Pag
       c.n++;
     }
   };
+  // The border a document asks for is no stray mark, and no text on the lines it passes.
+  const [from, to] = g.border ? [Math.floor(g.border[0] * k) - 1, Math.ceil(g.border[1] * k) + 1] : [1, 0];
+  const onFrame = (x: number, y: number): boolean => {
+    const d = Math.min(x, y, w - 1 - x, h - 1 - y);
+    return d >= from && d <= to;
+  };
   for (let y = 0, i = 0; y < h; y++) {
     let any = false;
     for (let x = 0; x < w; x++, i += 4) {
       if (all[i >> 2] === same) continue;
+      if (g.border && onFrame(x, y)) continue;
       if (Math.abs(px[i]! - bg[0]!) + Math.abs(px[i + 1]! - bg[1]!) + Math.abs(px[i + 2]! - bg[2]!) < 48) continue;
       ink++;
       any = true;

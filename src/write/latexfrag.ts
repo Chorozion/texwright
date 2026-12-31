@@ -11,7 +11,7 @@
  *
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
-import type { Align, Block, Inline, TableCell } from "../ast.js";
+import { type Align, type Block, type Inline, type TableCell, verticalSpace } from "../ast.js";
 
 export interface TexOptions {
   /** Told about each thing that has no LaTeX form here, in a few words. */
@@ -227,6 +227,8 @@ function texBlock(b: Block, o: TexOptions): string {
       return width ? env("subfigure", body.join("\n"), `{${texLength(width)}}`) : env("figure", body.join("\n"));
     }
     case "Div": {
+      const space = verticalSpace(b);
+      if (space) return space === "fill" ? "\\vfill" : `\\vspace{${space}pt}`;
       const name = b.attr.classes?.[0] ?? "";
       if (name === "algorithmic" && !o.flat) return algorithmic(b, o);
       const body = texBlocks(b.blocks, o);

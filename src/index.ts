@@ -25,6 +25,7 @@ import { type BibSource, processCitations } from "./transform/citations.js";
 import { liftImageAlt } from "./transform/imagealt.js";
 import { type Numbering, allInlines, numberDocument } from "./transform/numbering.js";
 import { liftMacros } from "./transform/math.js";
+import { placeHtml } from "./transform/htmlplace.js";
 import { convertRawLatex } from "./transform/rawlatex.js";
 import { renderDocumentDiagrams } from "./transform/diagrams.js";
 import { renderDocumentTikz } from "./transform/tikz.js";
@@ -32,12 +33,12 @@ import { isInside, listThemes, themeCss, withoutFontData } from "./write/assets.
 import { type CitationOutput, type HtmlOptions, type WriteContext, writeHtml } from "./write/html.js";
 import { writeMarkdown } from "./write/markdown.js";
 import { type MediaFile, movePaths, takePictures } from "./write/pictures.js";
-import { type LayoutOptions, documentLayout, frontMatterLocator, withBrandLayout } from "./layoutopts.js";
+import { type LayoutOptions, documentLayout, dressOf, frontMatterLocator, withBrandLayout } from "./layoutopts.js";
 import { type PdfInput, type PdfLayoutOptions, layoutPages, typesetPdfAside } from "./typeset/index.js";
 import type { AnchorInfo } from "./layout/pagebuilder.js";
 import { type RenderedPage, renderPages } from "./raster/index.js";
 import { fitToPages } from "./fit.js";
-import { shipout } from "./layout/index.js";
+import { frameBand, shipout } from "./layout/index.js";
 import { lintDocument } from "./lint.js";
 import { checkAccessibility } from "./quality/accessibility.js";
 import { type Finding, findingOf } from "./quality/findings.js";
@@ -323,8 +324,10 @@ function prepareSteps(opts: Omit<ConvertOptions, "to"> & { to?: OutputFormat }, 
   // As Markdown a document stays what its author wrote: diagrams as text, references and citations by name.
   if (opts.to !== "md" || from === "latex") guardDepth(() => convertRawLatex(doc, ctx), diagnostics, ctx.file);
   if (opts.to === "md") return { ...nothing(ctx, diagnostics), doc, failed: false };
+  // The web page keeps its tags, and the Word writer reads them itself.
+  if (opts.to !== "html" && opts.to !== "docx") placeHtml(doc);
   // Read only when there is a chart to color; problems with the brand are reported once.
-  renderDocumentDiagrams(doc, diagnostics, ctx.file, () => brandOf(doc, ctx, opts)?.colors.chart);
+  renderDocumentDiagrams(doc, diagnostics, ctx.file, () => brandOf(doc, ctx, opts)?.colors.chart, (path) => ctx.readFile(path));
   renderDocumentTikz(doc, diagnostics, ctx.file, (path) => ctx.readFile(path));
   const numbering = numberDocument(doc, diagnostics);
 
@@ -525,7 +528,7 @@ function brandOf(doc: Document, ctx: ParseContext, opts: Omit<ConvertOptions, "t
   let brand = brands.get(doc);
   if (!brand) {
     const images = { baseDir: ctx.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: false, embed: false };
-    brand = documentBrand(opts.brand, doc.meta, images, ctx.diagnostics, frontMatterLocator(ctx.diagnostics, ctx.file), opts.brandPaths);
+    brand = documentBrand(opts.brand, doc.meta, images, ctx.diagnostics, frontMatterLocator(ctx.diagnostics, ctx.file), opts.brandPaths, opts.theme ?? (typeof doc.meta.extra?.theme === "string" ? doc.meta.extra.theme.trim() : undefined));
     brands.set(doc, brand);
   }
   return brand === DEFAULT_BRAND ? undefined : brand;
@@ -704,7 +707,7 @@ export function check(opts: Omit<ConvertOptions, "to" | "output">): { ok: boolea
   const wctx: WriteContext = { doc: p.doc, numbering: p.numbering, citations: p.citations, macros: p.doc.meta.macros ?? {}, diagnostics: p.diagnostics, mathCache: new WeakMap() };
   try {
     const { layout, brand, branded } = lookOf(p, opts);
-    const html = { ...htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics), brand: branded };
+    const html = { ...htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics), brand: branded, dress: dressOf(layout) };
     const images = { ...html.images, embed: false };
     // Slides are laid out instead: what overflows or collides is only known then.
     if (wantsDeck(opts, p.doc)) deck(wctx, images, brand);
@@ -746,7 +749,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
     const base = htmlOptions({ ...opts, theme: layout.theme }, p.baseDir, diagnostics);
     if (opts.to === "html") {
       try {
-        data = writeHtml({ ...wctx, doc: withoutNotes(doc) }, { ...base, brand: branded, footer: layout.footer });
+        data = writeHtml({ ...wctx, doc: withoutNotes(doc) }, { ...base, brand: branded, dress: dressOf(layout), footer: layout.footer });
       } catch (e) {
         reportFailure(e, "writing HTML", diagnostics, p.ctx.file);
       }
@@ -876,6 +879,7 @@ function pdfSetup(p: ReturnType<typeof prepare>, opts: Omit<ConvertOptions, "to"
     footer: layout.footer,
     fontSize: layout.fontSize,
     ...(branded ? { brand: branded } : {}),
+    dress: dressOf(layout),
     layoutRepair: layout.layoutRepair,
     tagged: layout.tagged,
     images: { ...base.images, embed: false },
@@ -990,7 +994,7 @@ export function quality(opts: QualityOptions): QualityReport {
       laid = layoutPages(input, pdfLayout, writer, { elements: true });
       if (opts.visual !== false) {
         const { pages, ship } = laid;
-        writer.look(pages.length, (n) => ({ pageWidth: pages[n - 1]!.pageWidth ?? ship.pageWidth, pageHeight: pages[n - 1]!.pageHeight ?? ship.pageHeight, margins: pages[n - 1]!.margins ?? ship.margins, head: ship.head, leftover: n > 1 && !pages[n - 2]!.ended }));
+        writer.look(pages.length, (n) => ({ pageWidth: pages[n - 1]!.pageWidth ?? ship.pageWidth, pageHeight: pages[n - 1]!.pageHeight ?? ship.pageHeight, margins: pages[n - 1]!.margins ?? ship.margins, head: ship.head, leftover: n > 1 && !pages[n - 2]!.ended, ...(ship.frame ? { border: frameBand(pages[n - 1]!.margins ?? ship.margins, !!ship.frame.double) } : {}) }));
         shipout(writer, pages, ship);
         visual = writer.result();
       }

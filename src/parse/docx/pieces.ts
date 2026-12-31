@@ -14,7 +14,7 @@ import type { Attr, Block, Inline } from "../../ast.js";
 
 /**
  * One property of a run: "bold", "italic", "underline", "strike", "smallCaps", "superscript",
- * "subscript", "code", "mark", "color:#ff0000", "size:small", "lang:de".
+ * "subscript", "code", "mark", "color:#ff0000", "size:small", "size:28pt", "lang:de".
  */
 export type Mark = string;
 

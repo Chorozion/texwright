@@ -66,7 +66,7 @@ Usage
                                        render, then again on every change to it or a file it uses
   texwright schema [document|diagnostics|report]
   texwright guide [--short]            writing guide for people and AI agents (--short: one-page cheat sheet)
-  texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, letter, memo, proposal, slides, brand
+  texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, invoice, menu, certificate, letter, memo, proposal, slides, brand
   texwright codes                      list diagnostic codes
   texwright explain <code>             what a code means, its usual cause, and an example of the repair
   texwright themes                     list themes
@@ -93,7 +93,7 @@ Document
       --bibliography <file>  (repeatable)   --citation-style <numeric|author-year>
 
 Layout
-      --theme <article|modern|compact>     --css <file> (repeatable)
+      --theme <article|modern|compact|elegant>  --css <file> (repeatable)
       --brand <name|file>    company colors, fonts, logo and page setup (brands/<name>.yaml)
       --template <file.docx> (Word output) keep that file's styles, page setup, headers and footers
       --slides               lay the document out as slides (PowerPoint output always does)

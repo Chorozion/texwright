@@ -29,7 +29,7 @@ import { type LayoutOptions, documentLayout } from "./layoutopts.js";
 import { contrast } from "./lint.js";
 import type { Color } from "./layout/types.js";
 import { rasterSize } from "./svg/image.js";
-import { parseColor } from "./math/parser.js";
+import { cssColor } from "./util/color.js";
 import { documentFamily } from "./typeset/brandfonts.js";
 import { type Family, lengthPt } from "./typeset/style.js";
 import { noteRead } from "./util/reads.js";
@@ -90,6 +90,8 @@ export interface Brand {
   logoOnDark?: BrandLogo;
   /** Page setup for documents that don't set their own. */
   document: LayoutOptions;
+  /** The colors that were written, before the others were worked out from them. */
+  given?: Partial<BrandColors>;
   slides: {
     size: "16:9" | "4:3";
     /** Points. Body text is never shrunk below `minSize`. */
@@ -185,7 +187,7 @@ const TOP = ["name", "description", "colors", "fonts", "logo", "document", "slid
 const COLOR_KEYS = ["primary", "secondary", "accent", "text", "background", "muted", "surface", "rule", "link", "on-primary", "chart"] as const;
 const FONT_KEYS = ["heading", "body", "mono"] as const;
 const LOGO_KEYS = ["file", "dark", "alt", "width"] as const;
-const DOCUMENT_KEYS = ["theme", "papersize", "landscape", "margin", "fontsize", "header", "footer", "page-numbers"] as const;
+const DOCUMENT_KEYS = ["theme", "papersize", "landscape", "margin", "fontsize", "header", "footer", "page-numbers", "title-align", "heading-align", "heading-rule", "frame"] as const;
 const SLIDE_KEYS = ["size", "title-size", "body-size", "min-size", "footer", "numbers", "title-style"] as const;
 /** Other spellings people (and models) reach for. */
 const ALIASES: Record<string, string> = {
@@ -355,20 +357,7 @@ class BrandReader {
     const d = DEFAULT_BRAND;
     const top = this.section(value, [], TOP);
 
-    const colors: Partial<BrandColors> = {};
-    for (const [key, v] of Object.entries(this.section(top.colors, ["colors"], COLOR_KEYS))) {
-      if (key === "chart") {
-        const list = (Array.isArray(v) ? v : [v]).slice(0, 24).map((c) => this.color(c, ["colors", "chart"])).filter((c): c is string => !!c);
-        if (list.length) colors.chart = list;
-      } else {
-        const c = this.color(v, ["colors", key]);
-        if (c) colors[key === "on-primary" ? "onPrimary" : (key as "primary")] = c;
-      }
-    }
-    // `primary: #0a5c36` without quotes is an empty value and a comment.
-    if (isMap(top.colors)) for (const [k, v] of Object.entries(top.colors)) if (v === null) this.color(undefined, ["colors", k]);
-    const full = fillColors(colors);
-    this.checkContrast(full, colors);
+    const { full, given } = this.palette(top.colors, {});
 
     const fontMap = this.section(typeof top.fonts === "string" ? { heading: top.fonts, body: top.fonts } : top.fonts, ["fonts"], FONT_KEYS);
     const names = { ...d.fonts.names };
@@ -421,10 +410,30 @@ class BrandReader {
     const footer = this.text(sl.footer, ["slides", "footer"]) ?? document.footer;
     if (footer) slides.footer = footer;
 
-    const brand: Brand = { name: this.text(top.name, ["name"]) ?? fallbackName, colors: full, fonts: { ...fontMap, names, families }, document, slides };
+    const brand: Brand = { name: this.text(top.name, ["name"]) ?? fallbackName, colors: full, fonts: { ...fontMap, names, families }, document, slides, given };
     if (logo) brand.logo = logo;
     if (logoOnDark) brand.logoOnDark = logoOnDark;
     return brand;
+  }
+
+  /** The colors written, over `under`, with the rest worked out from them. */
+  palette(value: unknown, under: Partial<BrandColors>): { full: BrandColors; given: Partial<BrandColors> } {
+    const colors: Partial<BrandColors> = {};
+    for (const [key, v] of Object.entries(this.section(value, ["colors"], COLOR_KEYS))) {
+      if (key === "chart") {
+        const list = (Array.isArray(v) ? v : [v]).slice(0, 24).map((c) => this.color(c, ["colors", "chart"])).filter((c): c is string => !!c);
+        if (list.length) colors.chart = list;
+      } else {
+        const c = this.color(v, ["colors", key]);
+        if (c) colors[key === "on-primary" ? "onPrimary" : (key as "primary")] = c;
+      }
+    }
+    // `primary: #0a5c36` without quotes is an empty value and a comment.
+    if (isMap(value)) for (const [k, v] of Object.entries(value)) if (v === null) this.color(undefined, ["colors", k]);
+    const given = { ...under, ...colors };
+    const full = fillColors(given);
+    this.checkContrast(full, colors);
+    return { full, given };
   }
 
   /** Pairs that carry text, where at least one of the two was chosen by the brand. */
@@ -445,13 +454,6 @@ class BrandReader {
       });
     }
   }
-}
-
-/** "#rgb", "#rrggbb", "rgb(1, 2, 3)" or a color name as "#rrggbb". */
-function cssColor(s: string): string | undefined {
-  const m = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)$/i.exec(s);
-  const c = m ? parseColor(`${m[1]},${m[2]},${m[3]}`, "RGB") : /^[0-9a-f]{6}$/i.test(s) ? parseColor(`#${s}`) : /^(#[0-9a-f]{3,6}|[a-z]+)$/i.test(s) ? parseColor(s) : null;
-  return c ? hex(c) : undefined;
 }
 
 /** An SVG's size in user units, from width and height or the viewBox. */
@@ -510,13 +512,32 @@ function findBrand(spec: string, images: ImagePolicy): { file: string; bundled?:
   return undefined;
 }
 
+/** What a theme's own look starts from, when a document changes only some of its colors. */
+const THEME_COLORS: Record<string, Partial<BrandColors>> = { elegant: { primary: "#7a4d1f", accent: "#b28e5e", text: "#2d241c" } };
+
 /**
- * The brand for a document: `spec` (an option) first, then the document's own `brand`, then the
+ * The brand a document is set in: the one it asks for (askedBrand), with the document's own `colors`
+ * over it. DEFAULT_BRAND itself when it asks for neither.
+ */
+export function documentBrand(spec: string | undefined, meta: Meta, images: ImagePolicy, diagnostics: Diagnostics, locate?: (key: string) => Pos | undefined, brandPaths: readonly string[] = [], theme?: string): Brand {
+  const brand = askedBrand(spec, meta, images, diagnostics, locate, brandPaths);
+  const own = meta.extra?.colors;
+  if (own === undefined || own === null || own === "") return brand;
+  const at = locate?.("colors");
+  const lines = at && diagnostics.sourceLines(at.file);
+  const reader = new BrandReader(images, diagnostics, new KeyFinder(lines ? at.file : undefined, lines ?? [], at));
+  const { full, given } = reader.palette(typeof own === "string" ? { primary: own } : own, brand.given ?? THEME_COLORS[theme ?? ""] ?? {});
+  // Nothing in it could be read: the look stays as it was, and the reader has said why.
+  return Object.keys(given).length || brand !== DEFAULT_BRAND ? { ...brand, colors: full, given } : brand;
+}
+
+/**
+ * The brand asked for: `spec` (an option) first, then the document's own `brand`, then the
  * default, which is DEFAULT_BRAND itself, so callers can tell that no brand was asked for.
  * `brandPaths` are more folders a brand file may be in (the caller's own, not the document's).
  * Problems are BRAND001 and BRAND002; the result is always usable.
  */
-export function documentBrand(spec: string | undefined, meta: Meta, images: ImagePolicy, diagnostics: Diagnostics, locate?: (key: string) => Pos | undefined, brandPaths: readonly string[] = []): Brand {
+function askedBrand(spec: string | undefined, meta: Meta, images: ImagePolicy, diagnostics: Diagnostics, locate?: (key: string) => Pos | undefined, brandPaths: readonly string[] = []): Brand {
   const asked = spec ?? meta.extra?.brand;
   if (asked === undefined || asked === null || asked === "" || asked === false || asked === "default" || asked === "none") return DEFAULT_BRAND;
   const at = spec === undefined ? locate?.("brand") : undefined;

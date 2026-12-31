@@ -554,7 +554,7 @@ export class DocxReader {
     if (this.own && r.size && (!role || role === "link" || role === "code")) {
       const factor = r.size / this.styles.size;
       const name = Object.keys(SIZES).find((k) => Math.abs(SIZES[k]! - factor) < 0.03);
-      if (name && Math.abs(r.size - (s.size ?? this.styles.size)) > 0.3) out.push(`size:${name}`);
+      if (Math.abs(r.size - (s.size ?? this.styles.size)) > 0.3) out.push(`size:${name ?? `${r.size}pt`}`);
     }
     if (this.own && r.lang && primary(r.lang) !== primary(this.styles.lang ?? "en")) out.push(`lang:${shortLang(r.lang)}`);
     // In a document that is all in a typewriter face the face says nothing.

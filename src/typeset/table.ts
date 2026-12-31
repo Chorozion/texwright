@@ -9,7 +9,7 @@
  * @author Thomas G. and Sophia, SOPHIA XT LLC (sophiaxt.com)
  */
 
-import { type Block, type Inline, type Pos, type TableCell, headedByRow } from "../ast.js";
+import { type Block, type Inline, type Pos, type TableCell, headedByRow, tablePlace, tableShare } from "../ast.js";
 import { type LineBreakResult, VListBuilder, breakParagraph, glue, hpack, kern, nodeOf, setStruct, tagBox, vpack } from "../layout/index.js";
 import type { ElementTag, StructNode } from "../layout/tags.js";
 import type { HBox, HNode, Rule, VBox, VNode } from "../layout/types.js";
@@ -29,7 +29,7 @@ export interface TableHost {
 }
 
 export interface SetTable {
-  /** The whole table, centred in the column. */
+  /** The whole table, in a box as wide as the column. */
   box: HBox;
   fit: TableFit;
   /** What gave way to make it fit, for a reader: "text 10pt to 8.5pt". Empty when nothing did. */
@@ -173,6 +173,15 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
     fit = usual(spare > 0 && total > 0 ? floor.map((w, k) => w + (spare * want[k]!) / total) : floor);
   }
   if (!fit) return null;
+  const asked = tableShare(b);
+  if (asked) {
+    // Room to spare goes to the columns of words, so numbers stay near their headings.
+    const spare = width * asked - fit.widths.reduce((a, w) => a + w, 0) - 2 * fit.pad * ncol;
+    const words = fit.widths.map((w, k) => (["left", null, undefined].includes(b.align[k]) ? w : 0));
+    const by = words.some((w) => w) ? words : fit.widths;
+    const total = by.reduce((a, w) => a + w, 0);
+    if (spare > 0.01) fit = { ...fit, widths: fit.widths.map((w, k) => w + (spare * by[k]!) / total) };
+  }
   const { widths, pad, level: maxLevel } = fit;
   const size = base * fit.scale;
   const tableWidth = widths.reduce((a, w) => a + w, 0) + 2 * pad * ncol;
@@ -215,6 +224,7 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
     const firstH = (v.children.find((x) => x.t === "hbox") as HBox | undefined)?.height ?? 0;
     return { box: tagBox(hpack([{ ...v, height: firstH, depth: v.height + v.depth - firstH }], { width: w }).box, tag), lastDepth: v.depth };
   };
+  let wraps = false;
   const rowOf = (r: TableCell[], head: boolean, at: number[]): Row => {
     const children: HNode[] = [];
     const tall: Row["tall"] = [];
@@ -231,6 +241,10 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
           cell.height = Math.min(cell.height, size * 0.75);
           cell.depth = Math.min(cell.depth, size * 0.3);
         }
+      } else if (cell.depth > size * 1.1) {
+        // The last line counts as one with tails (g, p), so the room under a row does not hang on its letters.
+        cell.depth += Math.max(0, size * 0.3 - lastDepth);
+        if (!head && cell.depth - lastDepth > size * 0.9) wraps = true;
       }
       children.push(kern(pad), cell, kern(pad));
       col += c.colspan ?? 1;
@@ -247,6 +261,8 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
   const rule = (thick: number): Rule => ({ t: "rule", height: thick, depth: 0, color: t.ruleColor });
   const heads = b.head.length;
   const ruled = new Set((b.rules ?? []).map((i) => i + heads));
+  // Where text wraps, rows as close as lines would run together: a little room says where each one starts.
+  const apart = wraps ? size * 0.2 : 0;
   /** The rows given (indexes into `set`) between the table's rules, as a vertical list. */
   const stack = (which: readonly number[], again: boolean): VNode[] => {
     const tv = new VListBuilder({ baselineSkip: size * 1.25, lineSkip: 2, lineSkipLimit: 0 });
@@ -258,6 +274,7 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
         tv.rule(rule(isArticle ? 0.4 : 0.5));
         tv.kern(size * 0.4);
       }
+      else if (apart && at > 0 && !set[k]!.head && !set[which[at - 1]!]!.head) tv.kern(apart);
       const row = set[k]!;
       // The header is read once; its copies are for the eye.
       tv.box(again && row.head ? setStruct(repeated(row.box) as HBox, { role: "Artifact" }) : row.box);
@@ -310,9 +327,11 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
       if (pass === 1) list = stack(all, false);
     }
   }
-  const centred = (l: VNode[]): HBox => {
+  const place = tablePlace(b, t.bodySans);
+  const placed = (l: VNode[]): HBox => {
     const box = tagBox(vpack(l).box, tag);
-    return hpack([glue(0, 1, 0, 1), box, glue(0, 1, 0, 1)], { width }).box;
+    const fill = glue(0, 1, 0, 1);
+    return hpack([...(place === "left" ? [] : [fill]), box, ...(place === "right" ? [] : [fill])], { width }).box;
   };
 
   // ---- runs of rows
@@ -344,7 +363,7 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
       if (to === first || (roomy && to - first < 2)) return null;
     }
     const which = [...all.slice(0, heads), ...all.slice(first, to)];
-    return { box: centred(stack(which, from > 0)), next: to - heads };
+    return { box: placed(stack(which, from > 0)), next: to - heads };
   };
 
   const changes: string[] = [];
@@ -352,7 +371,7 @@ export function setTable(b: TableBlock, host: TableHost, width: number, opts: { 
   if (fit.scale !== 1) changes.push(`text ${round(base)}pt to ${round(size)}pt`);
   if (fit.level === 2 && (fit.pad !== PADDING[0] || breaksTokens(least))) changes.push(fit.hyphenate ? "long words hyphenated" : "long words broken at their separators");
   if (fit.level === 3) changes.push("words broken anywhere");
-  return { box: centred(list), fit, changes, bodyRows: total - heads, chunk };
+  return { box: placed(list), fit, changes, bodyRows: total - heads, chunk };
 }
 
 function round(v: number): number {

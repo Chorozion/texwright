@@ -264,7 +264,9 @@ export function breakParagraph(input: readonly HNode[], options: LineBreakOption
   }
   // Microtype only in justified text: not ragged, not between infinitely stretchable skips.
   const mt: Microtype | undefined = ragged || infiniteGlue(leftSkip) || infiniteGlue(rightSkip) ? undefined : microtypeSettings(options.microtype);
-  if (list.length && list[list.length - 1].t === "glue") list.pop();
+  // Not a rule or dots that run to the end of the line: they are drawn (\hrulefill ends in a kern for this).
+  const end = list[list.length - 1];
+  if (end?.t === "glue" && !end.leader) list.pop();
   if (!list.length) {
     return { lines: [], info: [], breaks: [], badness: [], overfull: [], underfull: [], list: [], pass: 1, demerits: 0, looseness: 0, maxActive: 0 };
   }

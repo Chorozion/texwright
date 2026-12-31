@@ -50,7 +50,7 @@ function themeFile(name: string): string | undefined {
   return css;
 }
 
-export const THEMES = ["article", "modern", "compact"] as const;
+export const THEMES = ["article", "modern", "compact", "elegant"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
 /** A theme's CSS. A first line `/* @extends other *\/` prepends that theme. */

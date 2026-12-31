@@ -164,7 +164,8 @@ describe("values and files that cannot work", () => {
   test("a \\multicolumn over a billion columns, and \\fontsize", async () => {
     reported(latex("\\begin{tabular}{l}\\multicolumn{999999999}{c}{x}\\\\ \\end{tabular}"), "latex", "LTX005", "3:19", /the limit is 1000/);
     const r = await convert({ source: latex("\\fontsize{12}{14}\\selectfont Text."), from: "latex", to: "html" });
-    assert.match(String(r.data), /<p>Text\.<\/p>/);
+    assert.match(String(r.data), /<p><span style="font-size:1\.2em[^"]*">Text\.<\/span>/);
+    reported(latex("\\fontsize{\\big}{14}\\selectfont Text."), "latex", "LTX007", "3:1", /not applied/);
   });
   test("check finds a damaged picture before the render does", () => {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==", "base64");
