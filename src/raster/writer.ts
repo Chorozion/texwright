@@ -79,7 +79,7 @@ class Writer implements RasterWriter, RasterHost {
   private readonly placeholders = new Set<string>();
   private readonly outlines = new Map<Font, Map<number, PathCommand[] | undefined>>();
   private readonly brokenFonts = new Set<Font>();
-  private masks = new Map<Font, Map<string, Map<number, GlyphMask | null>>>();
+  private masks = new Map<Font, Map<number, Map<number, Map<number, GlyphMask | null>>>>();
   private maskBytes = 0;
   private ras: CoverageRasterizer | undefined;
   private count = 0;
@@ -137,17 +137,13 @@ class Writer implements RasterWriter, RasterHost {
     return outline;
   }
 
-  glyphMasks(font: Font, scale: string): Map<number, GlyphMask | null> {
-    let byScale = this.masks.get(font);
-    if (!byScale) {
-      byScale = new Map();
-      this.masks.set(font, byScale);
-    }
-    let masks = byScale.get(scale);
-    if (!masks) {
-      masks = new Map();
-      byScale.set(scale, masks);
-    }
+  glyphMasks(font: Font, scaleX: number, scaleY: number): Map<number, GlyphMask | null> {
+    let byX = this.masks.get(font);
+    if (!byX) this.masks.set(font, (byX = new Map()));
+    let byY = byX.get(scaleX);
+    if (!byY) byX.set(scaleX, (byY = new Map()));
+    let masks = byY.get(scaleY);
+    if (!masks) byY.set(scaleY, (masks = new Map()));
     return masks;
   }
 

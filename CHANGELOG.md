@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `repair` to PDF and the quality report take about a quarter less time on a long document, and somewhat less on a short one: drawn pages are read a pixel at a time instead of a color at a time, and a run of text no longer sets up anything of its own. What they report is unchanged.
+- MCP: the steps of one repair share what was already laid out. The worker used to look at its memory after every step, and with a long document emptied its caches in between; it now looks once it has rested, or at three times the limit.
+
 ## 0.6.1 (2026-12-31)
 
 - MCP: `render_document` and `repair_document` take the format from the ending of `output_path`, as the command line does. Without `to`, asking for report.docx used to write a PDF under that name and answer ok. A `to` that contradicts the ending, or an ending no output has (.doc), is refused with what to write instead.

@@ -59,7 +59,7 @@ export interface WorkerResponse {
   id: number;
   result: IsolatedResult;
 }
-/** What a worker posts after each answer: the memory it holds, in bytes (see WORKER_LIMIT_BYTES). */
+/** What a worker posts once it has rested after an answer: the memory it holds, in bytes (see WORKER_LIMIT_BYTES). */
 export interface WorkerMemory {
   memory: number;
 }
@@ -74,7 +74,8 @@ const idle: Worker[] = [];
 const MAX_IDLE = 1;
 /**
  * What a worker may hold between requests (live heap and buffers; it collects garbage to tell),
- * so that a long-running host stays bounded however many documents pass through. Past it the
+ * so that a long-running host stays bounded however many documents pass through (requests that
+ * follow each other without a pause may take it to three times that). Past it the
  * worker empties its caches, and an idle worker still past it is replaced by a fresh one.
  * TEXWRIGHT_WORKER_MB sets another limit.
  */

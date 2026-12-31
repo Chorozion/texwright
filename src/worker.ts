@@ -81,13 +81,31 @@ function saveCodeCache(): void {
   cache.save = undefined;
 }
 
+/**
+ * How long a worker rests before it looks at its memory. The steps of a repair follow each other
+ * within a few milliseconds and share the caches: emptied in between, a long document was shaped
+ * and broken into lines again for each step.
+ */
+const REST_MS = 300;
+/** Requests that never pause may not put the look off for ever: at this many times the limit it comes at once. */
+const BUSY_FACTOR = 3;
+let rest: NodeJS.Timeout | undefined;
+
+function report(): void {
+  rest = undefined;
+  parentPort?.postMessage({ memory: memory() } satisfies WorkerMemory);
+}
+
 parentPort?.on("message", ({ id, req }: WorkerRequest) => {
+  clearTimeout(rest);
   run(req).then(
     (result) => {
       parentPort?.postMessage({ id, result } satisfies WorkerResponse);
       // After the answer, so that the caller does not wait for the collection.
       setImmediate(() => {
-        parentPort?.postMessage({ memory: memory() } satisfies WorkerMemory);
+        clearTimeout(rest);
+        if (live() > BUSY_FACTOR * WORKER_LIMIT_BYTES) report();
+        else rest = setTimeout(report, REST_MS);
         saveCodeCache();
       });
     },

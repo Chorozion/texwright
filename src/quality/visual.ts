@@ -142,6 +142,8 @@ class WatchedPage implements PdfPage {
   private ctm: Matrix;
   private stack: Matrix[] = [];
   private readonly scale: number;
+  /** The probe's pixels, one number each. */
+  private readonly probed: Int32Array;
 
   constructor(
     private readonly page: PdfPage & { rgba(): Uint8Array | undefined },
@@ -150,6 +152,7 @@ class WatchedPage implements PdfPage {
   ) {
     const { w, h } = notes;
     this.scale = w / page.width;
+    this.probed = whole(probe.rgba()!);
     this.ctm = [w / page.width, 0, 0, -h / page.height, 0, h];
   }
 
@@ -194,10 +197,12 @@ class WatchedPage implements PdfPage {
       return;
     }
     const [x0, y0, x1, y1] = box;
+    const draws = drawing(font);
     for (let k = 0; k < gids.length; k++) {
+      const gid = gids[k]!;
+      if (gid !== 0 && (draws.get(gid) ?? drawsSomething(font, gid, draws))) continue;
       const c = text[k] ?? "";
-      if (!c || INVISIBLE.test(c)) continue;
-      if (gids[k] === 0 || !drawsSomething(font, gids[k]!)) notes.missing.set(c, this.points(box));
+      if (c && !INVISIBLE.test(c)) notes.missing.set(c, this.points(box));
     }
     const m = this.ctm;
     // On the page itself short small runs are scripts of formulas; in a figure they are labels.
@@ -211,7 +216,8 @@ class WatchedPage implements PdfPage {
       return [px[i]! / 255, px[i + 1]! / 255, px[i + 2]! / 255];
     };
     const mid = Math.min(y1 - 1, Math.max(y0, (y0 + y1) >> 1));
-    const under = [at(x0, mid), at(x1 - 1, mid), at((x0 + x1) >> 1, mid)];
+    const under = [at(x0, mid)];
+    for (const c of [at(x1 - 1, mid), at((x0 + x1) >> 1, mid)]) if (!under.some((u) => u[0] === c[0] && u[1] === c[1] && u[2] === c[2])) under.push(c);
     const fg = color ?? [0, 0, 0];
     const a = alpha ?? 1;
     const ratio = Math.max(...under.map((bg) => contrast([0, 1, 2].map((k) => fg[k]! * a + bg[k]! * (1 - a)) as Color, bg)));
@@ -220,44 +226,47 @@ class WatchedPage implements PdfPage {
     this.page.glyphs(font, size, x, y, gids, advances, text, color, yOffsets, alpha, hscale, wordSpace);
     // The run alone, black on white: exactly the pixels its letters cover.
     this.probe.glyphs(font, size, x, y, gids, advances, text, [0, 0, 0], yOffsets, 1, hscale);
-    const pr = this.probe.rgba()!;
+    const pr = this.probed;
     const id = ++notes.runs;
-    const rows = new Uint32Array(y1 - y0);
+    const rows = rowsOf(y1 - y0);
     let ix0 = x1;
     let ix1 = x0;
     for (let Y = y0; Y < y1; Y++) {
-      let i = (Y * W + x0) * 4;
-      for (let X = x0; X < x1; X++, i += 4) {
-        const v = pr[i]!;
-        if (v === 255) continue;
-        pr[i] = pr[i + 1] = pr[i + 2] = 255;
-        if (v > INK) continue;
+      const row = Y * W;
+      for (let X = x0; X < x1; X++) {
+        const p = row + X;
+        const v = pr[p]!;
+        if (v === BLANK) continue;
+        pr[p] = BLANK;
+        // Black on white is grey, so any color byte will do; the second is one in either byte order.
+        if (((v >>> 8) & 255) > INK) continue;
         rows[Y - y0]!++;
         if (X < ix0) ix0 = X;
         if (X > ix1) ix1 = X;
-        const p = Y * W + X;
         if (notes.owner[p]) cluster(notes.textOverText, X, Y);
         else if (notes.picture[p] && !this.stack.length) cluster(notes.textOverPicture, X, Y);
         notes.owner[p] = id;
       }
     }
     // Signs of a formula lie over its letters on purpose (roots, accents, tall brackets); words never do.
-    if (ix1 >= ix0 && /[\p{L}\p{N}]{2}/u.test(words) && Math.abs(m[1]) + Math.abs(m[2]) < 1e-6) this.crossing(rows, y0, ix0, ix1);
+    if (ix1 >= ix0 && /[\p{L}\p{N}]{2}/u.test(words) && Math.abs(m[1]) + Math.abs(m[2]) < 1e-6) this.crossing(rows, y1 - y0, y0, ix0, ix1);
   }
 
   /**
    * Thin letters can miss each other's strokes and still be unreadable, so the rows that carry most
    * of a run's ink (its small letters) are compared as well: two runs may not share them.
    */
-  private crossing(rows: Uint32Array, top: number, x0: number, x1: number): void {
+  private crossing(rows: Uint32Array, count: number, top: number, x0: number, x1: number): void {
     const { notes } = this;
-    const most = rows.reduce((a, b) => Math.max(a, b), 0);
+    let most = 0;
+    for (let k = 0; k < count; k++) if (rows[k]! > most) most = rows[k]!;
     let y0 = 0;
-    let y1 = rows.length - 1;
+    let y1 = count - 1;
     while (rows[y0]! < most * CORE_ROW) y0++;
     while (rows[y1]! < most * CORE_ROW) y1--;
     const b = { x0, x1, y0: top + y0, y1: top + y1, n: OVERLAP_PIXELS };
     for (const a of notes.cores) {
+      if (a.y1 < b.y0 || a.y0 > b.y1 || a.x1 < x0 || a.x0 > x1) continue;
       const c = { x0: Math.max(a.x0, b.x0), x1: Math.min(a.x1, b.x1), y0: Math.max(a.y0, b.y0), y1: Math.min(a.y1, b.y1), n: OVERLAP_PIXELS };
       if (c.y1 - c.y0 + 1 < Math.max(1, CROSSED * (Math.min(a.y1 - a.y0, b.y1 - b.y0) + 1)) || c.x1 - c.x0 + 1 < OVERLAP_WIDTH * this.scale) continue;
       const t = notes.textOverText.find((u) => touches(u, c, 8));
@@ -362,20 +371,38 @@ class WatchedPage implements PdfPage {
 
 const DRAWS = new WeakMap<Font, Map<number, boolean>>();
 
-function drawsSomething(font: Font, gid: number): boolean {
+/** Which glyphs of a font have anything to draw, as far as anyone has asked. */
+function drawing(font: Font): Map<number, boolean> {
   let known = DRAWS.get(font);
   if (!known) DRAWS.set(font, (known = new Map()));
-  let d = known.get(gid);
-  if (d === undefined) {
-    try {
-      d = !!font.outline(gid)?.length;
-    } catch {
-      d = false;
-    }
-    known.set(gid, d);
+  return known;
+}
+
+function drawsSomething(font: Font, gid: number, known: Map<number, boolean>): boolean {
+  let d = false;
+  try {
+    d = !!font.outline(gid)?.length;
+  } catch {
+    // A broken glyph draws nothing.
   }
+  known.set(gid, d);
   return d;
 }
+
+/** Pixels as one number each, for telling at a glance the ones that equal another. */
+function whole(px: Uint8Array): Int32Array {
+  // sx: signed, because white is then -1, a small integer; as an unsigned number it is one the engine has to box.
+  return new Int32Array(px.buffer, px.byteOffset, px.length >> 2);
+}
+let rowCounts = new Uint32Array(256);
+/** Zeroed counters for `n` rows, the same ones each time: a page has thousands of runs, and a new array for each took longer than reading its pixels. */
+function rowsOf(n: number): Uint32Array {
+  if (n > rowCounts.length) rowCounts = new Uint32Array(n * 2);
+  else rowCounts.fill(0, 0, n);
+  return rowCounts;
+}
+/** A white, opaque pixel. */
+const BLANK = -1;
 
 /** Stands in for a page that is not looked at. */
 const nothing = (): void => {};
@@ -438,6 +465,8 @@ function judge(px: Uint8Array, notes: Notes, page: number, count: number, g: Pag
   const { w, h } = notes;
   const k = dpi / 72;
   const bg = [px[0]!, px[1]!, px[2]!];
+  const all = whole(px);
+  const same = all[0]!;
   const m = g.margins;
   const left = (m.left - MARGIN_FUZZ) * k;
   const right = (g.pageWidth - m.right + MARGIN_FUZZ) * k;
@@ -462,6 +491,7 @@ function judge(px: Uint8Array, notes: Notes, page: number, count: number, g: Pag
   for (let y = 0, i = 0; y < h; y++) {
     let any = false;
     for (let x = 0; x < w; x++, i += 4) {
+      if (all[i >> 2] === same) continue;
       if (Math.abs(px[i]! - bg[0]!) + Math.abs(px[i + 1]! - bg[1]!) + Math.abs(px[i + 2]! - bg[2]!) < 48) continue;
       ink++;
       any = true;

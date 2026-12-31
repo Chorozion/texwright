@@ -45,7 +45,7 @@ export interface RasterHost {
   /** A glyph's outline in font units, or undefined when the font cannot draw it. */
   glyphOutline(font: Font, gid: number): PathCommand[] | undefined;
   /** The cache of glyph masks for one font at one scale. */
-  glyphMasks(font: Font, scale: string): Map<number, GlyphMask | null>;
+  glyphMasks(font: Font, scaleX: number, scaleY: number): Map<number, GlyphMask | null>;
   /** Records the memory a new glyph mask takes (the host may drop its caches). */
   cachedMask(bytes: number): void;
   /** Notes once per image that it is drawn as a placeholder. */
@@ -277,7 +277,7 @@ export class RasterPage implements PdfPage {
     const kx = k * hs;
     const m = this.gs.ctm;
     const upright = m[1] === 0 && m[2] === 0;
-    const masks = upright ? this.host.glyphMasks(font, `${kx * m[0]} ${k * m[3]}`) : undefined;
+    const masks = upright ? this.host.glyphMasks(font, kx * m[0], k * m[3]) : undefined;
     let pen = x;
     for (let i = 0; i < n; i++) {
       const outline = this.host.glyphOutline(font, gids[i]);
@@ -740,6 +740,7 @@ export class RasterPage implements PdfPage {
     const hi = 1 - COVERAGE_EPSILON;
     const { r, g, b } = src as { r: number; g: number; b: number };
     const k = src.alpha / 255;
+    const grey = r === g && g === b;
     for (let y = y0; y < y1; y++) {
       const mrow = (y - top) * mask.w - left;
       const crow = clip ? (y - clip.y0) * (clip.x1 - clip.x0) - clip.x0 : 0;
@@ -757,10 +758,16 @@ export class RasterPage implements PdfPage {
           px[o + 2] = b;
           px[o + 3] = 255;
         } else {
-          px[o] += Math.round((r - px[o]) * a);
-          px[o + 1] += Math.round((g - px[o + 1]) * a);
-          px[o + 2] += Math.round((b - px[o + 2]) * a);
-          px[o + 3] += Math.round((255 - px[o + 3]) * a);
+          const d = px[o];
+          const v = d + Math.round((r - d) * a);
+          // Grey on grey, as nearly all text is: the three channels come out the same.
+          if (grey && px[o + 1] === d && px[o + 2] === d) px[o + 1] = px[o + 2] = v;
+          else {
+            px[o + 1] += Math.round((g - px[o + 1]) * a);
+            px[o + 2] += Math.round((b - px[o + 2]) * a);
+          }
+          px[o] = v;
+          if (px[o + 3] !== 255) px[o + 3] += Math.round((255 - px[o + 3]) * a);
         }
       }
     }
