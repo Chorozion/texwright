@@ -194,7 +194,9 @@ describe("what the server refuses", () => {
 
   it("more work than it can queue", async () => {
     const port = await start({ concurrency: 1 });
-    const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => call(port, "/v1/check", { source: `run ${i}` })));
+    // Long enough that the first is still at work when the last arrives: a fast machine is through twelve small ones before a queue forms.
+    const long = "A paragraph with *some* words and $x^2$.\n\n".repeat(8000);
+    const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => call(port, "/v1/check", { source: `run ${i}\n\n${long}` })));
     const busy = answers.filter((a) => a.status === 503);
     assert.ok(busy.length >= 1 && busy.length <= 8, `${busy.length} refused`);
     assert.equal(busy[0]!.headers["retry-after"], "2");
