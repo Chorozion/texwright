@@ -34,7 +34,13 @@ function place(name: string) {
   };
   const address = () => {
     const f = existsSync(home) ? readdirSync(home).find((x) => x.endsWith(".json")) : undefined;
-    return f ? (JSON.parse(readFileSync(join(home, f), "utf8")) as { address: string; key: string; pid: number }) : undefined;
+    if (!f) return undefined;
+    // The helper may still be writing it: half a file means "not there yet", as it does to a command.
+    try {
+      return JSON.parse(readFileSync(join(home, f), "utf8")) as { address: string; key: string; pid: number };
+    } catch {
+      return undefined;
+    }
   };
   /** Turns it on and waits for the helper. */
   const on = async () => {

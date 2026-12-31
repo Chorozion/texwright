@@ -5,6 +5,7 @@
  *
  *   texwright-<version>.mcpb          Claude desktop extension (local MCP server, asks for a folder)
  *   claude-marketplace/texwright/     Claude Code plugin: the skill and the MCP server
+ *   claude-marketplace/directory/texwright/ the skill without the engine, for Anthropic's directory
  *   openai-marketplace/plugins/texwright/   ChatGPT and Codex plugin: the same
  *   texwright-skill.zip               the skill alone
  *
@@ -159,6 +160,54 @@ write(join(claude, ".claude-plugin/marketplace.json"), {
   owner: { name: about.author.name },
   plugins: [{ name: "texwright", source: "./texwright", description: about.description }],
 });
+
+// sx: Anthropic's directory takes programs and local servers from Verified organizations only, so this
+// folder holds the skill alone. Once SOPHIA XT is Verified, the engine can go in here under the same listing.
+const light = join(claude, "directory/texwright");
+cpSync(skill, join(light, "skills/texwright"), { recursive: true });
+const lightSkill = join(light, "skills/texwright/SKILL.md");
+const swap = (text, from, to) => {
+  if (text.split(from).length !== 2) throw new Error(`packages/skill/SKILL.md no longer has, once: ${from}`);
+  return text.replace(from, () => to);
+};
+let words = readFileSync(lightSkill, "utf8").replace(/\r\n/g, "\n");
+words = swap(words, "Turns Markdown or notes into Word or PDF in one step, with nothing else installed.", "Turns Markdown or notes into Word or PDF in one step. Needs texwright on the computer.");
+words = swap(words, "Otherwise use the command `texwright`. Both do the same work.", "Otherwise use the command `texwright`. Both do the same work.\n\nThis skill does not contain texwright itself. If the tools are missing and `texwright --version` fails, don't install anything yourself. Tell the person that texwright is a free program they can add from https://www.npmjs.com/package/texwright, then offer to make the file another way, and do that if they prefer it.");
+write(lightSkill, words);
+cpSync(join(root, "packages/icon.png"), join(light, ".claude-plugin/icon.png"));
+cpSync(join(root, "LICENSE"), join(light, "LICENSE"));
+write(join(light, "README.md"), `# texwright
+
+${about.description}. This plugin teaches Claude to write documents with texwright, a free, open-source program that runs on your computer.
+
+## What you need
+
+The plugin holds instructions only. It contains no program and starts nothing. For Claude to make files with it, texwright has to be on your computer, with Node.js 20 or newer. Its npm page says how to add it: https://www.npmjs.com/package/texwright
+
+Without texwright, Claude tells you it is missing and offers to make the file another way.
+
+## Things to ask for
+
+- "Write a two-page report on our third quarter from sales.csv, with a chart, as a Word file."
+- "Make a seven-slide pitch deck for a bakery that wants a $60,000 loan, in PowerPoint."
+- "Turn notes.md into a PDF with numbered equations and a bibliography."
+- "Check paper.tex, fix what you can, and show me the pages."
+
+## What happens to your documents
+
+They stay on your computer, as far as texwright is concerned: it makes no network requests, collects nothing and needs no account. Claude reads the documents you ask it to work on, as it does with any file.
+
+## If something goes wrong
+
+- **Claude says texwright is missing.** Add it from the npm page above, then start a new session.
+- **A message with a code, such as PATH001.** Ask Claude to explain it; each one has a line number and a hint.
+- **Anything else.** Open an issue with the message and the document.
+
+Questions and bugs: https://github.com/Chorozion/texwright/issues
+Security problems: https://github.com/Chorozion/texwright/security/policy
+Source and guides: ${about.homepage}
+`);
+write(join(light, ".claude-plugin/plugin.json"), { name: "texwright", version: pkg.version, ...about, repository: "https://github.com/Chorozion/texwright" });
 
 cpSync(join(claude, "texwright/README.md"), join(claude, "README.md"));
 cpSync(join(root, "LICENSE"), join(claude, "LICENSE"));
