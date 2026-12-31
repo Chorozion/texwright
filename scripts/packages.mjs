@@ -54,11 +54,13 @@ function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
 }
 
-/** What someone sees who opens the package: its icon, how to install it (`install`, if there is a command) and how to start. */
-function front(dir, icon, how, install = "") {
+const TRY = 'Try: "Write a two-page report on our third quarter from these numbers, as a Word file."\n';
+
+/** What someone sees who opens the package: its icon, how to install it (`install`, if there is a command) and how to start (`guide`). */
+function front(dir, icon, how, install = "", guide = TRY) {
   cpSync(join(root, "packages/icon.png"), join(dir, icon));
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"));
-  write(join(dir, "README.md"), `# texwright\n\n${about.description}. ${how}\n\n${install}It runs on your computer, needs Node.js 20 or newer and nothing else, and sends nothing anywhere.\n\nTry: "Write a two-page report on our third quarter from these numbers, as a Word file."\n\nSource and guides: ${about.homepage}\n`);
+  write(join(dir, "README.md"), `# texwright\n\n${about.description}. ${how}\n\n${install}It runs on your computer, needs Node.js 20 or newer and nothing else, and sends nothing anywhere.\n\n${guide}\nSource and guides: ${about.homepage}\n`);
 }
 
 /** `dir` as a ZIP, paths from `base`. */
@@ -112,15 +114,44 @@ zip(extension, join(out, `texwright-${pkg.version}.mcpb`));
 // This folder, as it is, is the public repository github.com/Chorozion/texwright-plugin.
 const claude = join(out, "claude-marketplace");
 const install = "Install it in Claude Code:\n\n~~~\n/plugin marketplace add Chorozion/texwright-plugin\n/plugin install texwright@texwright\n~~~\n\nOn Claude Code 2.1.275 or later, one line does both:\n\n~~~\n/plugin install texwright --marketplace Chorozion/texwright-plugin\n~~~\n\n";
+// sx: the directory's policy asks for three example requests, what the plugin runs, help and a contact.
+const claudeGuide = `## Things to ask for
+
+- "Write a two-page report on our third quarter from sales.csv, with a chart, as a Word file."
+- "Make a seven-slide pitch deck for a bakery that wants a $60,000 loan, in PowerPoint."
+- "Turn notes.md into a PDF with numbered equations and a bibliography."
+- "Check paper.tex, fix what you can, and show me the pages."
+
+## What it runs and what it touches
+
+- Claude Code starts one Node.js program, \`engine/dist/cli.mjs mcp\`, in your project folder. It talks to Claude over standard input and output, opens no network port and ends with the session. Each document is made in a worker thread with a time limit.
+- It reads and writes only inside the project folder. It also reads the fonts installed on your computer. A document given as text with no file name to save to goes into your system's temporary folder.
+- It makes no network requests: no telemetry, no downloads, and pictures with a web address are left out.
+- It collects and keeps nothing about you, and needs no account or key.
+- When the MCP tools are not available, the skill tells Claude to use a \`texwright\` command, if you have installed one.
+
+\`engine/dist\` is texwright ${pkg.version} exactly as it is on npm, bundled from the readable TypeScript in the source repository.
+
+## If something goes wrong
+
+- **The tools don't appear.** Run \`node --version\`; it must be 20 or newer. Then run \`/mcp\` in Claude Code to see the server's state.
+- **PATH001.** The file is outside the project folder. Move it in, or start Claude Code in the folder that holds it.
+- **Anything else.** Each message has a code, a line number and a hint. Ask Claude to explain the code, or open an issue with the message and the document.
+
+Questions and bugs: https://github.com/Chorozion/texwright/issues
+Security problems: https://github.com/Chorozion/texwright/security/policy
+`;
 engine(join(claude, "texwright", "engine"));
 cpSync(skill, join(claude, "texwright/skills/texwright"), { recursive: true });
-front(join(claude, "texwright"), ".claude-plugin/icon.png", "This plugin adds the texwright skill and its MCP server, which works inside your project folder.", install);
+front(join(claude, "texwright"), ".claude-plugin/icon.png", "This plugin adds the texwright skill and its MCP server, which works inside your project folder.", install, claudeGuide);
+// sx: no --root here. Claude Code starts the server in the project folder, which is the default root,
+// and the directory refuses variables other than CLAUDE_PLUGIN_ROOT in a server's command.
 write(join(claude, "texwright/.claude-plugin/plugin.json"), {
   name: "texwright",
   version: pkg.version,
   ...about,
   repository: "https://github.com/Chorozion/texwright",
-  mcpServers: { texwright: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/engine/dist/cli.mjs", "mcp", "--root", "${CLAUDE_PROJECT_DIR}"] } },
+  mcpServers: { texwright: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/engine/dist/cli.mjs", "mcp"] } },
 });
 write(join(claude, ".claude-plugin/marketplace.json"), {
   name: "texwright",
