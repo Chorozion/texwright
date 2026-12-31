@@ -1,10 +1,10 @@
 {
-  "version": "0.6.1",
+  "version": "0.6.2",
   "tools": [
     {
       "name": "render_document",
       "title": "Render a document",
-      "description": "Make a finished PDF, Word file (docx), PowerPoint deck (pptx) or web page from text: reports, papers, letters, memos, résumés, invoices, menus, certificates, flyers, newsletters, handouts, slides, charts (also straight from a CSV file). Takes Markdown, LaTeX, a Word file (.docx) or a texwright JSON document, and can also write Markdown (md) or JSON; the file goes into the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
+      "description": "Make a finished PDF, Word file (docx), PowerPoint deck (pptx) or web page from text, or convert a Markdown, LaTeX or Word file to any of them in one call: reports, papers, letters, memos, résumés, invoices, menus, certificates, flyers, newsletters, handouts, slides, charts (also straight from a CSV file). Takes Markdown, LaTeX, a Word file (.docx) or a texwright JSON document, and can also write Markdown (md) or JSON; the file goes into the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -599,7 +599,7 @@
     {
       "name": "new_document",
       "title": "Start from a template",
-      "description": "A complete, valid starter document to fill in. Kinds: paper (Research paper: abstract, numbered sections, equations, theorem and proof, results table, citations); report (Report: summary first, findings with a table, footnote, callout, recommendations, contents); homework (Problem set solutions: unnumbered problems, derivations, an induction proof, matrices); notes (Lecture notes: definitions, lemmas, theorems with proofs, examples, exercises); cv (One-page résumé (max-pages: 1, compact theme)); invoice (Invoice on one page: sender and number, bill-to, items across the page, totals, how to pay); menu (Restaurant menu on one page: page border, centered sections, dishes with dotted lines to their prices (elegant theme; also for a price list, a wedding or event program)); certificate (Certificate or award on one landscape page: page border, the name in large type, two lines to sign (elegant theme; also for a diploma, an invitation or a sign)); letter (Formal letter on one page: addresses, subject line, body, closing); memo (Decision memo: header table, decision needed, options table, next steps); proposal (Project proposal: problem, solution, timeline and budget tables, measures, risks); slides (Slide deck (PDF or PowerPoint): title, agenda, sections, table, chart, comparison, quote, next steps, speaker notes); brand (Brand file: a company's colors, fonts, logo, page setup and slide sizes, for every output). With `path`, writes it (and any files it uses, such as refs.bib) into the workspace; existing files are not overwritten.",
+      "description": "A complete, valid starter document to fill in. Kinds: paper (Research paper: abstract, numbered sections, equations, theorem and proof, results table, citations); report (Report: summary first, findings with a table, footnote, callout, recommendations, contents); homework (Problem set solutions: unnumbered problems, derivations, an induction proof, matrices); notes (Lecture notes: definitions, lemmas, theorems with proofs, examples, exercises); cv (One-page résumé (max-pages: 1, compact theme)); invoice (Invoice on one page: sender and number, bill-to, items across the page, totals, how to pay); menu (Restaurant menu on one page: page border, centered sections, dishes with dotted lines to their prices (elegant theme; also for a price list, a wedding or event program)); certificate (Certificate or award on one landscape page: page border, the name in large type, two lines to sign (elegant theme; also for a diploma, an invitation or a sign)); letter (Formal letter on one page: addresses, subject line, body, closing); memo (Decision memo: header table, decision needed, options table, next steps); proposal (Project proposal: problem, solution, timeline and budget tables, measures, risks); slides (Slide deck (PDF or PowerPoint): title, agenda, sections, table, chart, comparison, quote, next steps, speaker notes); pitch (Pitch deck for a loan, investors or a sale (PowerPoint or PDF): figures, chart, steps, cards, a dark closing slide, colors to change); brand (Brand file: a company's colors, fonts, logo, page setup and slide sizes, for every output). With `path`, writes it (and any files it uses, such as refs.bib) into the workspace; existing files are not overwritten.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -618,6 +618,7 @@
               "memo",
               "proposal",
               "slides",
+              "pitch",
               "brand"
             ]
           },

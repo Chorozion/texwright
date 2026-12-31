@@ -144,9 +144,10 @@ function serverVersion(): string {
 const INSTRUCTIONS = [
   "texwright turns text you write into finished files: PDF, Word (.docx), PowerPoint (.pptx) and web pages.",
   "Use it when someone wants a report, paper, letter, memo, proposal, résumé or CV, invoice, price list, menu, certificate, flyer, newsletter, event program, handout or slide deck as a file; charts drawn from numbers or from a CSV file; or a Markdown, LaTeX or Word file converted, restyled or fixed.",
-  "It needs no browser, LaTeX, Office or Python library.",
+  "To convert a file that exists (notes.md to notes.docx), one call of render_document with `path` and `output_path` is all it takes: headings, nested lists, tables, code, pictures and footnotes come across with Word's own styles.",
+  "It needs no browser, LaTeX, Office, pandoc or Python library.",
   "How: new_document gives a starting text for the closest kind. Write the Markdown to a file, then call repair_document with `path` and `output_path`: it fixes what is safe, renders, and says what is left. preview_page shows the pages.",
-  "The look is set in front matter, not in code: theme (article, modern, compact, elegant), colors, title-align, heading-align, heading-rule, frame, margins, fonts. `::: columns` sets blocks side by side, `\\hfill` and `\\dotfill` push text to the right margin, `[words]{size=40pt color=accent}` sets words large or in color, `\\vfill` moves what follows to the foot of the page, and a ```chart block with `data: sales.csv` draws a file. get_guide with short: true has the syntax on one page.",
+  "The look is set in front matter, not in code: theme (article, modern, compact, elegant), colors, title-align, heading-align, heading-rule, frame, margins, fonts. `::: columns` sets blocks side by side, `\\hfill` and `\\dotfill` push text to the right margin, `[words]{size=40pt color=accent}` sets words large or in color, `\\vfill` moves what follows to the foot of the page, and a ```chart block with `data: sales.csv` draws a file. On slides, `::: stats`, `::: cards` and `::: steps` around a list draw large figures, cards and numbered steps as editable shapes, and `## Heading {.dark}` makes a dark slide; new_document with kind pitch shows them. get_guide with short: true has the syntax on one page.",
   "It does not edit spreadsheets, photos or existing PDFs.",
 ].join("\n");
 
@@ -305,7 +306,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
       name: "render_document",
       title: "Render a document",
       description:
-        "Make a finished PDF, Word file (docx), PowerPoint deck (pptx) or web page from text: reports, papers, letters, memos, résumés, invoices, menus, certificates, flyers, newsletters, handouts, slides, charts (also straight from a CSV file). Takes Markdown, LaTeX, a Word file (.docx) or a texwright JSON document, and can also write Markdown (md) or JSON; the file goes into the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
+        "Make a finished PDF, Word file (docx), PowerPoint deck (pptx) or web page from text, or convert a Markdown, LaTeX or Word file to any of them in one call: reports, papers, letters, memos, résumés, invoices, menus, certificates, flyers, newsletters, handouts, slides, charts (also straight from a CSV file). Takes Markdown, LaTeX, a Word file (.docx) or a texwright JSON document, and can also write Markdown (md) or JSON; the file goes into the workspace. LaTeX math, numbered equations/figures/tables, cross-references (@fig:x, \\ref{}), citations ([@key], \\cite{}) and a table of contents are supported. Returns the output path and diagnostics; when ok is false, fix the reported lines and call again. Call get_guide once for the syntax.",
       inputSchema: { type: "object", properties: RENDER_PROPERTIES },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(raw, signal) {

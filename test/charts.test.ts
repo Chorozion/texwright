@@ -337,6 +337,16 @@ describe("chart drawings", () => {
     assert.match(renderChart("type: pie\ndata: {A: 3, B: 1}").alt, /^Pie chart\. 2 parts: A 75%, B 25%\.$/);
   });
 
+  it("a ring beside long names keeps its size, and the names stay whole and inside", () => {
+    const c = spec("type: doughnut\nlabels: [Tools and safety gear, Insurance and training, Signs and maps, Volunteer events]\nvalues: [8000, 5000, 4000, 3000]");
+    const { svg, width } = drawChart(c, { width: 380, height: 330 });
+    const r = Math.max(...[...svg.matchAll(/A([\d.]+) /g)].map((m) => Number(m[1])));
+    assert.ok(r >= 75, `the ring is ${r} wide`);
+    for (const w of ["Tools", "gear", "Insurance", "training", "Volunteer", "events"]) assert.ok(svg.includes(w), w);
+    assert.ok(!svg.includes("\u2026"));
+    assert.ok(width <= 380.01);
+  });
+
   it("lays the chart out for the width it is shown at", () => {
     const at = (width: string) => Number(/width="(\d+)"/.exec(renderChart("data: [1, 2]", { attrs: { width } }).svg)![1]);
     assert.equal(at("50%"), 300);

@@ -12,6 +12,7 @@ import { type Block, type CiteNode, type Inline, type Pos, type TableCell, hasQe
 import type { BrandColors } from "../brand.js";
 import { MATH_SYMBOLS } from "../math/symbols.js";
 import { typesetMath } from "../math/index.js";
+import { type CardLook, cardsOf } from "../transform/cards.js";
 import { displaySource, liftMacros } from "../transform/math.js";
 import { refText } from "../transform/numbering.js";
 import { tokenize } from "../util/highlight.js";
@@ -88,11 +89,21 @@ export type PictureItem = ItemBase & { k: "picture"; pictures: PictureSpec[]; ca
 export type TableItem = ItemBase & { k: "table"; columns: number; /** Text size as a share of the body's. */ rel: number; shares?: number[]; head: CellSpec[][]; body: CellSpec[][]; caption?: ParaSpec };
 export type PanelItem = ItemBase & { k: "panel"; title?: ParaSpec; items: Item[]; fill: string };
 export type ColumnsItem = ItemBase & { k: "columns"; columns: ColumnSpec[] };
-export type Item = TextItem | CodeItem | MathItem | PictureItem | TableItem | PanelItem | ColumnsItem;
+/** Cards in rows: figures, points or steps. Only text; a card with anything else in it is a panel in a column. */
+export type CardsItem = ItemBase & { k: "cards"; look: CardLook; start: number; cards: { head?: ParaSpec; paras: ParaSpec[] }[]; fill: string };
+export type Item = TextItem | CodeItem | MathItem | PictureItem | TableItem | PanelItem | ColumnsItem | CardsItem;
 
 export interface Palette extends BrandColors {
   bullet: string;
   code: Record<string, string>;
+}
+
+/** The brand's colours for a slide on its main colour (`{.dark}`): text light, and what was coloured told apart by shade. */
+export function darkOf(c: BrandColors): BrandColors {
+  const ground = c.primary;
+  const ink = readable(c.onPrimary, ground);
+  const on = (color: string, least: number) => readable(color, ground, least);
+  return { ...c, background: ground, text: ink, primary: ink, onPrimary: ground, secondary: on(c.secondary, 3), accent: on(c.accent, 3), muted: on(mix(ink, ground, 0.78), 4.5), surface: mix(ink, ground, 0.1), rule: mix(ink, ground, 0.35), link: ink, chart: c.chart.map((x) => on(x, 3)) };
 }
 
 /** The brand's colours, with the ones used for small text made readable on the slide's background. */
@@ -683,6 +694,11 @@ export class Converter {
       out.push({ ...this.panel(title ? [{ text: title }] : [], b.blocks, color, depth, look, hexed(attrs.background)), indent, anchors: b.attr.id ? [b.attr.id] : [], ...(b.pos ? { pos: b.pos } : {}) });
       return;
     }
+    const cards = this.cards(b, indent, depth, look);
+    if (cards) {
+      out.push(cards);
+      return;
+    }
     if (classes.includes("columns")) {
       const parts = b.blocks.filter((x): x is Extract<Block, { t: "Div" }> => x.t === "Div" && !!x.attr.classes?.includes("column"));
       if (parts.length > 1 && parts.length <= 6) {
@@ -703,6 +719,25 @@ export class Converter {
     const align = classes.includes("center") ? "center" : classes.includes("flushright") ? "right" : undefined;
     this.blocks(b.blocks, indent, depth + 1, align ? { ...look, align } : look, out);
     if (b.attr.id && out[from]) out[from]!.anchors.push(b.attr.id);
+  }
+
+  /** `::: stats`, `::: cards` and `::: steps`; undefined for anything else, and for what is better left as it was written. */
+  private cards(b: Extract<Block, { t: "Div" }>, indent: number, depth: number, look: Look): CardsItem | ColumnsItem | undefined {
+    const c = cardsOf(b);
+    if (!c) return undefined;
+    const colors = this.colors;
+    const fill = mix(colors.primary, colors.background, 0.07);
+    const made = c.cards.map((card) => ({
+      runs: this.runs(card.head, { ...look, bold: true, color: c.look === "stats" ? readable(colors.accent, fill, 3) : readable(colors.primary, fill) }),
+      items: this.items(card.blocks, 0, depth + 1, look),
+    }));
+    const head = (runs: Span[]): ParaSpec => ({ runs, level: 0, rel: 1.05, indent: 0, hanging: 0, before: 0, kind: "heading", keep: true });
+    const base = { indent, anchors: b.attr.id ? [b.attr.id] : [], ...(b.pos ? { pos: b.pos } : {}) };
+    if (made.every((m) => m.items.every((i) => i.k === "text"))) {
+      return { k: "cards", look: c.look, start: c.start, fill, ...base, cards: made.map((m) => ({ ...(m.runs.length ? { head: head(m.runs) } : {}), paras: m.items.flatMap((i) => (i.k === "text" ? i.paras.map((p, k) => (k ? p : { ...p, anchors: [...(p.anchors ?? []), ...i.anchors] })) : [])) })) };
+    }
+    if (made.length < 2 || made.length > 4) return undefined;
+    return { k: "columns", ...base, columns: made.map((m) => ({ items: [{ k: "panel", indent: 0, anchors: [], fill, items: m.items, ...(m.runs.length ? { title: head(m.runs) } : {}) } as PanelItem] })) };
   }
 
   /** Pseudocode: a line per Div, indented by its level, numbered when asked. */

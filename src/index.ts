@@ -706,11 +706,11 @@ export function check(opts: Omit<ConvertOptions, "to" | "output">): { ok: boolea
   // not read and encoded, and the bundled fonts are not converted to WOFF. Neither raises diagnostics.
   const wctx: WriteContext = { doc: p.doc, numbering: p.numbering, citations: p.citations, macros: p.doc.meta.macros ?? {}, diagnostics: p.diagnostics, mathCache: new WeakMap() };
   try {
-    const { layout, brand, branded } = lookOf(p, opts);
+    const { layout, branded } = lookOf(p, opts);
     const html = { ...htmlOptions({ ...opts, theme: layout.theme, to: "html" }, p.baseDir, p.diagnostics), brand: branded, dress: dressOf(layout) };
     const images = { ...html.images, embed: false };
     // Slides are laid out instead: what overflows or collides is only known then.
-    if (wantsDeck(opts, p.doc)) deck(wctx, images, brand);
+    if (wantsDeck(opts, p.doc)) deck(wctx, images, lookOf(p, opts));
     else withoutFontData(() => writeHtml({ ...wctx, doc: withoutNotes(p.doc) }, { ...html, images }));
   } catch (e) {
     reportFailure(e, "checking the document", p.diagnostics, p.ctx.file);
@@ -762,7 +762,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
           if (template || opts.template === undefined) data = writeDocx({ ...wctx, doc: withoutNotes(doc) }, { images, brand, layout, template });
         }
         else {
-          const scene = deck(wctx, images, brand);
+          const scene = deck(wctx, images, lookOf(p, opts));
           data = opts.to === "pptx" ? writePptx(scene, wctx) : deckPdf(scene, wctx);
           stats.pages = scene.slides.length;
           placement = deckPlacements(doc, scene);
@@ -850,7 +850,10 @@ function wantsDeck(opts: { slides?: boolean }, doc: Document): boolean {
 }
 
 /** The document as laid-out slides, checked. */
-function deck(ctx: WriteContext, images: HtmlOptions["images"], brand: Brand): DeckScene {
+function deck(ctx: WriteContext, images: HtmlOptions["images"], look: Look): DeckScene {
+  // The document's own `footer:` goes on its slides as it does on its pages.
+  const footer = look.layout.footer;
+  const brand = footer ? { ...look.brand, slides: { ...look.brand.slides, footer } } : look.brand;
   const scene = buildDeck(ctx, { images, brand });
   checkDeck(scene, ctx.diagnostics);
   return scene;
@@ -944,7 +947,7 @@ export function preview(opts: PreviewOptions): PreviewResult {
     if (wantsDeck(opts, doc)) {
       const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
       const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: !!opts.allowNet, embed: false };
-      const scene = deck(wctx, images, lookOf(p, opts).brand);
+      const scene = deck(wctx, images, lookOf(p, opts));
       const r = deckPages(scene, wctx, { dpi: opts.dpi, pages: opts.pages });
       for (const w of r.warnings) diagnostics.add("PREV001", w);
       return { ok: !diagnostics.hasErrors(opts.strict) && r.pages.length > 0, diagnostics: diagnostics.sorted(), pageCount: scene.slides.length, pages: r.pages, placement: deckPlacements(doc, scene) };
@@ -986,7 +989,7 @@ export function quality(opts: QualityOptions): QualityReport {
     if (isSlides) {
       const wctx: WriteContext = { doc, numbering: p.numbering, citations: p.citations, macros: doc.meta.macros ?? {}, diagnostics, mathCache: new WeakMap() };
       const images = { baseDir: p.baseDir, allowPaths: opts.allowPaths ?? [], allowNet: !!opts.allowNet, embed: false };
-      const scene = deck(wctx, images, lookOf(p, opts).brand);
+      const scene = deck(wctx, images, lookOf(p, opts));
       slides = scene.slides.map((s) => ({ page: s.number, width: scene.width, height: scene.height, findings: [] }));
     } else {
       const { input, pdfLayout } = pdfSetup(p, opts);

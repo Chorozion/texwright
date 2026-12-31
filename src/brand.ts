@@ -98,6 +98,8 @@ export interface Brand {
     titleSize: number;
     bodySize: number;
     minSize: number;
+    /** The brand sets the body size itself: text is never made larger to fill a slide. */
+    bodyGiven?: boolean;
     footer?: string;
     numbers: boolean;
     /** Title and section slides: text on `primary` ("dark") or on `background` ("light"). */
@@ -406,6 +408,7 @@ class BrandReader {
       minSize,
       numbers,
       titleStyle: this.choice(sl["title-style"], ["slides", "title-style"], ["dark", "light"]) ?? d.slides.titleStyle,
+      ...(sl["body-size"] === undefined ? {} : { bodyGiven: true }),
     };
     const footer = this.text(sl.footer, ["slides", "footer"]) ?? document.footer;
     if (footer) slides.footer = footer;

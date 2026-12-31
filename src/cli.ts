@@ -66,7 +66,7 @@ Usage
                                        render, then again on every change to it or a file it uses
   texwright schema [document|diagnostics|report]
   texwright guide [--short]            writing guide for people and AI agents (--short: one-page cheat sheet)
-  texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, invoice, menu, certificate, letter, memo, proposal, slides, brand
+  texwright new [kind] [-o file]       start from a template: paper, report, homework, notes, cv, invoice, menu, certificate, letter, memo, proposal, slides, pitch, brand
   texwright codes                      list diagnostic codes
   texwright explain <code>             what a code means, its usual cause, and an example of the repair
   texwright themes                     list themes

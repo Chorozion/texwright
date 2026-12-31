@@ -201,6 +201,8 @@ Mention the new office here.
 :::
 ```
 
+`::: stats`, `::: cards` and `::: steps` around a list make large figures, cards and numbered steps. In PowerPoint they are shapes, tables and charts you can edit, not pictures.
+
 The deck is laid out by texwright before it is written, so text that does not fit is made smaller within the brand's limits or carried to another slide, and anything that still overflows or overlaps is reported (SLD001 to SLD006) with its slide. The same source gives a PDF, a PowerPoint file and pictures of the slides. `texwright new slides` writes a deck to start from.
 
 ## Brands

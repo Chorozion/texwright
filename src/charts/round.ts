@@ -85,22 +85,30 @@ export function drawRound(spec: ChartSpec, look: Look): Drawn {
   };
 
   if (slices.length <= AROUND && spec.legend !== "right" && spec.legend !== "bottom") {
-    const nameMax = Math.min(190, W * 0.3);
-    const labs = slices.map((s, i) => {
+    const arm = 26;
+    const most = look.height ? Math.min(105, (look.height - top - 2 * MARGIN - 20) / 2) : 105;
+    const lay = (nameMax: number, lines: number) => slices.map((s, i) => {
       const mid = slices.length === 1 ? Math.PI / 2 : (arcs[i].a0 + arcs[i].a1) / 2;
-      const name = spec.legend === "none" && !s.name ? block("") : block(s.name, nameMax, 2, TEXT);
+      const name = spec.legend === "none" && !s.name ? block("") : block(s.name, nameMax, lines, TEXT);
       const d = detail(s);
       return { i, mid, side: Math.sin(mid) >= -1e-9 ? 1 : -1, name, d, w: Math.max(name.width, textWidth(d, TEXT)), h: name.height + (d ? LINE : 0) + 5 };
     });
+    const beside = (list: typeof labs, side: number) => Math.max(0, ...list.filter((l) => l.side === side).map((l) => l.w));
+    const radius = (list: typeof labs) => Math.min(most, (W - 2 * MARGIN - beside(list, -1) - beside(list, 1) - 2 * arm) / 2);
+    let labs = lay(Math.min(190, W * 0.3), 2);
+    if (radius(labs) < most * 0.85) {
+      // Long names beside a small ring: they take another line instead, as long as every word stays whole.
+      const word = Math.max(0, ...slices.flatMap((s) => s.name.split(/\s+/).map((x) => textWidth(x, TEXT))));
+      const tight = lay(Math.max(word + 1, W * 0.17), 3);
+      const cut = tight.some((l, i) => l.name.lines.length > labs[i]!.name.lines.length && l.name.lines.at(-1)!.some((p) => p.text.endsWith("\u2026")));
+      if (word < W * 0.3 && !cut && radius(tight) > radius(labs) + 4) labs = tight;
+    }
     const left = labs.filter((l) => l.side < 0);
     const right = labs.filter((l) => l.side > 0);
-    const wl = Math.max(0, ...left.map((l) => l.w));
-    const wr = Math.max(0, ...right.map((l) => l.w));
+    const wl = beside(labs, -1);
+    const wr = beside(labs, 1);
     const need = (list: typeof labs) => list.reduce((s, l) => s + l.h, 0);
-    const arm = 26;
-    let r = Math.min(105, (W - 2 * MARGIN - 2 * (Math.max(wl, wr) + arm)) / 2);
-    if (look.height) r = Math.min(r, (look.height - top - 2 * MARGIN - 20) / 2);
-    r = Math.max(36, r);
+    const r = Math.max(36, radius(labs));
     // Names go near their slices, past the top or bottom of the pie when a crowd needs it.
     const room = look.height ? Math.max(r + 10, need(left) / 2, need(right) / 2) : Infinity;
     const placed = [left, right].map((list) =>

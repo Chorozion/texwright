@@ -1,6 +1,6 @@
 {
   "name": "texwright",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Markdown, LaTeX and Word files to PDF, Word, PowerPoint and HTML with its own TeX-style typesetting engine: Knuth-Plass line breaking, TeX math layout, footnotes, floats and exact page references. No TeX, no browser, no runtime dependencies. Built for AI agents: structured diagnostics, JSON in and out, and an MCP server.",
   "type": "module",
   "license": "MIT",

@@ -15,7 +15,9 @@ import type { Brand } from "../brand.js";
 import type { ChartSpec } from "../chart.js";
 import { drawChart } from "../charts/index.js";
 import { inkWidth } from "../lint.js";
-import type { CellSpec, CodeItem, ColumnsItem, Item, Palette, PanelItem, ParaSpec, PictureItem, Span, TableItem, TextItem } from "./content.js";
+import { perRow } from "../transform/cards.js";
+import { readable } from "./color.js";
+import type { CardsItem, CellSpec, CodeItem, ColumnsItem, Item, Palette, PanelItem, ParaSpec, PictureItem, Span, TableItem, TextItem } from "./content.js";
 import { type Line, Measurer, WRAP_SAFETY } from "./measure.js";
 import type { BoxRole, ImageBox, MathBox, Run, ShapeBox, SlideBox, SlidePara, TableBox, TextBox } from "./types.js";
 
@@ -37,11 +39,20 @@ export interface Stack {
 
 const FULL: Scale = { text: 1, space: 1 };
 const TIGHT_SPACE = 0.6;
+/** Tried in this order on a slide with room to spare, up to this share of it. */
+const ROOMY: readonly Scale[] = [{ text: 1, space: 1.3 }, { text: 1.1, space: 1.3 }, { text: 1.1, space: 1.6 }, { text: 1.2, space: 1.6 }, { text: 1.2, space: 2 }];
+const FULL_ENOUGH = 0.8;
 /** Space between two items, in ems of the body size. */
 const ITEM_GAP = 0.8;
 const CODE_PAD: [number, number] = [10, 14];
 const PANEL_PAD: [number, number] = [12, 16];
 const COLUMN_GAP = 32;
+/** Between cards, inside them, and the least a card may be wide. */
+const CARD_GAP = 16;
+const CARD_PAD: [number, number] = [14, 18];
+const CARD_LEAST = 120;
+/** How tall a card may be drawn when the slide has room: figures, points. */
+const CARD_TALL: Readonly<Record<string, number>> = { stats: 170, cards: 220, steps: 0 };
 /** Pictures drawn by texwright may be enlarged this far past their natural size, photographs less. */
 const DIAGRAM_ZOOM = 1.8;
 const PHOTO_ZOOM = 1.5;
@@ -90,7 +101,9 @@ interface Chunk {
 export class Flow {
   readonly body: number;
   readonly min: number;
-  private readonly chartPalette: readonly string[];
+  private chartPalette: readonly string[];
+  /** What a table cell without a colour of its own is drawn in. */
+  private readonly usualText: string;
   /** Charts drawn for a size, since fitting asks for the same one several times. */
   private readonly charts = new WeakMap<ChartSpec, Map<string, { bytes: Uint8Array; natural: [number, number] }>>();
 
@@ -101,11 +114,18 @@ export class Flow {
     /** Height a footnote takes at the foot of a slide, by number. */
     private readonly noteHeight: (n: number) => number,
     /** How charts are drawn: a diagram theme, when one is called for. */
-    private readonly chartTheme?: string,
+    private chartTheme?: string,
   ) {
     this.chartPalette = brand.colors.chart;
+    this.usualText = brand.colors.text;
     this.body = brand.slides.bodySize;
     this.min = Math.min(brand.slides.minSize, this.body);
+  }
+
+  /** Colours for what is laid out from here on: the palette object itself is changed by the caller. */
+  chartsIn(palette: readonly string[], theme: string | undefined): void {
+    this.chartPalette = palette;
+    this.chartTheme = theme;
   }
 
   size(rel: number, scale: Scale): number {
@@ -228,6 +248,8 @@ export class Flow {
         return this.panel(item, x, w, region, scale);
       case "columns":
         return this.columns(item, x, w, region, scale);
+      case "cards":
+        return this.cards(item, x, w, region, scale);
     }
   }
 
@@ -255,7 +277,7 @@ export class Flow {
     const spot = item.caption ?? p.caption;
     const caption = spot ? this.textBox([this.para(spot, scale)], x, 0, w, { role: "caption", ...(p.pos ? { pos: p.pos } : {}) }) : undefined;
     const extra = caption ? caption.h + 6 : 0;
-    const height = Math.max(120, Math.min(wide * 0.62, region - extra));
+    const height = Math.max(120, Math.min(wide * (wide > 560 ? 0.62 : 0.8), region - extra));
     const least = Math.min(height, Math.max(120, region * 0.4));
     return {
       height: height + extra,
@@ -328,7 +350,7 @@ export class Flow {
       rows: rows.map((r) => ({
         height: 0,
         header: r.header,
-        cells: r.cells.map((c) => ({ paras: cellParas(c), ...(c.colspan > 1 ? { colspan: c.colspan } : {}), ...(c.rowspan > 1 ? { rowspan: c.rowspan } : {}), ...(r.header ? { fill: this.colors.primary, color: this.colors.onPrimary, valign: "bottom" as const } : { valign: "top" as const }) })),
+        cells: r.cells.map((c) => ({ paras: cellParas(c), ...(c.colspan > 1 ? { colspan: c.colspan } : {}), ...(c.rowspan > 1 ? { rowspan: c.rowspan } : {}), ...(r.header ? { fill: this.colors.primary, color: this.colors.onPrimary, valign: "bottom" as const } : { valign: "top" as const, ...(this.colors.text === this.usualText ? {} : { color: this.colors.text }) }) })),
       })),
       ...(item.pos ? { pos: item.pos } : {}),
     };
@@ -357,7 +379,7 @@ export class Flow {
       widths = widths.map((v) => (v * w) / all);
     } else if (total <= w) {
       // sx: a table fills the slide's width, except a narrow one, whose cells would drift apart.
-      const target = total > w * 0.45 || n >= 4 ? w : Math.min(w, Math.max(total * 1.5, w * 0.5));
+      const target = total > w * 0.3 || n >= 4 ? w : Math.min(w, Math.max(total * 1.5, w * 0.6));
       widths = want.map((v) => v + (target - total) / n);
     } else if (floor < w) {
       const more = want.map((v, k) => v - least[k]!);
@@ -395,6 +417,66 @@ export class Flow {
       make: (y) => {
         const back: ShapeBox = { kind: "shape", id: "", role: "decoration", shape: "rect", x, y, w, h: height, fill: item.fill, overlapOk: true, ...pos };
         return [back, ...inner.boxes.map((b) => ({ ...b, x: b.x + x + h, y: b.y + y + v }))];
+      },
+    };
+  }
+
+  /** Cards in rows of one height; steps with their number in a square and a line from each to the next. */
+  private cards(item: CardsItem, x: number, w: number, region: number, scale: Scale): Sized {
+    const { look, cards } = item;
+    const steps = look === "steps";
+    const n = perRow(cards.length, look, Math.floor((w + CARD_GAP) / (CARD_LEAST + CARD_GAP)));
+    const gap = steps ? 24 : CARD_GAP;
+    const cw = (w - gap * (n - 1)) / n;
+    const pos = item.pos ? { pos: item.pos } : {};
+    const badge = steps ? Math.round(this.size(1, scale) * 1.7) : 0;
+    // One step to a line stands beside its number, several stand under theirs.
+    const aside = steps && n === 1 ? badge + 14 : 0;
+    const v = steps ? 0 : CARD_PAD[0] * (0.5 + scale.space / 2);
+    const h = steps ? 0 : CARD_PAD[1];
+    const inner = cw - aside - 2 * h;
+    let rel = look === "stats" ? 2 : 1.05;
+    const headOf = (spec: ParaSpec): SlidePara => ({ ...this.para({ ...spec, rel }, scale), lineSpacing: look === "stats" ? 1.1 : 1.25 });
+    // Figures are one size on all their cards: the largest at which each stays on one line.
+    if (look === "stats") while (rel > 1.05 && cards.some((c) => c.head && this.measurer.text([headOf(c.head)], inner, "body").lines > 1)) rel -= 0.1;
+    const boxes = cards.map((c) => {
+      const paras = [...(c.head ? [headOf(c.head)] : []), ...c.paras.map((p, k) => this.para({ ...p, rel: p.rel * (look === "stats" ? 0.85 : 0.9), before: k || c.head ? Math.min(p.before, 0.3) : 0 }, scale))];
+      if (!paras.length) paras.push(this.para({ runs: [], level: 0, rel: 1, indent: 0, hanging: 0, before: 0 }, scale));
+      return this.textBox(paras, 0, 0, cw - aside, { role: "card", insets: [v, h, v, h], ...(steps ? {} : { fill: item.fill }), ...pos, scale: Math.min(1, scale.text) });
+    });
+    const rows: TextBox[][] = [];
+    for (let k = 0; k < boxes.length; k += n) rows.push(boxes.slice(k, k + n));
+    const over = steps && !aside ? badge + 10 : 0;
+    const least = rows.map((r) => Math.max(aside ? badge : 0, ...r.map((b) => b.h)) + over);
+    const between = (steps ? 1.4 : 0) * CARD_GAP * scale.space + (steps ? 0 : CARD_GAP);
+    const low = sum(least) + between * (rows.length - 1);
+    const tall = Math.max(low, Math.min(region, sum(least.map((r) => Math.max(r, CARD_TALL[look]!))) + between * (rows.length - 1)));
+    const mark = this.colors.primary;
+    return {
+      height: tall, least: low, wide: boxes.some((b) => b.contentWidth! > b.w + 0.5),
+      make: (y, total) => {
+        const out: SlideBox[] = [];
+        const extra = Math.max(0, total - low) / rows.length;
+        let at = y;
+        rows.forEach((row, r) => {
+          const height = least[r]! + extra;
+          // The tallest figure card is centred, and the others start level with it.
+          const down = look === "stats" ? (height - Math.max(...row.map((b) => b.h))) / 2 : 0;
+          row.forEach((b, k) => {
+            const left = x + k * (cw + gap);
+            if (steps) {
+              const size = this.size(1, scale);
+              const last = r * n + k === boxes.length - 1;
+              const line = aside ? { x: left + badge / 2, y: at + badge, w: 0, h: height + between - badge } : { x: left + badge, y: at + badge / 2, w: cw + gap - badge, h: 0 };
+              if (!last && (aside || k < n - 1)) out.push({ kind: "shape", id: "", role: "decoration", shape: "line", ...line, stroke: { color: this.colors.rule, width: 1.5 }, overlapOk: true });
+              const number: SlidePara = { runs: [{ text: String(item.start + r * n + k), bold: true }], level: 0, size, indent: 0, hanging: 0, align: "center", lineSpacing: 1.2, spaceBefore: 0, spaceAfter: 0 };
+              out.push(this.textBox([number], left, at, badge, { role: "card", h: badge, valign: "middle", fill: mark, color: readable(this.colors.onPrimary, mark) }));
+            }
+            out.push({ ...b, x: left + aside, y: at + over, h: height - over, insets: [v + down, h, v, h], contentHeight: b.contentHeight! + down });
+          });
+          at += height + between;
+        });
+        return out;
       },
     };
   }
@@ -482,6 +564,21 @@ export class Flow {
     return out;
   }
 
+  /**
+   * The items set larger, when they leave much of the region empty: more space first, then text up to
+   * a fifth larger. What already fills the slide stays as it is.
+   */
+  roomier(items: readonly Item[], width: number, height: number, now: Stack): Stack {
+    let best = now;
+    const limit = Math.max(height * FULL_ENOUGH, now.height + 1);
+    for (const scale of ROOMY) {
+      const stack = this.stack(items, width, height, scale);
+      if (stack.wide || stack.height + this.notesHeight(stack.notes) > limit) break;
+      best = stack;
+    }
+    return best;
+  }
+
   /** A height the items cannot be under at any scale: spares laying out a book to learn it does not fit a slide. */
   private atLeast(items: readonly Item[], width: number): number {
     const line = this.min * 1.25;
@@ -566,6 +663,7 @@ export class Flow {
   /** Panels and columns too tall for a slide become plain content, so that they can be cut. */
   private opened(items: readonly Item[], width: number, height: number, scale: Scale, depth = 0): Item[] {
     return items.flatMap((i): Item[] => {
+      if (i.k === "cards") return this.stack([i], width, height, scale).height <= height ? [i] : [uncarded(i)];
       if (depth > 12 || (i.k !== "panel" && i.k !== "columns")) return [i];
       if (this.atLeast([i], width) <= height && this.stack([i], width, height, scale).height <= height) return [i];
       const parts = i.k === "panel" ? [{ title: i.title, items: i.items }] : i.columns;
@@ -821,6 +919,15 @@ function rowsOf(item: TableItem, a: number, b: number): CellSpec[][] {
   return out;
 }
 
+/** Cards too tall for a slide, as headlines with their text under them. */
+function uncarded(i: CardsItem): TextItem {
+  const paras = i.cards.flatMap((c, k): ParaSpec[] => {
+    const number: Span[] = i.look === "steps" ? [{ text: `${i.start + k}. `, bold: true }] : [];
+    return [...(c.head ? [{ ...c.head, runs: [...number, ...c.head.runs], before: 0.8 }] : []), ...c.paras];
+  });
+  return { k: "text", paras, indent: i.indent, anchors: i.anchors, ...(i.pos ? { pos: i.pos } : {}) };
+}
+
 function notesOf(runs: readonly Span[]): number[] {
   return runs.flatMap((r) => (r.note !== undefined ? [r.note] : []));
 }
@@ -833,6 +940,7 @@ export function notesIn(items: readonly Item[]): number[] {
     else if (i.k === "table") for (const r of [...i.head, ...i.body]) for (const c of r) out.push(...notesOf(c.runs));
     else if (i.k === "panel") out.push(...notesOf(i.title?.runs ?? []), ...notesIn(i.items));
     else if (i.k === "columns") for (const c of i.columns) out.push(...notesOf(c.title?.runs ?? []), ...notesIn(c.items));
+    else if (i.k === "cards") for (const c of i.cards) for (const p of [...(c.head ? [c.head] : []), ...c.paras]) out.push(...notesOf(p.runs));
     else if (i.k === "picture") for (const p of i.pictures) out.push(...notesOf(p.caption?.runs ?? []));
     if ("caption" in i && i.caption) out.push(...notesOf(i.caption.runs));
   }
@@ -845,6 +953,7 @@ export function anchorsIn(items: readonly Item[]): string[] {
   for (const i of items) {
     out.push(...i.anchors);
     if (i.k === "text") for (const p of i.paras) out.push(...(p.anchors ?? []));
+    else if (i.k === "cards") for (const c of i.cards) for (const p of c.paras) out.push(...(p.anchors ?? []));
     else if (i.k === "panel") out.push(...anchorsIn(i.items));
     else if (i.k === "columns") for (const c of i.columns) out.push(...(c.title?.anchors ?? []), ...anchorsIn(c.items));
   }

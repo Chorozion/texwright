@@ -203,10 +203,13 @@ To start from a company's own template, run `texwright brand company.pptx -o bra
 - A level 2 heading starts a slide and a level 1 heading makes a section slide (`slide-level: 1` changes that). `---` starts a slide with no title. The front matter's title makes the title slide, and `toc: true` an agenda.
 - The layout is chosen from the content: a lone table, picture or chart fills its slide, a picture beside text goes in two columns, a lone sentence becomes a statement and a lone quotation a quote. To choose it yourself: `## Heading {layout=two-column}`, with `title`, `section`, `content`, `two-column`, `comparison`, `image`, `image-text`, `table`, `chart`, `quote`, `statement` or `blank`.
 - Columns are `::: columns` holding `::: {.column width=50%}`. Columns that each begin with a heading make a comparison.
+- `::: stats`, `::: cards` and `::: steps` around a list draw its items as large figures, as cards, or as numbered steps joined by a line. An item begins with its headline in bold: `- **62%** gross margin`, `1. **Month 1** Order the oven`. Up to 12 of them, in rows; more stay a list. Headings with text under them work too. In PowerPoint they are shapes with text to edit. On a page (PDF, Word, web) they stand in columns.
+- `## Heading {.dark}` sets a slide light on the brand's main color, for the slide people should remember.
+- `footer: All figures are estimates` puts a line at the foot of every slide.
 - `::: notes` holds speaker notes. They go in PowerPoint's notes and never on the slide.
 - `aspectratio: 43` gives 4:3 slides; 16:9 is the default. Sizes, colors and the logo come from the brand.
 
-Content that doesn't fit is set tighter, then smaller (never under the brand's `min-size`), then continued on another slide (SLD004). `check` lays the slides out and reports what is still wrong: SLD001 content that runs over its box, SLD002 boxes that overlap, SLD003 text too small, SLD006 a slide with too much on it. Fix those by splitting the slide or cutting text.
+A slide with little on it is set larger, up to a fifth, unless the brand gives a `body-size`. Content that doesn't fit is set tighter, then smaller (never under the brand's `min-size`), then continued on another slide (SLD004). `check` lays the slides out and reports what is still wrong: SLD001 content that runs over its box, SLD002 boxes that overlap, SLD003 text too small, SLD006 a slide with too much on it. Fix those by splitting the slide or cutting text.
 
 ## Word and PowerPoint
 

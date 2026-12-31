@@ -18,6 +18,7 @@ import { type Fmt, InlineWriter, PAGE_NUMBERS, startsRtl } from "./inline.js";
 import type { Picture } from "./images.js";
 import { extent, shareWidths, textWidth } from "./measure.js";
 import type { HeadingPlan, ListNumbering } from "./numbering.js";
+import { cardColumns } from "../../transform/cards.js";
 import { Rels } from "./parts.js";
 import { type ParaProps, type Tab, field, hex6, pPr, rPr, runText, shdEl, side, tw } from "./props.js";
 import { HtmlTree } from "./rawhtml.js";
@@ -788,6 +789,8 @@ export class DocxWriter extends InlineWriter {
     const kind = classes.find((c) => KINDS.has(c));
     if (kind) return this.callout(b, kind, env);
     if (classes.includes("algorithmic")) return this.control("div:algorithmic", this.pseudocode(b, env));
+    const cards = cardColumns(b, `#${this.styles.ink.primary.hex}`);
+    if (cards) return this.control(`div:${classes.join(" ")}`, cards.map((row) => this.block(row, env)).join(""));
     const inner: Env = { ...env, inner: true };
     if (classes.includes("center")) inner.align = "center";
     else if (classes.includes("flushright")) inner.align = "right";

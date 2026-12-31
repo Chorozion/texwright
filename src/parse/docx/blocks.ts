@@ -14,6 +14,7 @@
 import { type Block, type Inline, type Meta, blockInlines, plainText, slugify, walkBlocks } from "../../ast.js";
 import { labelOfBookmark } from "../../ooxml/docx/styles.js";
 import { attr, kid } from "../../ooxml/package.js";
+import { cardList } from "../../transform/cards.js";
 import { listLook } from "./cites.js";
 import { type Piece, inlinesOf, rawText } from "./pieces.js";
 import type { DocxReader, Item, ParaItem, Pending } from "./reader.js";
@@ -790,7 +791,7 @@ export class BlockBuilder {
           if (col && width) col.attr = { ...col.attr, attrs: { ...col.attr.attrs, width } };
           return bare ? [col!] : made;
         });
-        else b.blocks = this.build(x.items, inner);
+        else b.blocks = classes.reduce((made, c) => cardList(c, made), this.build(x.items, inner));
         return [...page, b];
       }
       default:

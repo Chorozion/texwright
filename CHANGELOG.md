@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 (2026-12-31)
 
+- Slides: `::: stats`, `::: cards` and `::: steps` around a list draw large figures, cards and numbered steps, as shapes that can be edited in PowerPoint. PDF, Word and web pages set them in columns, and a Word file written by texwright gives them back when it is read. The new template `pitch` uses all three.
+- Slides: `## Heading {.dark}` sets a slide light on the main color, and `footer:` in the front matter goes on every slide. It used to need a brand file.
+- Slides with little on them are set larger and with more space, up to a fifth, unless the brand gives a `body-size`. A small table takes the slide's width, a chart beside text is taller, and the title slide has a short bar in the accent color.
+- Pie and doughnut charts are drawn larger where the names beside them left them small, and long names take a third line first.
 - A chart can read a CSV file in the document's folder: `data: sales.csv` with `x`, `y` and `series` naming columns, and `aggregate` for rows that share a place. A misspelled column is CHART001 with a fix, and rows added up without being asked for are CHART002.
 - `::: columns` stands side by side in PDF, HTML and Word, and continues over pages. It used to be stacked everywhere but on slides. Figures and tables in a column stay in it.
 - Page looks from front matter: `colors`, `title-align`, `heading-align`, `heading-rule` and `frame` (a border around every page), in PDF, HTML and Word. The new theme `elegant` is a book face with a centered title and headings in spaced capitals.

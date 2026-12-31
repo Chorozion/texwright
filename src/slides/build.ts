@@ -18,7 +18,7 @@ import { place as placeFinding } from "../quality/findings.js";
 import type { ImagePolicy } from "../write/assets.js";
 import type { WriteContext } from "../write/html.js";
 import { contrastOf, mix, readable } from "./color.js";
-import { type ColumnSpec, type ColumnsItem, Converter, type Item, type Palette, type ParaSpec, type PictureItem, type Span, type TextItem, paletteOf } from "./content.js";
+import { type ColumnSpec, type ColumnsItem, Converter, type Item, type Palette, type ParaSpec, type PictureItem, type Span, type TextItem, darkOf, paletteOf } from "./content.js";
 import { facesOf } from "./faces.js";
 import { Flow, type Scale, type Stack, anchorsIn, notesIn } from "./flow.js";
 import { Measurer } from "./measure.js";
@@ -320,6 +320,8 @@ class Builder {
     const h = Math.max(t.height, 60);
     const bottom = Math.max(290, 70 + h);
     if (runs.length) boxes.push(this.flow.textBox([t.para], x, bottom - h, w, { role: "title", h, valign: "bottom", font: "heading", color: tone.text, ...(f.pos ? { pos: f.pos } : {}) }));
+    // A short bar in the accent colour over the title.
+    if (runs.length && bottom - t.height - 26 > 100) boxes.unshift({ kind: "shape", id: "", role: "decoration", shape: "rect", x, y: bottom - t.height - 26, w: 56, h: 6, fill: readable(this.brand.colors.accent, tone.background, 1.6), overlapOk: true });
     let y = bottom + 14;
     const sub = f.subtitle ? this.conv.runs(f.subtitle) : [];
     if (sub.length) {
@@ -401,7 +403,23 @@ class Builder {
     return cls as SlideLayoutName | undefined;
   }
 
+  /** A slide's content; `{.dark}` sets it light on the brand's main colour. */
   private contentSlides(f: Frame): void {
+    if (!f.attr?.classes?.includes("dark")) {
+      this.content(f);
+      return;
+    }
+    const usual = { ...this.colors };
+    const theme = chartTheme(this.ctx.doc.meta.extra, this.brand);
+    const dark = darkOf(this.brand.colors);
+    Object.assign(this.colors, paletteOf(dark));
+    this.flow.chartsIn(dark.chart, chartTheme(this.ctx.doc.meta.extra, { ...this.brand, colors: dark }));
+    this.content(f);
+    Object.assign(this.colors, usual);
+    this.flow.chartsIn(this.brand.colors.chart, theme);
+  }
+
+  private content(f: Frame): void {
     const under = f.blocks.map((b) => div(b, "framesubtitle")).find((b) => b);
     if (under) {
       const p = under.blocks[0];
@@ -609,7 +627,8 @@ class Builder {
 
     const near = flow.fit(items, w, height, SOFT_FLOOR);
     if (near && !near.stack.wide) {
-      place(near.stack, items, 1, near.scale, layout);
+      const roomy = near.scale.text === 1 && near.scale.space === 1 && !this.brand.slides.bodyGiven;
+      place(roomy ? flow.roomier(items, w, height, near.stack) : near.stack, items, 1, near.scale, layout);
       return;
     }
     if (flow.cramped(items, w)) {
@@ -673,17 +692,24 @@ class Builder {
   /** A stack's boxes on the slide. A picture alone is centred; text alone takes the whole region. */
   private placed(stack: Stack, top: number, layout: SlideLayoutName): SlideBox[] {
     const room = this.floor - top - this.flow.notesHeight(stack.notes);
+    const foot = top + room;
     const boxes = stack.boxes.map((b) => ({ ...b, x: b.x + this.M, y: b.y + top }));
     if ((layout === "image" || layout === "chart") && stack.height < room && boxes.every((b) => b.role === "media" || b.role === "caption")) {
       const down = (room - stack.height) / 2;
       for (const b of boxes) b.y += down;
+    }
+    if (boxes.some((b) => b.role === "card") || layout === "image-text") {
+      // Cards and a picture beside text stand a little below the title when there is room under them.
+      const down = Math.min(48, Math.max(0, room - stack.height) * 0.3);
+      for (const b of boxes) b.y += down;
+      top += down;
     }
     if (layout === "image-text") {
       // The picture's middle stands on the text's when the text is the taller.
       const media = boxes.filter((b) => b.role === "media" || b.role === "caption");
       const text = boxes.filter((b) => !media.includes(b));
       const span = (list: SlideBox[]) => Math.max(0, ...list.map((b) => b.y + b.h)) - top;
-      const down = Math.max(0, Math.min(span(text), room) - span(media)) / 2;
+      const down = Math.max(0, Math.min(span(text), foot - top) - span(media)) / 2;
       if (media.length && span(media) < span(text)) for (const b of media) b.y += down;
     }
     // Text with nothing under it reaches the region's foot, so there is room to type in PowerPoint.
@@ -691,7 +717,7 @@ class Builder {
       if (b.kind !== "text" || b.fill || !["body", "left", "right"].includes(b.role)) continue;
       const under = boxes.filter((o) => o !== b && o.x < b.x + b.w && b.x < o.x + o.w && o.y >= b.y + 1);
       const over = boxes.some((o) => o !== b && o.kind === "shape" && o.x <= b.x && o.x + o.w >= b.x + b.w && o.y <= b.y && o.y + o.h >= b.y + b.h);
-      if (!under.length && !over) b.h = Math.max(b.h, top + room - b.y);
+      if (!under.length && !over) b.h = Math.max(b.h, foot - b.y);
     }
     return boxes;
   }
@@ -731,7 +757,7 @@ class Builder {
     };
     for (const s of this.slides) {
       const plain = !["title", "section", "blank"].includes(s.layout);
-      if (plain) s.boxes.push(...this.footer(s.number));
+      if (plain) s.boxes.push(...this.footer(s.number, s.background));
       const count = new Map<string, number>();
       for (const b of s.boxes) {
         const n = (count.get(b.role) ?? 0) + 1;
@@ -743,19 +769,20 @@ class Builder {
     }
   }
 
-  private footer(n: number): SlideBox[] {
+  private footer(n: number, behind: string): SlideBox[] {
+    const color = readable(this.colors.muted, behind);
     const out: SlideBox[] = [];
     const y = this.H - 36;
     const h = 18;
     let x = this.M;
-    const logo = this.logo(false, x, y - 2, 110, 22);
+    const logo = this.logo(behind !== this.colors.background, x, y - 2, 110, 22);
     if (logo) {
       out.push(logo);
       x += logo.w + 14;
     }
     const line = (text: string, align: "left" | "right") => this.line([{ text }], FOOTER_SIZE, { align });
-    if (this.brand.slides.footer) out.push(this.flow.textBox([line(this.brand.slides.footer, "left")], x, y, this.W - this.M - 60 - x, { role: "footer", h, valign: "middle", color: this.colors.muted }));
-    if (this.brand.slides.numbers) out.push(this.flow.textBox([line(String(n), "right")], this.W - this.M - 50, y, 50, { role: "slide-number", h, valign: "middle", color: this.colors.muted }));
+    if (this.brand.slides.footer) out.push(this.flow.textBox([line(this.brand.slides.footer, "left")], x, y, this.W - this.M - 60 - x, { role: "footer", h, valign: "middle", color }));
+    if (this.brand.slides.numbers) out.push(this.flow.textBox([line(String(n), "right")], this.W - this.M - 50, y, 50, { role: "slide-number", h, valign: "middle", color }));
     return out;
   }
 }

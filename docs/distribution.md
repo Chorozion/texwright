@@ -88,8 +88,8 @@ An npm owner must authenticate on the publishing machine. Do not put tokens in t
 
 ~~~sh
 npm login
-npm publish .mybuild/release/texwright-0.6.1.tgz --access public
-npm view texwright@0.6.1 version dist.integrity mcpName
+npm publish .mybuild/release/texwright-0.6.2.tgz --access public
+npm view texwright@0.6.2 version dist.integrity mcpName
 ~~~
 
 npm may require browser or two-factor confirmation. A published version cannot be replaced, so raise the version for any later change.

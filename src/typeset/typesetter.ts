@@ -49,6 +49,8 @@ import type { CitationOutput } from "../write/html.js";
 import { breakable } from "./breaks.js";
 import { type Geometry, type InlineState, type Theme, lengthPt, sideways, textStyle } from "./style.js";
 import { type TableHost, setTable } from "./table.js";
+import { toHex } from "../slides/color.js";
+import { cardColumns } from "../transform/cards.js";
 import type { TextStyle } from "../layout/index.js";
 import type { MathOptions, MathResult } from "../math/api.js";
 import { type CacheEvent, Lru, type Recorder, cloneBoxes, fingerprint, keyOf, recorderFor, replayDiagnostics, shapeId } from "./cache.js";
@@ -1657,6 +1659,11 @@ export class Typesetter {
       this.blockAlign = align;
       this.blocks(b.blocks, vb, env);
       this.blockAlign = saved;
+      return;
+    }
+    const cards = cardColumns(b, t.headingColor && toHex(t.headingColor));
+    if (cards) {
+      this.blocks(cards, vb, env);
       return;
     }
     if (!kind) {

@@ -22,7 +22,7 @@ export const SLIDE_LAYOUTS = ["title", "section", "content", "two-column", "comp
 export type SlideLayoutName = (typeof SLIDE_LAYOUTS)[number];
 
 /** What a box is for: its place in the layout, and the PowerPoint placeholder it fills. */
-export type BoxRole = "title" | "subtitle" | "body" | "left" | "right" | "left-title" | "right-title" | "media" | "caption" | "quote" | "attribution" | "footer" | "slide-number" | "logo" | "decoration";
+export type BoxRole = "title" | "subtitle" | "body" | "left" | "right" | "left-title" | "right-title" | "media" | "caption" | "quote" | "attribution" | "card" | "footer" | "slide-number" | "logo" | "decoration";
 
 export interface Run {
   text: string;

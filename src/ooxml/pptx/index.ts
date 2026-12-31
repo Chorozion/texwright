@@ -148,6 +148,8 @@ class Deck {
     const rels = new Rels(part);
     rels.id("slideLayout", `ppt/slideLayouts/slideLayout${SLIDE_LAYOUTS.indexOf(layout.name) + 1}.xml`);
     const env: ShapeEnv = { ...this.env(rels, layout.map), slideNumber: s.number };
+    const bg = hex6(s.background, layout.background);
+    if (bg !== hex6(this.scene.brand.colors.background)) env.ground = `#${bg.replace("#", "")}`;
     const taken = new Set<Placeholder>();
     const titled = s.boxes.some((b) => b.kind === "text" && placeholderFor(b, s, layout, new Set())?.type?.match(/itle$/) && b.paras.some((p) => p.runs.some((r) => r.text.trim())));
     // A slide with no words to be its title still says what it is: the slide has a name, and the shape
@@ -161,7 +163,6 @@ class Deck {
       if (ph) taken.add(ph);
       body += boxXml(b, b === main && spoken ? { ...env, slideTitle: spoken.slice(0, 200) } : env, ph);
     }
-    const bg = hex6(s.background, layout.background);
     const xml = el(
       "p:sld",
       ROOT_NS,

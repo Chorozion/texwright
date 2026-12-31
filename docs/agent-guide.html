@@ -190,6 +190,15 @@ em em, .tw-thm-theorem em, .tw-thm-lemma em, .tw-thm-corollary em, .tw-thm-propo
 .columns > .column > :first-child { margin-top: 0; }
 .columns > .column > p:first-child { text-indent: 0; }
 @media screen and (max-width: 40em) { .columns { flex-direction: column; } }
+
+.tw-cards { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 1em; margin: 1em 0; padding: 0; list-style: none; }
+.tw-card { min-width: 0; margin: 0; padding: 0.9em 1.1em; background: var(--tw-callout); break-inside: avoid; }
+.tw-card > p { text-indent: 0; text-align: left; margin: 0; }
+.tw-card > .tw-card-head { font-weight: bold; margin-bottom: 0.25em; }
+.tw-stats > .tw-card > .tw-card-head { font-size: 1.9em; line-height: 1.15; color: var(--tw-accent, inherit); }
+.tw-steps > .tw-card { background: none; padding: 0; }
+.tw-step { display: inline-block; min-width: 1.9em; line-height: 1.9; text-align: center; font-weight: bold; color: #fff; background: var(--tw-accent, #333); margin-bottom: 0.5em; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+@media screen and (max-width: 40em) { .tw-cards { grid-template-columns: 1fr; } }
 /* A line whose parts are pushed apart: \hfill, \dotfill and \hrulefill. */
 .tw-row { display: flex; align-items: baseline; text-indent: 0; }
 .tw-hfill, .tw-dotfill, .tw-hrulefill { flex: 1 1 1em; margin: 0 0.4em; }
@@ -291,7 +300,7 @@ tr.tw-rule-above > td { border-top: 0.4pt solid var(--tw-rule, #000); }
 </style>
 </head>
 <body class="tw-theme-modern">
-<article class="tw-doc"><header class="tw-titleblock"><h1 class="tw-title">The texwright agent guide</h1><p class="tw-subtitle">A practical contract for reliable document generation</p><div class="tw-authors"><span class="tw-author">Sophia</span><span class="tw-author">Xe5</span><span class="tw-author">Thomas Garren</span></div><p class="tw-date">Version 0.6.1</p></header>
+<article class="tw-doc"><header class="tw-titleblock"><h1 class="tw-title">The texwright agent guide</h1><p class="tw-subtitle">A practical contract for reliable document generation</p><div class="tw-authors"><span class="tw-author">Sophia</span><span class="tw-author">Xe5</span><span class="tw-author">Thomas Garren</span></div><p class="tw-date">Version 0.6.2</p></header>
 <h2 id="sec-loop" class="tw-heading"><span class="tw-secnum">1</span> Write, validate, repair, inspect</h2>
 <p>Read the writing guide once, then start from a template. Prefer Markdown for prose with mathematics; use LaTeX for existing sources and JSON when your application already has a structured document tree.</p>
 <h3 id="a-reproducible-first-run" class="tw-heading"><span class="tw-secnum">1.1</span> A reproducible first run</h3>

@@ -55,7 +55,7 @@ const pt = (v: number): string => `${v >= 10 ? Math.round(v) : Math.round(v * 10
 /** Roles that may be set smaller than the brand's minimum. */
 const SMALL_ROLES = new Set(["footer", "slide-number", "logo", "decoration"]);
 
-const NAMES: Record<string, string> = { title: "the title", subtitle: "the subtitle", body: "the body text", left: "the left column", right: "the right column", "left-title": "the left column's title", "right-title": "the right column's title", media: "the picture or table", caption: "the caption", quote: "the quotation", attribution: "the quotation's source", footer: "the footer", "slide-number": "the slide number", logo: "the logo", decoration: "a shape" };
+const NAMES: Record<string, string> = { title: "the title", subtitle: "the subtitle", body: "the body text", left: "the left column", right: "the right column", "left-title": "the left column's title", "right-title": "the right column's title", media: "the picture or table", caption: "the caption", quote: "the quotation", attribution: "the quotation's source", card: "a card", footer: "the footer", "slide-number": "the slide number", logo: "the logo", decoration: "a shape" };
 
 function nameOf(b: SlideBox): string {
   const what = b.kind === "table" ? "the table" : b.kind === "image" && b.role !== "logo" ? "the picture" : b.kind === "math" ? "the formula" : b.kind === "text" && b.font === "mono" ? "the code" : (NAMES[b.role] ?? "a box");
@@ -103,8 +103,8 @@ class Checker {
       const m = this.marks(b);
       marks.set(b, m.marks);
       if (!SMALL_ROLES.has(b.role) && b.role !== "title") {
-        // Code is read by its shape: two lines weigh what one line of text does.
-        lines += b.kind === "text" && b.font === "mono" ? Math.ceil(m.lines / 2) : m.lines;
+        // Code is read by its shape, and cards at a glance: two lines weigh what one line of text does.
+        lines += b.kind === "text" && (b.font === "mono" || b.role === "card") ? Math.ceil(m.lines / 2) : m.lines;
         words += m.words;
       }
       this.overflow(b, m, report);

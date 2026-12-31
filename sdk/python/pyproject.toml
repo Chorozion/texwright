@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "texwright"
-version = "0.6.1"
+version = "0.6.2"
 description = "Python client for texwright: documents, slides and Office files from Markdown, LaTeX or JSON, with diagnostics an agent can act on."
 readme = "README.md"
 requires-python = ">=3.9"

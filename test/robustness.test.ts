@@ -21,7 +21,7 @@ const MD_PIECES = [
   "::: note", ":::", "```", "~~~", "|", "|---|", "> ", "- ", "1. ", "* ", "_", "**", "`", "<", ">", "<script>", "</div>", "<img src=x>",
   "\\begin{align}", "\\end{align}", "\\begin{figure}", "\\end{figure}", "\\label{", "\\ref{", "\\cite{", "\\newcommand{\\x}{", "\\frac{",
   "^[", "[^1]", "[^1]: ", "{#", "{.", "}", "![", "](a.png)", "---\n", "title: x\n", "...\n", "\\newpage", "[[toc]]", "\t", "\u0000", "￿",
-  "é", "😀", "\r\n", "&amp;", "&#x0;", "\\", "x", "word ", "%", "#1", "^", "_", "\\\\", "&", "](#", "]{", "{.underline}", "{target=_blank}", "{:target=\"_blank\"}", "{color=\"#c00\"}", "{size=28pt}", "{size=-1}", "{.Large}", "{\\Large ", "{\\fontsize{9}{9}", "\\vspace{", "\\vfill", "\\dotfill", "\\hrulefill", "\\begin{center}", "\\end{center}", "::: columns", "::: {.column width=40%}", "{align=center}", "{width=100%}", "> [!note] ", "| | |", "<div align=\"center\">", "<center>", "** ", " **", " {#eq:x}$$", "{#eq:x} ",
+  "é", "😀", "\r\n", "&amp;", "&#x0;", "\\", "x", "word ", "%", "#1", "^", "_", "\\\\", "&", "](#", "]{", "{.underline}", "{target=_blank}", "{:target=\"_blank\"}", "{color=\"#c00\"}", "{size=28pt}", "{size=-1}", "{.Large}", "{\\Large ", "{\\fontsize{9}{9}", "\\vspace{", "\\vfill", "\\dotfill", "\\hrulefill", "\\begin{center}", "\\end{center}", "::: columns", "::: {.column width=40%}", "::: stats", "::: cards", "::: steps", "- **62%** margin", "1. **Month 1** x", "## Ask {.dark}", "{align=center}", "{width=100%}", "> [!note] ", "| | |", "<div align=\"center\">", "<center>", "** ", " **", " {#eq:x}$$", "{#eq:x} ",
 ];
 
 const TEX_PIECES = [

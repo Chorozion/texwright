@@ -7,6 +7,7 @@
  */
 
 import type { ImageBox, MathBox, ShapeBox, SlideBox, SlidePara, Stroke, TableBox, TableCellBox, TextBox } from "../../slides/types.js";
+import { readable } from "../../slides/color.js";
 import { displaySource } from "../../transform/math.js";
 import { type ChartStyle, chartGraphic } from "../chart.js";
 import { el } from "../xml.js";
@@ -22,6 +23,8 @@ export interface ShapeEnv extends SlideEnv {
   media: Media;
   ids: ShapeIds;
   tableStyle: string;
+  /** The slide's own background, when it is not the brand's. */
+  ground?: string;
   /** Put on the shape that stands for a slide without a title, for screen readers. */
   slideTitle?: string;
 }
@@ -182,11 +185,11 @@ function chartFrame(b: ImageBox, env: ShapeEnv, ph: Placeholder | undefined): st
   const { scheme } = env.colors;
   const c = env.brand.colors;
   const style: ChartStyle = {
-    colors: c.chart,
-    text: flipped ? scheme[env.map.tx1] : c.text,
-    muted: flipped ? scheme[env.map.tx1] : c.muted,
+    colors: env.ground ? c.chart.map((x) => readable(x, env.ground!, 3)) : c.chart,
+    text: env.ground ? readable(flipped ? scheme[env.map.tx1] : c.text, env.ground) : c.text,
+    muted: env.ground ? readable(flipped ? scheme[env.map.tx1] : c.muted, env.ground) : c.muted,
     rule: c.rule,
-    background: scheme[env.map.bg1],
+    background: env.ground ?? scheme[env.map.bg1],
     size: Math.max(10, Math.min(env.brand.slides.minSize, Math.round(b.h / 20))),
     lang: env.lang,
     paint: (hex) => solidFill(env.colors, env.map, hex).replace(/^<a:solidFill>|<\/a:solidFill>$/g, ""),

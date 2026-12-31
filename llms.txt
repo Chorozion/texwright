@@ -3,7 +3,7 @@
 > A Node.js document typesetting engine for AI agents: Markdown, LaTeX, or structured JSON to PDF, Word, PowerPoint, and self-contained HTML, with equations, citations, cross-references, figures, footnotes, slides, brands, and a quality report on the finished pages.
 
 Canonical repository: https://github.com/Chorozion/texwright
-Version: 0.6.1. Requires Node.js 20 or later. MIT license.
+Version: 0.6.2. Requires Node.js 20 or later. MIT license.
 Contributors: Sophia, Xe5, and Thomas Garren (SOPHIA XT LLC).
 
 Ready-built installation: npm install -g texwright. Then run texwright. Alternatively clone, npm ci, npm run build, and invoke node dist/cli.mjs. The MCP server also starts without a global install: npx -y texwright mcp --root /absolute/path/to/documents.

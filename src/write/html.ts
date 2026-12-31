@@ -11,6 +11,7 @@ import { documentTitle, type Block, type Document, type Inline, type TableCell, 
 import type { BibItem } from "../cite/index.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { mathml } from "../math/index.js";
+import { cardsOf, perRow } from "../transform/cards.js";
 import { displaySource, liftMacros } from "../transform/math.js";
 import { type LabelInfo, type Numbering, refText } from "../transform/numbering.js";
 import type { Brand } from "../brand.js";
@@ -424,6 +425,13 @@ export class HtmlWriter {
       return `<div class="tw-algorithmic${every ? " tw-alg-numbered" : ""}"${id}>${lines.join("")}</div>`;
     }
     const cls = classes.length ? ` class="${escAttr(classes.join(" "))}"` : "";
+    const cards = cardsOf(b);
+    if (cards) {
+      const { look, start } = cards;
+      const tag = look === "steps" ? "ol" : "div";
+      const one = look === "steps" ? "li" : "div";
+      return `<div${cls}${id}><${tag} class="tw-cards tw-${look}" style="--n:${perRow(cards.cards.length, look)}">${cards.cards.map((c, k) => `<${one} class="tw-card">${look === "steps" ? `<span class="tw-step" aria-hidden="true">${start + k}</span>` : ""}${c.head.length ? `<p class="tw-card-head">${this.inlines(c.head)}</p>` : ""}${this.blocks(c.blocks)}</${one}>`).join("")}</${tag}></div>`;
+    }
     const cols = columnsOf(b);
     if (cols) {
       const shares = columnShares(cols);
