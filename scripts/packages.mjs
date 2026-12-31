@@ -54,11 +54,11 @@ function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
 }
 
-/** What someone sees who opens the package: its icon, and how to start. */
-function front(dir, icon, how) {
+/** What someone sees who opens the package: its icon, how to install it (`install`, if there is a command) and how to start. */
+function front(dir, icon, how, install = "") {
   cpSync(join(root, "packages/icon.png"), join(dir, icon));
   cpSync(join(root, "LICENSE"), join(dir, "LICENSE"));
-  write(join(dir, "README.md"), `# texwright\n\n${about.description}. ${how}\n\nIt runs on your computer, needs Node.js 20 or newer and nothing else, and sends nothing anywhere.\n\nTry: "Write a two-page report on our third quarter from these numbers, as a Word file."\n\nSource and guides: ${about.homepage}\n`);
+  write(join(dir, "README.md"), `# texwright\n\n${about.description}. ${how}\n\n${install}It runs on your computer, needs Node.js 20 or newer and nothing else, and sends nothing anywhere.\n\nTry: "Write a two-page report on our third quarter from these numbers, as a Word file."\n\nSource and guides: ${about.homepage}\n`);
 }
 
 /** `dir` as a ZIP, paths from `base`. */
@@ -109,10 +109,12 @@ write(join(extension, "manifest.json"), {
 zip(extension, join(out, `texwright-${pkg.version}.mcpb`));
 
 // ---------------------------------------------------------------- Claude Code plugin
+// This folder, as it is, is the public repository github.com/Chorozion/texwright-plugin.
 const claude = join(out, "claude-marketplace");
+const install = "Install it in Claude Code:\n\n~~~\n/plugin marketplace add Chorozion/texwright-plugin\n/plugin install texwright@texwright\n~~~\n\nOn Claude Code 2.1.275 or later, one line does both:\n\n~~~\n/plugin install texwright --marketplace Chorozion/texwright-plugin\n~~~\n\n";
 engine(join(claude, "texwright", "engine"));
 cpSync(skill, join(claude, "texwright/skills/texwright"), { recursive: true });
-front(join(claude, "texwright"), ".claude-plugin/icon.png", "This plugin adds the texwright skill and its MCP server, which works inside your project folder.");
+front(join(claude, "texwright"), ".claude-plugin/icon.png", "This plugin adds the texwright skill and its MCP server, which works inside your project folder.", install);
 write(join(claude, "texwright/.claude-plugin/plugin.json"), {
   name: "texwright",
   version: pkg.version,
@@ -126,6 +128,11 @@ write(join(claude, ".claude-plugin/marketplace.json"), {
   owner: { name: about.author.name },
   plugins: [{ name: "texwright", source: "./texwright", description: about.description }],
 });
+
+cpSync(join(claude, "texwright/README.md"), join(claude, "README.md"));
+cpSync(join(root, "LICENSE"), join(claude, "LICENSE"));
+// The engine is checked byte for byte against the npm release, so git must not change line endings.
+write(join(claude, ".gitattributes"), "* -text\n");
 
 // ---------------------------------------------------------------- ChatGPT and Codex plugin
 const openai = join(out, "openai-marketplace");

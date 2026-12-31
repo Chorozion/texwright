@@ -80,7 +80,7 @@ Each carries the engine, so none needs an npm registry. All four work on the com
 
 The Python client in sdk/python has no dependencies and talks to `texwright serve`. It is not on PyPI. The JavaScript client is part of the npm package, as texwright/client. See [the API guide](api.md).
 
-None of these has been submitted to a directory.
+The Claude Code plugin is public at [Chorozion/texwright-plugin](https://github.com/Chorozion/texwright-plugin); its README has the install line. None of these has been submitted to a directory.
 
 ## Publish to npm, then the MCP Registry
 
