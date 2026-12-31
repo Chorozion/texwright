@@ -145,6 +145,22 @@ describe("the helper between commands", () => {
     assert.match(p.run(["warm"]).out, /helper running/);
   });
 
+  it("does not outlive being turned off while it starts", async () => {
+    const p = place("quick");
+    for (const wait of [0, 40, 80, 120, 160]) {
+      assert.equal(p.run(["warm", "on"]).code, 0);
+      await new Promise((r) => setTimeout(r, wait));
+      assert.equal(p.run(["warm", "off"]).code, 0);
+      // The file goes when the helper does; one still starting has a moment to notice.
+      await new Promise((r) => setTimeout(r, 700));
+      for (let i = 0; i < 40 && p.address(); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.equal(p.address(), undefined, `off ${wait} ms after on`);
+    }
+    // Started by hand with the switch off, it leaves at once.
+    assert.equal(p.run(["warm", "serve"]).code, 0);
+    assert.equal(p.address(), undefined);
+  });
+
   it("is not fooled by another program at its address", async () => {
     const p = place("squat");
     writeFileSync(join(p.work, "a.md"), "# Hi\n");
@@ -152,13 +168,12 @@ describe("the helper between commands", () => {
     const file = join(p.home, readdirSync(p.home).find((f) => f.endsWith(".json"))!);
     const real = readFileSync(file, "utf8");
     assert.match(p.run(["warm", "stop"]).out, /1 helper stopped/);
-    const heard: Buffer[] = [];
-    let calls = 0;
+    const heard: number[] = [];
     const fake = createServer((s) => {
-      calls++;
+      const me = heard.push(0) - 1;
       s.on("error", () => undefined);
       s.on("data", (b) => {
-        heard.push(b);
+        heard[me]! += b.length;
         s.write(frame(randomBytes(64)));
       });
     });
@@ -167,9 +182,11 @@ describe("the helper between commands", () => {
     writeFileSync(file, JSON.stringify({ ...JSON.parse(real), address }));
     const { spawn } = await import("node:child_process");
     const code = await new Promise((ok) => spawn(process.execPath, [CLI, "a.md", "-o", "a.pdf"], { cwd: p.work, env: { ...process.env, TEXWRIGHT_WARM_DIR: p.home }, stdio: "ignore" }).on("exit", ok));
-    fake.close();
+    // The command, let down here, starts a new helper, which asks at this address too: every caller is heard out first.
+    await new Promise((ok) => fake.close(ok));
     assert.equal(code, 0);
     assert.equal(readFileSync(join(p.work, "a.pdf")).subarray(0, 5).toString(), "%PDF-");
-    assert.ok(calls > 0 && Buffer.concat(heard).length === 36 * calls, "it heard a nonce and nothing of the document");
+    assert.equal(heard[0], 36, "the command sent its nonce");
+    assert.ok(heard.every((n) => n <= 36), `a nonce at most, nothing of the document: ${heard.join(", ")}`);
   });
 });

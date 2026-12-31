@@ -209,6 +209,7 @@ function startHelper(): void {
 /** Runs the helper until it has been idle for `idleMs`, or is stopped. */
 export async function serveWarm(idleMs = IDLE_MS): Promise<void> {
   const dir = home();
+  if (!warmIsOn()) return;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") chmodSync(dir, 0o700);
   process.chdir(dir);
@@ -276,6 +277,9 @@ export async function serveWarm(idleMs = IDLE_MS): Promise<void> {
   if (process.platform !== "win32") chmodSync(me.address, 0o600);
   warmUpIsolated();
   writeFileSync(runFile(id), JSON.stringify(me), { mode: 0o600 });
+  // Turned off while this was starting: "off" takes the switch away first and then looks for helpers, so it
+  // either finds the file just written, or was too early for it and has the switch gone by now.
+  if (!warmIsOn()) leave();
   await left;
   if (running(id)?.key === me.key) rmSync(runFile(id), { force: true });
   server.close();
