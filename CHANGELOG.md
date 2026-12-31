@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `texwright watch` no longer misses a change made while the first render runs, or in the moment before a folder is being watched, which on macOS could lose a save made right after a render.
+
 ## 0.6.2 (2026-12-31)
 
 - Slides: `::: stats`, `::: cards` and `::: steps` around a list draw large figures, cards and numbered steps, as shapes that can be edited in PowerPoint. PDF, Word and web pages set them in columns, and a Word file written by texwright gives them back when it is read. The new template `pitch` uses all three.

@@ -59,6 +59,8 @@ export interface WatchRender {
 }
 
 const MAX_DIRS = 256;
+/** When to look again, in ms after a folder is first watched: macOS starts a watch in the background and says nothing of what came before. */
+const LOOK_AGAIN = [0, 100, 500, 2000];
 const caseless = process.platform === "win32" || process.platform === "darwin";
 const norm = (p: string): string => (caseless ? resolve(p).toLowerCase() : resolve(p));
 
@@ -70,6 +72,16 @@ function stamp(path: string): string {
   } catch {
     return "missing";
   }
+}
+
+/** The stamp of a file no earlier render knew. Written since `began`, it may have been read before that: such a stamp matches nothing, so it is rendered once more. */
+function firstStamp(path: string, began: number): string {
+  try {
+    if (statSync(path).mtimeMs > began) return "new";
+  } catch {
+    // Missing, which is a stamp too.
+  }
+  return stamp(path);
 }
 
 /**
@@ -85,9 +97,10 @@ export function watchDocument(opts: ConvertOptions & { input: string; output: st
   const out = w.write ?? ((text: string) => (mode === "pretty" ? process.stderr : process.stdout).write(text));
 
   /** Normalized path -> the path, and its stamp when the last render started. */
-  let deps = new Map<string, { path: string; stamp: string }>();
+  let deps = new Map([[norm(input), { path: input, stamp: stamp(input) }]]);
   const watchers = new Map<string, FSWatcher>();
   let timer: NodeJS.Timeout | undefined;
+  let looks: NodeJS.Timeout[] = [];
   let firstEvent = 0;
   let running = false;
   let pending = false;
@@ -174,6 +187,7 @@ export function watchDocument(opts: ConvertOptions & { input: string; output: st
         deps.set(norm(input), { path: input, stamp: "missing" });
       } else {
         // Stamps first: a change made while this render runs is seen as a change afterwards.
+        const began = performance.timeOrigin + performance.now();
         const before = new Map<string, string>();
         for (const [k, d] of deps) before.set(k, stamp(d.path));
         const res = await trackReads(read, () => convert({ ...opts, output: undefined }));
@@ -192,7 +206,7 @@ export function watchDocument(opts: ConvertOptions & { input: string; output: st
           diagnostics: res.diagnostics,
           files: [input, ...[...read].filter((f) => f !== input)],
         };
-        deps = new Map([...read].map((f) => [norm(f), { path: f, stamp: before.get(norm(f)) ?? stamp(f) }]));
+        deps = new Map([...read].map((f) => [norm(f), { path: f, stamp: before.get(norm(f)) ?? firstStamp(f, began) }]));
       }
     } catch (e) {
       // A bug in a stage: report it and keep watching; the next change may get past it.
@@ -266,6 +280,7 @@ export function watchDocument(opts: ConvertOptions & { input: string; output: st
         watchers.delete(dir);
       }
     }
+    let added = false;
     for (const dir of want) {
       if (watchers.has(dir)) continue;
       try {
@@ -279,16 +294,22 @@ export function watchDocument(opts: ConvertOptions & { input: string; output: st
           schedule();
         });
         watchers.set(dir, fw);
+        added = true;
       } catch {
         // Cannot watch this folder (permissions, too many watches): its files are polled on the next event elsewhere.
       }
     }
+    if (!added) return;
+    // What changed before a new watch was listening gave no event. A look that finds nothing changed renders nothing.
+    for (const t of looks) clearTimeout(t);
+    looks = LOOK_AGAIN.map((ms) => setTimeout(schedule, ms));
   };
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
     if (timer) clearTimeout(timer);
+    for (const t of looks) clearTimeout(t);
     for (const fw of watchers.values()) fw.close();
     watchers.clear();
     try {

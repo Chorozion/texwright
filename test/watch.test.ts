@@ -7,7 +7,8 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import fs, { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -236,6 +237,58 @@ describe("watch", () => {
       assert.ok(r4.ok);
       assert.notDeepEqual(readFileSync(out), before);
     } finally {
+      await w.stop();
+    }
+  });
+
+  /** Waits until the output says `text`, or gives up. */
+  const says = async (out: string, text: string, ms = 8000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (existsSync(out) && readFileSync(out, "utf8").includes(text)) return true;
+    return false;
+  };
+
+  test("a change made during the first render is not lost", async () => {
+    const dir = folder();
+    const doc = join(dir, "doc.md");
+    writeFileSync(doc, "First words.\n\n![Later.](later.png)\n");
+    const w = startWatch(doc, join(dir, "doc.html"));
+    try {
+      // The first render has begun and nothing is watched yet.
+      await Promise.resolve();
+      writeFileSync(doc, "Second words.\n\n![Later.](later.png)\n");
+      writeFileSync(join(dir, "later.png"), png(4, 4, [10, 20, 30]));
+      assert.ok(await says(join(dir, "doc.html"), "Second words"), "the edit reached the output");
+      for (let i = 0; i < 200 && w.renders.at(-1)!.diagnostics.some((d) => d.code === "IMG001"); i++) await sleep(25);
+      assert.ok(!w.renders.at(-1)!.diagnostics.some((d) => d.code === "IMG001"), "and so did the picture");
+    } finally {
+      await w.stop();
+    }
+  });
+
+  test("a folder watch that wakes up late, as on macOS, loses nothing", async () => {
+    const real = fs.watch;
+    // Says nothing about its first 150 ms.
+    const sleepy = (dir: string, options: object, heard: (event: string, name: string | null) => void) => {
+      const from = Date.now() + 150;
+      return real(dir, options, (event, name) => {
+        if (Date.now() >= from) heard(event, name as string | null);
+      });
+    };
+    (fs as { watch: unknown }).watch = sleepy;
+    syncBuiltinESMExports();
+    const dir = folder();
+    const doc = join(dir, "doc.md");
+    writeFileSync(doc, "First words.\n");
+    const w = startWatch(doc, join(dir, "doc.html"));
+    try {
+      await w.next(1);
+      writeFileSync(doc, "Second words.\n");
+      assert.ok(await says(join(dir, "doc.html"), "Second words"), "the edit reached the output");
+      await sleep(300);
+      assert.equal(w.renders.length, 2, "and was rendered once");
+    } finally {
+      (fs as { watch: unknown }).watch = real;
+      syncBuiltinESMExports();
       await w.stop();
     }
   });
