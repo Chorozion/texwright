@@ -159,10 +159,14 @@ describe("the command line reports file problems with a code", () => {
   test("large output reaches a slow reader whole", async () => {
     writeFileSync(join(d, "big.md"), "A paragraph of text.\n\n".repeat(20_000));
     const child = spawn(process.execPath, [cli, "big.md", "-o", "-", "-t", "json"], { cwd: d, stdio: ["ignore", "pipe", "ignore"] });
+    // sx! The reader listens from the start and then stops dead. With no listener yet, Node 20 on Windows
+    // throws the child's output away itself; a mere await would let Node go on emptying the pipe.
     let text = "";
-    child.stdout.setEncoding("utf8");
-    await new Promise((r) => setTimeout(r, 1500));
-    for await (const chunk of child.stdout) text += chunk;
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      if (!text) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+      text += chunk;
+    });
+    await new Promise((r) => child.on("close", r));
     assert.equal(JSON.parse(text).blocks.length, 20_000);
   });
 });
